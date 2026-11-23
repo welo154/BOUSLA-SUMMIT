@@ -22,6 +22,7 @@ export function TicketCard({ t, holderName, reference, status, qrSvg, eventTitle
   return (
     <article
       aria-label={t.dashboard.yourTicket}
+      data-reveal="tilt"
       className="print-ticket relative mx-auto w-full max-w-md overflow-visible rounded-[var(--radius-ticket)] border-brand bg-white shadow-brutal-lg"
     >
       <header className="flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-ticket)-3px)] border-b-[3px] border-ink bg-poster px-5 py-4 [print-color-adjust:exact]">

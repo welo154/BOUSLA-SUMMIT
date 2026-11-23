@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { BrandSvgDefs } from "@/components/brand/stickers";
+import { MOTION_BOOT_SCRIPT, MotionProvider } from "@/components/motion/motion-provider";
 import { publicEnv } from "@/lib/env-public";
 import { dirFor, getDictionary } from "@/lib/i18n";
 import { getLocale } from "@/lib/i18n/server";
@@ -26,9 +27,19 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const locale = await getLocale();
   return (
-    <html lang={locale} dir={dirFor(locale)} className={`${oswald.variable} ${banzeen.variable} h-full antialiased`}>
+    <html
+      lang={locale}
+      dir={dirFor(locale)}
+      className={`${oswald.variable} ${banzeen.variable} h-full antialiased`}
+      suppressHydrationWarning
+    >
+      <head>
+        {/* Pre-paint motion boot (see MotionProvider). */}
+        <script dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col overflow-x-clip">
         <BrandSvgDefs />
+        <MotionProvider />
         {children}
       </body>
     </html>

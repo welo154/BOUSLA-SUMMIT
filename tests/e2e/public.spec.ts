@@ -79,4 +79,33 @@ test.describe("public website", () => {
     const skip = page.getByRole("link", { name: "Skip to content" });
     await expect(skip).toBeFocused();
   });
+
+  test("scroll reveals animate in as sections enter the viewport", async ({ page }) => {
+    await page.goto("/");
+    const card = page.locator("#about li").first();
+    await expect(card).not.toHaveClass(/is-in/);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toHaveClass(/is-in/);
+    await expect.poll(() => card.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  });
+
+  test("reduced motion shows everything immediately", async ({ browser }) => {
+    const context = await browser.newContext({ reducedMotion: "reduce" });
+    const page = await context.newPage();
+    await page.goto("/");
+    const hidden = await page.evaluate(
+      () => [...document.querySelectorAll("[data-reveal]")].filter((el) => getComputedStyle(el).opacity !== "1").length,
+    );
+    expect(hidden).toBe(0);
+    await context.close();
+  });
+
+  test("content is visible without JavaScript", async ({ browser }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false });
+    const page = await context.newPage();
+    await page.goto("/");
+    const opacity = await page.locator("#about h2").evaluate((el) => getComputedStyle(el).opacity);
+    expect(opacity).toBe("1");
+    await context.close();
+  });
 });

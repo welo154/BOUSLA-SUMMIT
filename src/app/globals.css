@@ -196,6 +196,213 @@
   clip-path: inset(0 0 0 50%);
 }
 
+/* ==========================================================================
+   Motion system
+   - Load choreography (.anim-*), scroll reveals ([data-reveal] + .is-in, set
+     by <MotionProvider>), hover/press micro-interactions, parallax (--sy).
+   - Hidden-before-reveal states apply only when html.motion-ready is set by
+     JS AND the user hasn't asked for reduced motion, so content is always
+     visible without JS or with reduced motion.
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes line-up {
+  from { transform: translateY(105%); }
+  to { transform: translateY(0); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ticket-drop {
+  0% { opacity: 0; transform: translateY(-140px) rotate(calc(var(--dir) * -22deg)) scale(0.9); }
+  60% { opacity: 1; transform: translateY(14px) rotate(calc(var(--dir) * 3deg)) scale(1.02); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sticker-pop {
+  from { opacity: 0; transform: scale(0) rotate(calc(var(--r, 0deg) - 45deg)); }
+  to { opacity: 1; transform: scale(1) rotate(var(--r, 0deg)); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(var(--r, 0deg)); }
+  25% { transform: rotate(calc(var(--r, 0deg) - 12deg)) scale(1.06); }
+  60% { transform: rotate(calc(var(--r, 0deg) + 9deg)) scale(1.06); }
+}
+@keyframes stamp {
+  0% { opacity: 0; transform: scale(2.4) rotate(-14deg); }
+  70% { opacity: 1; transform: scale(0.94) rotate(2deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.92) translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes check-bounce {
+  0% { transform: scale(0) rotate(-30deg); }
+  60% { transform: scale(1.25) rotate(8deg); }
+  100% { transform: none; }
+}
+@keyframes scan-line {
+  0% { top: 4%; opacity: 0; }
+  10%, 90% { opacity: 1; }
+  100% { top: 92%; opacity: 0; }
+}
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(252 188 2 / 0.7); }
+  100% { box-shadow: 0 0 0 12px rgb(252 188 2 / 0); }
+}
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* --- Load choreography ------------------------------------------------- */
+  .anim-line {
+    display: block;
+    overflow: hidden;
+    padding-block-end: 0.06em;
+    margin-block-end: -0.06em;
+  }
+  .anim-line > span {
+    display: block;
+    animation: line-up 0.95s var(--ease-out) var(--d, 0ms) both;
+  }
+  .anim-fade-up {
+    animation: fade-up 0.8s var(--ease-out) var(--d, 0ms) both;
+  }
+  .anim-ticket-drop {
+    animation: ticket-drop 1.1s var(--ease-out) var(--d, 350ms) both;
+  }
+  .anim-page {
+    animation: page-in 0.5s var(--ease-out) both;
+  }
+  .anim-pop {
+    animation: pop-in 0.45s var(--ease-spring) both;
+  }
+  .anim-check {
+    animation: check-bounce 0.6s var(--ease-spring) 0.1s both;
+  }
+
+  /* Stickers: pop in, then float forever; wiggle on hover of their group. */
+  .sticker-float {
+    animation:
+      sticker-pop 0.7s var(--ease-spring) var(--pd, 0ms) both,
+      float 6s ease-in-out calc(var(--pd, 0ms) + 0.7s) infinite;
+  }
+  .group:hover .sticker-wiggle,
+  .sticker-wiggle:hover {
+    animation: wiggle 0.7s var(--ease-spring);
+  }
+
+  /* Parallax: elements opt in with --px (scroll factor). Uses the independent
+     `translate` property so it composes with animations/transforms. */
+  .parallax {
+    translate: 0 calc(var(--sy, 0) * var(--px, 0) * 1px);
+    will-change: translate;
+  }
+
+  /* Pointer tilt (set by <Tilt>). */
+  .tilt {
+    transform: perspective(1100px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
+    transition: transform 0.45s var(--ease-out);
+    transform-style: preserve-3d;
+  }
+
+  /* --- Scroll reveals ---------------------------------------------------- */
+  html.motion-ready [data-reveal] {
+    opacity: 0;
+    transition:
+      opacity 0.7s var(--ease-out) var(--d, 0ms),
+      transform 0.9s var(--ease-spring) var(--d, 0ms);
+  }
+  html.motion-ready [data-reveal="up"] { transform: translateY(44px); }
+  html.motion-ready [data-reveal="pop"] { transform: scale(0.82) rotate(calc(var(--dir) * -4deg)); }
+  html.motion-ready [data-reveal="start"] { transform: translateX(calc(var(--dir) * -64px)); }
+  html.motion-ready [data-reveal="end"] { transform: translateX(calc(var(--dir) * 64px)); }
+  html.motion-ready [data-reveal="tilt"] { transform: translateY(70px) rotate(calc(var(--dir) * -7deg)); }
+  html.motion-ready [data-reveal="zoom"] { transform: scale(0.94); }
+  html.motion-ready [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
+  }
+  /* Children that animate once their revealed parent comes in. */
+  html.motion-ready .is-in .stamp {
+    animation: stamp 0.7s var(--ease-spring) var(--sd, 350ms) both;
+  }
+
+  /* --- Micro-interactions ------------------------------------------------- */
+  .card-hover {
+    transition:
+      translate 0.3s var(--ease-spring),
+      box-shadow 0.3s var(--ease-spring);
+  }
+  .card-hover:hover {
+    translate: calc(var(--dir) * -4px) -4px;
+    box-shadow: calc(var(--dir) * 10px) 10px 0 0 var(--color-ink);
+  }
+  .link-underline {
+    background: linear-gradient(currentColor, currentColor) no-repeat;
+    background-size: 0% 3px;
+    background-position: var(--underline-from, left) 92%;
+    transition: background-size 0.35s var(--ease-out);
+  }
+  [dir="rtl"] .link-underline {
+    --underline-from: right;
+  }
+  .link-underline:hover,
+  .link-underline[aria-current="page"] {
+    background-size: 100% 3px;
+  }
+  .marquee:hover .animate-marquee {
+    animation-play-state: paused;
+  }
+  .pulse-ring {
+    animation: pulse-ring 1.8s ease-out infinite;
+  }
+  .shimmer {
+    background-image: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
+    background-size: 200% 100%;
+    animation: shimmer 3.5s ease-in-out infinite;
+  }
+  .scan-line {
+    animation: scan-line 2.2s ease-in-out infinite;
+  }
+
+  /* FAQ: smooth open/close where supported (progressive enhancement). */
+  @supports (interpolate-size: allow-keywords) {
+    :root {
+      interpolate-size: allow-keywords;
+    }
+    details.faq::details-content {
+      block-size: 0;
+      overflow: hidden;
+      transition:
+        block-size 0.4s var(--ease-out),
+        content-visibility 0.4s allow-discrete;
+    }
+    details.faq[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+
+/* Scroll progress bar (header). */
+.scroll-progress {
+  transform: scaleX(var(--sp, 0));
+  transform-origin: var(--progress-origin, left);
+}
+[dir="rtl"] .scroll-progress {
+  --progress-origin: right;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -221,6 +428,13 @@
   }
   .print-only {
     display: block !important;
+  }
+  [data-reveal],
+  .anim-page,
+  .anim-pop {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
   }
   .print-ticket {
     box-shadow: none !important;

@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
     <>
       <SiteHeader variant="plain" />
-      <main id="main" className="flex-1 bg-[#faf7ff]">
+      <main id="main" className="flex-1 overflow-x-clip bg-[#faf7ff]">
         {!viewer.isAdmin ? (
           <AccessDenied t={t} />
         ) : (
@@ -36,7 +36,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
                 { href: "/staff/scan", label: t.admin.scanner },
               ]}
             />
-            <div className="mt-8">{children}</div>
+            <div className="anim-page mt-8">{children}</div>
           </div>
         )}
       </main>

@@ -64,10 +64,10 @@ export function DashboardTicketSection({
       </section>
 
       <div className="no-print space-y-6">
-        <Card className="p-6">
+        <Card className="p-6" data-reveal="end" style={{ "--d": "150ms" } as React.CSSProperties}>
           <div className="flex items-start gap-3">
             {status === "active" ? (
-              <CheckCircle2 aria-hidden className="mt-0.5 size-7 shrink-0 text-success" />
+              <CheckCircle2 aria-hidden className="anim-check mt-0.5 size-7 shrink-0 text-success" />
             ) : (
               <Info aria-hidden className="mt-0.5 size-7 shrink-0 text-violet" />
             )}
@@ -77,7 +77,7 @@ export function DashboardTicketSection({
             </div>
           </div>
         </Card>
-        <Card className="p-6">
+        <Card className="p-6" data-reveal="end" style={{ "--d": "300ms" } as React.CSSProperties}>
           <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase">
             <ScanLine aria-hidden className="size-6" />
             {t.dashboard.instructionsTitle}

@@ -7,7 +7,9 @@ import { cn } from "@/lib/utils";
 export const buttonVariants = cva(
   [
     "inline-flex items-center justify-center gap-2 whitespace-nowrap font-display font-semibold uppercase tracking-wide",
-    "border-brand rounded-full transition-[transform,box-shadow,background-color] duration-150 select-none",
+    "relative overflow-hidden border-brand rounded-full transition-[transform,box-shadow,background-color] duration-200 ease-[var(--ease-spring)] select-none",
+    // Shine sweep on hover (decorative pseudo-element; disabled for reduced motion).
+    "before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-1/3 before:-translate-x-[160%] before:skew-x-[-20deg] before:bg-white/45 motion-safe:before:transition-transform motion-safe:before:duration-700 motion-safe:hover:before:translate-x-[420%] rtl:before:translate-x-[160%] rtl:motion-safe:hover:before:-translate-x-[420%]",
     "disabled:pointer-events-none disabled:opacity-55 [&_svg]:size-5 [&_svg]:shrink-0",
     "motion-safe:hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-none",
   ].join(" "),

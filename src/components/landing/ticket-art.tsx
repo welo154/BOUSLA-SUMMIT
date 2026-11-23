@@ -28,7 +28,10 @@ export function TicketArt({
 }) {
   return (
     <div className={cn("relative mx-auto w-full max-w-[600px] text-ink", className)} aria-hidden>
-      <div className="relative [container-type:inline-size] motion-safe:animate-float" style={{ "--r": "-4deg", transform: "rotate(-4deg)" } as React.CSSProperties}>
+      <div
+        className="relative [container-type:inline-size] motion-safe:animate-float [animation-delay:1.5s]"
+        style={{ "--r": "-4deg", transform: "rotate(-4deg)" } as React.CSSProperties}
+      >
         <svg viewBox="0 0 612 352" className="block w-full rtl:-scale-x-100" focusable="false">
           <path d={TICKET_PATH} transform="translate(10 10)" fill="var(--color-ink)" />
           <path d={TICKET_PATH} transform="translate(1.5 1.5)" fill="var(--color-blush)" stroke="var(--color-ink)" strokeWidth="3" />
@@ -71,7 +74,7 @@ export function TicketArt({
             >
               {t.ticketArt.admitOne}
             </span>
-            <Sticker icon="compass" className="w-[17cqw]" rotate={8} />
+            <Sticker icon="compass" className="w-[17cqw] motion-safe:animate-[spin_14s_linear_infinite]" rotate={8} />
             <div className="leading-none">
               <span className="block font-display text-[9cqw] font-bold text-ink">7</span>
               <span className="font-display text-[2.6cqw] uppercase tracking-widest text-plum">{t.ticketArt.zones}</span>
@@ -80,10 +83,10 @@ export function TicketArt({
         </div>
       </div>
 
-      <Sticker icon="mic" className="absolute -top-14 start-[40%] w-[14%]" rotate={-14} float />
-      <Sticker icon="pencil" className="absolute -bottom-10 start-[10%] w-[16%]" rotate={10} float />
-      <Sticker icon="bolt" className="absolute -top-16 end-[-4%] w-[11%]" rotate={12} float />
-      <Sticker icon="smile" className="absolute -bottom-14 end-[-3%] w-[15%]" rotate={-8} float />
+      <Sticker icon="mic" className="absolute -top-14 start-[40%] w-[14%]" rotate={-14} float delay={1100} parallax={-0.08} wiggle />
+      <Sticker icon="pencil" className="absolute -bottom-10 start-[10%] w-[16%]" rotate={10} float delay={1250} parallax={0.06} wiggle />
+      <Sticker icon="bolt" className="absolute -top-16 end-[-4%] w-[11%]" rotate={12} float delay={1400} parallax={-0.14} wiggle />
+      <Sticker icon="smile" className="absolute -bottom-14 end-[-3%] w-[15%]" rotate={-8} float delay={1550} parallax={0.1} wiggle />
     </div>
   );
 }

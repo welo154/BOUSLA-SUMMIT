@@ -90,19 +90,40 @@ interface StickerProps {
   icon: StickerIcon;
   className?: string;
   rotate?: number;
+  /** Pop in on load, then float. */
   float?: boolean;
+  /** Pop-in delay in ms (with `float`). */
+  delay?: number;
+  /** Scroll parallax factor, e.g. -0.12 (moves up as you scroll). */
+  parallax?: number;
+  /** Wiggle when hovered (or when a parent `.group` is hovered). */
+  wiggle?: boolean;
   style?: CSSProperties;
 }
 
-export function Sticker({ icon, className, rotate = 0, float = false, style }: StickerProps) {
+export function Sticker({ icon, className, rotate = 0, float = false, delay = 0, parallax, wiggle = false, style }: StickerProps) {
   const { shape, icon: glyph } = ICONS[icon];
   return (
     <svg
       viewBox="-8 -8 136 136"
       aria-hidden
       focusable="false"
-      className={cn("drop-shadow-[0_6px_0_rgba(26,0,102,0.35)]", float && "motion-safe:animate-float", className)}
-      style={{ "--r": `${rotate}deg`, transform: `rotate(${rotate}deg)`, ...style } as CSSProperties}
+      className={cn(
+        "drop-shadow-[0_6px_0_rgba(26,0,102,0.35)]",
+        float && "sticker-float",
+        wiggle && "sticker-wiggle",
+        parallax !== undefined && "parallax",
+        className,
+      )}
+      style={
+        {
+          "--r": `${rotate}deg`,
+          "--pd": `${delay}ms`,
+          ...(parallax !== undefined ? { "--px": parallax } : {}),
+          transform: `rotate(${rotate}deg)`,
+          ...style,
+        } as CSSProperties
+      }
     >
       <path d={shape} fill="#fff" stroke="#fff" strokeWidth="16" strokeLinejoin="round" />
       <path d={shape} fill="url(#bousla-holo)" />

@@ -64,8 +64,11 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
         {t.common.skipToContent}
       </a>
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
-        <Link href="/" className="shrink-0 rounded-lg text-ink" aria-label={t.common.siteName}>
-          <BouslaLogo className="h-12 w-auto sm:h-14" title={t.common.siteName} />
+        <Link href="/" className="group shrink-0 rounded-lg text-ink" aria-label={t.common.siteName}>
+          <BouslaLogo
+            className="h-12 w-auto transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-3 group-hover:scale-105 sm:h-14"
+            title={t.common.siteName}
+          />
         </Link>
 
         <nav aria-label={t.nav.mainNav} className="hidden items-center gap-1 lg:flex">
@@ -73,7 +76,7 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
             <Link
               key={l.href}
               href={l.href}
-              className="rounded-full px-3 py-2 font-display text-lg font-medium uppercase tracking-wide hover:bg-white/60"
+              className="link-underline px-3 py-2 font-display text-lg font-medium uppercase tracking-wide"
             >
               {l.label}
             </Link>
@@ -104,6 +107,7 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
           />
         </div>
       </div>
+      <div aria-hidden className="scroll-progress absolute inset-x-0 -bottom-[3px] h-[3px] bg-amber" />
     </header>
   );
 }

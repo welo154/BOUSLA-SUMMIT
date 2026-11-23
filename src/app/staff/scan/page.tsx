@@ -17,7 +17,7 @@ export default async function StaffScanPage() {
   return (
     <>
       <SiteHeader variant="plain" />
-      <main id="main" className="flex-1 bg-paper px-4 py-6">
+      <main id="main" className="flex-1 overflow-x-clip bg-paper px-4 py-6">
         {!viewer.isStaff ? (
           <AccessDenied t={t} />
         ) : !event ? (

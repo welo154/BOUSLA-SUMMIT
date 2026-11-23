@@ -244,7 +244,10 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
             aria-hidden
           />
           {camera === "on" && view.kind === "ready" ? (
-            <div aria-hidden className="pointer-events-none absolute inset-[14%] rounded-3xl border-4 border-dashed border-blush/90" />
+            <div aria-hidden className="pointer-events-none absolute inset-[14%] rounded-3xl border-4 border-dashed border-blush/90">
+              {/* Decorative overlay only; the decoder reads the raw camera stream. */}
+              <div className="scan-line absolute inset-x-[6%] h-1 rounded-full bg-amber shadow-[0_0_14px_3px_rgb(252_188_2/0.75)]" />
+            </div>
           ) : null}
           {camera !== "on" ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center text-blush">
@@ -301,7 +304,10 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
 
       {/* Result */}
       <div ref={resultRef} tabIndex={-1} aria-live="assertive" className="outline-none">
-        <ResultPanel view={view} t={t} locale={locale} />
+        {/* Keyed so each new outcome replays its entrance animation. */}
+        <div key={panelKey(view)} className={view.kind === "ready" ? undefined : "anim-pop"}>
+          <ResultPanel view={view} t={t} locale={locale} />
+        </div>
       </div>
 
       {/* Manual lookup */}
@@ -355,6 +361,13 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
   );
 }
 
+function panelKey(view: View): string {
+  if (view.kind === "result") return `result-${view.result.outcome}`;
+  if (view.kind === "approving") return "result-valid";
+  if (view.kind === "error") return `error-${view.error}-${view.during}`;
+  return view.kind;
+}
+
 function ResultPanel({ view, t, locale }: { view: View; t: Dictionary; locale: Locale }) {
   if (view.kind === "ready") return null;
   if (view.kind === "checking") {
@@ -389,7 +402,7 @@ function ResultPanel({ view, t, locale }: { view: View; t: Dictionary; locale: L
       );
     case "approved":
       return (
-        <Panel tone="success" icon={<CheckCircle2 className="size-12" />} title={t.staff.approved} testId="scan-approved">
+        <Panel tone="success" icon={<CheckCircle2 className="anim-check size-12" />} title={t.staff.approved} testId="scan-approved">
           <Person result={r} t={t} locale={locale} />
         </Panel>
       );

@@ -54,6 +54,7 @@ tests/ unit/ db/ e2e/
 | Colours | **Sampled from the supplied poster and speaker cards** (`docs/brand/`). Tokens in `src/app/globals.css` (`@theme`). |
 | Logo | **Traced from the supplied poster** (no logo source file was provided). `src/components/brand/logo.tsx` is a faithful vector of the BOU/SLA + بوصلة wordmark that inherits `currentColor`; static copies in `public/brand/`. **Replace `LOGO_PATH` with the official vector when available.** |
 | Stickers | Original SVG drawings in the poster's holographic-sticker style (`components/brand/stickers.tsx`). |
+| Motion | CSS motion system in `globals.css` plus `components/motion/`: hero load choreography (headline line-rise, ticket drop, sticker pop + float), pointer tilt, scroll parallax and progress bar, scroll reveals (`data-reveal="up|pop|start|end|tilt|zoom"`, staggered with `--d`), stamp/wiggle/shine micro-interactions, smooth FAQ, animated scanner states. Fully disabled under `prefers-reduced-motion`; content is never hidden without JavaScript; nothing moves over the scanner's camera feed. |
 
 The reference site (byf.obmeducation.com) could not be reached from the build environment, so the design follows the principles in the brief (oversized type, outlined cards, offset shadows, ticket perforations, sticker accents, dot texture) in Bousla's own palette. No BYF content, imagery or wording is used.
 
@@ -249,7 +250,7 @@ npm run build
 | TypeScript (strict) | pass |
 | Unit tests (Vitest) | 28 passed |
 | DB tests (Vitest + PostgreSQL 16) | 44 passed |
-| E2E (Playwright, Chromium) | 43 passed |
+| E2E (Playwright, Chromium) | 46 passed |
 | Production build | pass; `/dev/*` harness routes return 404 in production; no server secrets in client bundles |
 
 What these cover:

@@ -1,0 +1,71 @@
+"use client";
+
+import type { FieldErrors as RhfErrors, UseFormRegister } from "react-hook-form";
+import { Field, Input, Select } from "@/components/ui/form-controls";
+import { GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, type Locale } from "@/lib/constants";
+import type { Dictionary } from "@/lib/i18n";
+
+export interface ProfileFormValues {
+  fullName: string;
+  schoolName: string;
+  schoolYear: string;
+  governorate: string;
+  phone: string;
+  marketingOptIn: boolean;
+  privacyAck?: boolean;
+}
+
+/** Shared registration/profile fields with accessible errors. */
+export function ProfileFields({
+  t,
+  locale,
+  register,
+  errors,
+  errorText,
+}: {
+  t: Dictionary;
+  locale: Locale;
+  register: UseFormRegister<ProfileFormValues>;
+  errors: RhfErrors<ProfileFormValues>;
+  errorText: (key?: string) => string | undefined;
+}) {
+  const a11y = (name: keyof ProfileFormValues, hint = false) => ({
+    "aria-invalid": errors[name] ? true : undefined,
+    "aria-describedby": errors[name] ? `${name}-error` : hint ? `${name}-hint` : undefined,
+  });
+  const governorates = Object.entries(GOVERNORATES).sort((a, b) => a[1][locale].localeCompare(b[1][locale], locale));
+
+  return (
+    <div className="grid gap-5 sm:grid-cols-2">
+      <Field id="fullName" label={t.register.fullName} hint={t.register.fullNameHint} error={errorText(errors.fullName?.message)} className="sm:col-span-2">
+        <Input id="fullName" autoComplete="name" maxLength={120} {...register("fullName")} {...a11y("fullName", true)} />
+      </Field>
+      <Field id="schoolName" label={t.register.schoolName} error={errorText(errors.schoolName?.message)} className="sm:col-span-2">
+        <Input id="schoolName" autoComplete="organization" maxLength={160} {...register("schoolName")} {...a11y("schoolName")} />
+      </Field>
+      <Field id="schoolYear" label={t.register.schoolYear} error={errorText(errors.schoolYear?.message)}>
+        <Select id="schoolYear" {...register("schoolYear")} {...a11y("schoolYear")}>
+          <option value="">{t.register.select}</option>
+          {SCHOOL_YEARS.map((y) => (
+            <option key={y} value={y}>
+              {SCHOOL_YEAR_LABELS[y][locale]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field id="governorate" label={t.register.governorate} error={errorText(errors.governorate?.message)}>
+        <Select id="governorate" {...register("governorate")} {...a11y("governorate")}>
+          <option value="">{t.register.select}</option>
+          {governorates.map(([code, label]) => (
+            <option key={code} value={code}>
+              {label[locale]}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field id="phone" label={t.register.phone} hint={t.register.phoneHint} error={errorText(errors.phone?.message)} className="sm:col-span-2">
+        <Input id="phone" type="tel" inputMode="tel" autoComplete="tel" dir="ltr" maxLength={20} placeholder="01XXXXXXXXX" {...register("phone")} {...a11y("phone", true)} />
+      </Field>
+    </div>
+  );
+}

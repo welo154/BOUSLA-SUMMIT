@@ -1,0 +1,185 @@
+import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { Alert, Badge, Card } from "@/components/ui/card";
+import { Input, Select } from "@/components/ui/form-controls";
+import { GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, TICKET_STATUSES } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format";
+import { fmt } from "@/lib/i18n";
+import { getI18n } from "@/lib/i18n/server";
+import { listStudents } from "@/lib/services/admin";
+import { getCurrentEvent } from "@/lib/services/events";
+import { studentFilterSchema } from "@/lib/validation";
+
+function qs(params: Record<string, string | number | undefined>) {
+  const s = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") s.set(k, String(v));
+  const str = s.toString();
+  return str ? `?${str}` : "";
+}
+
+export default async function StudentsPage(props: PageProps<"/admin/students">) {
+  const { locale, t } = await getI18n();
+  const event = await getCurrentEvent();
+  if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
+
+  const filters = studentFilterSchema.parse(await props.searchParams);
+  const { rows, total, pages } = await listStudents(event.id, filters);
+  const base = { q: filters.q, status: filters.status, year: filters.year, gov: filters.gov, checkin: filters.checkin };
+  const hasFilters = Object.values(base).some(Boolean);
+  const c = t.admin.columns;
+
+  return (
+    <div className="space-y-6">
+      <form method="get" className="rounded-[var(--radius-card)] border-2 border-ink bg-white p-4" role="search">
+        <div className="grid gap-3 md:grid-cols-[2fr_repeat(4,1fr)]">
+          <label className="relative block">
+            <span className="sr-only">{t.admin.search}</span>
+            <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-5 text-ink/50" />
+            <Input name="q" defaultValue={filters.q} placeholder={t.admin.search} className="ps-10 shadow-none" />
+          </label>
+          <Select name="status" defaultValue={filters.status ?? ""} aria-label={c.status} className="shadow-none">
+            <option value="">{t.admin.allStatuses}</option>
+            {TICKET_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {t.ticketStatus[s]}
+              </option>
+            ))}
+          </Select>
+          <Select name="year" defaultValue={filters.year ?? ""} aria-label={c.year} className="shadow-none">
+            <option value="">{t.admin.allYears}</option>
+            {SCHOOL_YEARS.map((y) => (
+              <option key={y} value={y}>
+                {SCHOOL_YEAR_LABELS[y][locale]}
+              </option>
+            ))}
+          </Select>
+          <Select name="gov" defaultValue={filters.gov ?? ""} aria-label={c.governorate} className="shadow-none">
+            <option value="">{t.admin.allGovernorates}</option>
+            {Object.entries(GOVERNORATES).map(([code, l]) => (
+              <option key={code} value={code}>
+                {l[locale]}
+              </option>
+            ))}
+          </Select>
+          <Select name="checkin" defaultValue={filters.checkin ?? ""} aria-label={c.checkedIn} className="shadow-none">
+            <option value="">{t.admin.anyCheckin}</option>
+            <option value="yes">{t.admin.checkedInYes}</option>
+            <option value="no">{t.admin.checkedInNo}</option>
+          </Select>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button type="submit" size="sm" variant="dark">
+            {t.admin.apply}
+          </Button>
+          {hasFilters ? (
+            <Button asChild size="sm" variant="ghost">
+              <Link href="/admin/students">{t.admin.reset}</Link>
+            </Button>
+          ) : null}
+          <span className="ms-auto text-sm text-ink/70" aria-live="polite">
+            {fmt(t.admin.total, { count: total })}
+          </span>
+          <Button asChild size="sm" variant="outline">
+            <a href={`/admin/export${qs(base)}`}>
+              <Download aria-hidden />
+              {t.admin.exportCsv}
+            </a>
+          </Button>
+        </div>
+      </form>
+
+      {rows.length === 0 ? (
+        <Card className="p-8 text-center shadow-brutal-sm">
+          <p className="font-display text-xl uppercase">{hasFilters ? t.admin.noResults : t.admin.noStudents}</p>
+        </Card>
+      ) : (
+        <>
+          {/* Desktop: table inside a controlled scroll region */}
+          <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border-2 border-ink bg-white md:block" tabIndex={0} aria-label={t.admin.students}>
+            <table className="w-full min-w-[900px] text-sm">
+              <thead className="bg-blush-50 text-start font-display uppercase tracking-wide">
+                <tr>
+                  {[c.name, c.school, c.year, c.governorate, c.reference, c.status, c.registered].map((h) => (
+                    <th key={h} scope="col" className="border-b-2 border-ink px-4 py-3 text-start font-medium">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.registration_id} className="border-b border-ink/10 last:border-0 hover:bg-blush-50/60">
+                    <td className="px-4 py-3">
+                      <Link href={`/admin/students/${r.registration_id}`} className="font-semibold underline-offset-4 hover:underline" dir="auto">
+                        {r.full_name}
+                      </Link>
+                      <div className="ltr-iso text-xs text-ink/60">{r.email}</div>
+                    </td>
+                    <td className="px-4 py-3" dir="auto">
+                      {r.school_name}
+                    </td>
+                    <td className="px-4 py-3">{SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}</td>
+                    <td className="px-4 py-3">{GOVERNORATES[r.governorate]?.[locale] ?? r.governorate}</td>
+                    <td className="ltr-iso px-4 py-3 font-mono">{r.reference}</td>
+                    <td className="px-4 py-3">
+                      <Badge tone={r.ticket_status}>{t.ticketStatus[r.ticket_status]}</Badge>
+                    </td>
+                    <td className="px-4 py-3 text-ink/70">{formatDateTime(r.registered_at, locale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile: cards */}
+          <ul className="space-y-3 md:hidden">
+            {rows.map((r) => (
+              <li key={r.registration_id}>
+                <Link href={`/admin/students/${r.registration_id}`} className="block rounded-2xl border-2 border-ink bg-white p-4 active:bg-blush-50">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-semibold" dir="auto">
+                      {r.full_name}
+                    </span>
+                    <Badge tone={r.ticket_status}>{t.ticketStatus[r.ticket_status]}</Badge>
+                  </div>
+                  <p className="ltr-iso mt-1 text-xs text-ink/60">{r.email}</p>
+                  <p className="mt-2 text-sm" dir="auto">
+                    {r.school_name} · {SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}
+                  </p>
+                  <p className="ltr-iso mt-1 font-mono text-sm">{r.reference}</p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {pages > 1 ? (
+        <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+          {filters.page > 1 ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/admin/students${qs({ ...base, page: filters.page - 1 })}`} rel="prev">
+                <ChevronLeft aria-hidden className="rtl:rotate-180" />
+                {t.admin.prev}
+              </Link>
+            </Button>
+          ) : (
+            <span />
+          )}
+          <span className="text-sm">{fmt(t.admin.page, { page: filters.page, pages })}</span>
+          {filters.page < pages ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/admin/students${qs({ ...base, page: filters.page + 1 })}`} rel="next">
+                {t.admin.next}
+                <ChevronRight aria-hidden className="rtl:rotate-180" />
+              </Link>
+            </Button>
+          ) : (
+            <span />
+          )}
+        </nav>
+      ) : null}
+    </div>
+  );
+}

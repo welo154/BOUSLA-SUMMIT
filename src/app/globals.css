@@ -1,0 +1,232 @@
+@import "tailwindcss";
+
+/*
+ * Bousla design tokens
+ * Colours sampled from the supplied Bousla poster and speaker cards
+ * (docs/brand). Fonts: Oswald (Latin) + KO Banzeen (Arabic), loaded locally
+ * in src/app/fonts.ts. Change brand values here only.
+ */
+@theme {
+  /* Primary — poster gradient (magenta → violet → indigo) */
+  --color-ink: #1a0066;
+  --color-indigo: #270099;
+  --color-indigo-600: #39009b;
+  --color-violet: #5b069f;
+  --color-plum: #4e0884;
+  --color-orchid: #ae41ce;
+  --color-magenta: #ff7eff;
+  --color-blush: #ffbcff;
+  --color-blush-200: #ffd9ff;
+  --color-blush-50: #fff3ff;
+  --color-paper: #fff8ff;
+  --color-lavender: #cacbfb;
+
+  /* Secondary — speaker cards (amber → tangerine, rust → maroon) */
+  --color-amber: #fcbc02;
+  --color-tangerine: #ff6400;
+  --color-rust: #a42a03;
+  --color-maroon: #8b0101;
+
+  /* Feedback (used with icons + text, never colour alone) */
+  --color-success: #0b6e45;
+  --color-success-bg: #d6f5e6;
+  --color-warning: #7a4a00;
+  --color-warning-bg: #fff0c2;
+  --color-danger: #9b0019;
+  --color-danger-bg: #ffe0e6;
+
+  --font-display: var(--font-oswald), var(--font-banzeen), "Arial Narrow", "Arial", sans-serif;
+  --font-arabic: var(--font-banzeen), var(--font-oswald), "Tahoma", sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Tahoma", Arial,
+    sans-serif;
+
+  --radius-card: 1.25rem;
+  --radius-ticket: 1.5rem;
+
+  --text-mega: clamp(3.25rem, 11vw, 9.5rem);
+  --text-mega--line-height: 0.88;
+  --text-giant: clamp(2.5rem, 7vw, 5.75rem);
+  --text-giant--line-height: 0.92;
+
+  --animate-marquee: marquee 28s linear infinite;
+  --animate-float: float 6s ease-in-out infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(var(--dir) * -50%));
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0) rotate(var(--r, 0deg));
+    }
+    50% {
+      transform: translateY(-8px) rotate(var(--r, 0deg));
+    }
+  }
+}
+
+:root {
+  --dir: 1;
+  --border-brand: 3px;
+}
+[dir="rtl"] {
+  --dir: -1;
+}
+
+/* Crisp offset shadows; mirrored in RTL. */
+@utility shadow-brutal-sm {
+  box-shadow: calc(var(--dir) * 3px) 3px 0 0 var(--color-ink);
+}
+@utility shadow-brutal {
+  box-shadow: calc(var(--dir) * 6px) 6px 0 0 var(--color-ink);
+}
+@utility shadow-brutal-lg {
+  box-shadow: calc(var(--dir) * 10px) 10px 0 0 var(--color-ink);
+}
+@utility border-brand {
+  border-width: var(--border-brand);
+  border-color: var(--color-ink);
+}
+
+/* Holographic sticker fill, after the poster's iridescent stickers. */
+@utility bg-holo {
+  background-image: linear-gradient(
+    125deg,
+    #d8d6ff 0%,
+    #c8f3ef 22%,
+    #ffd3f3 45%,
+    #fff2c9 65%,
+    #cfd2ff 85%,
+    #f6d2ff 100%
+  );
+}
+
+/* Subtle print-like texture (dot grid). */
+@utility bg-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--color-ink) 9%, transparent) 1px, transparent 1.4px);
+  background-size: 18px 18px;
+}
+@utility bg-dots-light {
+  background-image: radial-gradient(rgb(255 255 255 / 0.14) 1px, transparent 1.4px);
+  background-size: 18px 18px;
+}
+@utility bg-poster {
+  background-image: linear-gradient(180deg, #ff7eff 0%, #ae41ce 26%, #5b069f 55%, #39009b 80%, #270099 100%);
+}
+@utility bg-sunset {
+  background-image: linear-gradient(180deg, #fcbc02 0%, #f59500 50%, #ff6400 100%);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 5.5rem;
+  }
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+  /* Arabic: KO Banzeen for display, readable system Arabic for body. */
+  :lang(ar) .font-display {
+    font-family: var(--font-arabic);
+    letter-spacing: 0 !important;
+    text-transform: none;
+  }
+  /* KO Banzeen glyphs are wider/taller than Oswald: scale display sizes down. */
+  :lang(ar) .text-mega {
+    font-size: clamp(2.75rem, 8vw, 7rem);
+    line-height: 1.05;
+  }
+  :lang(ar) .text-giant {
+    font-size: clamp(2.25rem, 5.5vw, 4.5rem);
+    line-height: 1.1;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-tangerine);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  ::selection {
+    background: var(--color-blush);
+    color: var(--color-ink);
+  }
+  /* Keep emails, codes and URLs left-to-right inside Arabic text. */
+  .ltr-iso {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+}
+
+/* Ticket perforation: semicircle notches on both sides of a dashed tear line. */
+.ticket-notch {
+  position: relative;
+}
+.ticket-notch::before,
+.ticket-notch::after {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--notch-bg, var(--color-paper));
+  border: var(--border-brand) solid var(--color-ink);
+  top: 50%;
+  translate: 0 -50%;
+}
+.ticket-notch::before {
+  inset-inline-start: -17px;
+  clip-path: inset(0 0 0 50%);
+}
+.ticket-notch::after {
+  inset-inline-end: -17px;
+  clip-path: inset(0 50% 0 0);
+}
+[dir="rtl"] .ticket-notch::before {
+  clip-path: inset(0 50% 0 0);
+}
+[dir="rtl"] .ticket-notch::after {
+  clip-path: inset(0 0 0 50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print: only the ticket. */
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 10mm;
+  }
+  body {
+    background: #fff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  .print-ticket {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
+.print-only {
+  display: none;
+}

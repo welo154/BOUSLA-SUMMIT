@@ -1,0 +1,114 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { ADMIN_RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
+import { isEmailConfigured } from "@/lib/env";
+import { fromCairoLocalInput } from "@/lib/format";
+import { log } from "@/lib/log";
+import { rateLimit } from "@/lib/security/rate-limit";
+import { setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
+import { authorize } from "@/lib/services/auth";
+import { processOutbox } from "@/lib/services/email/outbox";
+import { getCurrentEvent } from "@/lib/services/events";
+import { enqueueTicketEmail } from "@/lib/services/tickets";
+import { eventSettingsSchema, roleChangeSchema, ticketActionSchema } from "@/lib/validation";
+
+export interface AdminActionState {
+  outcome: string | null;
+  allocated?: number;
+  retryAfterSeconds?: number;
+  fieldErrors?: Record<string, string>;
+  emailConfigured?: boolean;
+}
+
+async function guard(): Promise<{ adminId: string } | { error: AdminActionState }> {
+  const viewer = await authorize("admin");
+  if (!viewer) return { error: { outcome: "forbidden" } };
+  const limit = await rateLimit("adminAction", viewer.user.id);
+  if (!limit.allowed) return { error: { outcome: "rate_limited" } };
+  return { adminId: viewer.user.id };
+}
+
+export async function ticketStatusAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = ticketActionSchema.safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await setTicketStatus(g.adminId, parsed.data.ticketId, parsed.data.action, parsed.data.reason);
+  revalidatePath("/admin", "layout");
+  return { outcome: r.outcome };
+}
+
+export async function adminResendAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = ticketActionSchema.pick({ ticketId: true }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await enqueueTicketEmail(g.adminId, parsed.data.ticketId, ADMIN_RESEND_COOLDOWN_SECONDS);
+  if (r.outcome === "queued" && isEmailConfigured()) {
+    after(async () => {
+      await processOutbox(5).catch((err) => log.error("outbox.inline_failed", { error: String(err) }));
+    });
+  }
+  revalidatePath("/admin", "layout");
+  return {
+    outcome: r.outcome,
+    retryAfterSeconds: r.outcome === "cooldown" ? r.retryAfterSeconds : undefined,
+    emailConfigured: isEmailConfigured(),
+  };
+}
+
+const DATE_FIELDS = ["starts_at", "ends_at", "registration_opens_at", "registration_closes_at", "checkin_opens_at", "checkin_closes_at"] as const;
+
+export async function saveSettingsAction(_prev: AdminActionState, formData: FormData): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const event = await getCurrentEvent();
+  if (!event) return { outcome: "not_found" };
+
+  const raw: Record<string, unknown> = {};
+  for (const key of [
+    "title_en",
+    "title_ar",
+    "description_en",
+    "description_ar",
+    "venue_name_en",
+    "venue_name_ar",
+    "venue_address_en",
+    "venue_address_ar",
+    "map_url",
+    "capacity",
+    "contact_email",
+    "contact_phone",
+  ]) {
+    raw[key] = String(formData.get(key) ?? "");
+  }
+  // datetime-local inputs are Cairo wall-clock times.
+  for (const key of DATE_FIELDS) {
+    const v = String(formData.get(key) ?? "");
+    raw[key] = v ? (fromCairoLocalInput(v) ?? "invalid") : "";
+  }
+  raw.time_confirmed = formData.get("time_confirmed") === "on";
+  raw.registration_open = formData.get("registration_open") === "on";
+
+  const parsed = eventSettingsSchema.safeParse(raw);
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const i of parsed.error.issues) fieldErrors[String(i.path[0])] ??= i.message;
+    return { outcome: "invalid", fieldErrors };
+  }
+  const r = await updateEventSettings(g.adminId, event.id, parsed.data);
+  revalidatePath("/", "layout");
+  return { outcome: r.outcome, allocated: r.allocated };
+}
+
+export async function roleAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = roleChangeSchema.safeParse(input);
+  if (!parsed.success) return { outcome: "invalid", fieldErrors: { email: "invalid_email" } };
+  const r = await setUserRole(g.adminId, parsed.data.email, parsed.data.role, parsed.data.grant);
+  revalidatePath("/admin/staff");
+  return { outcome: r.outcome };
+}

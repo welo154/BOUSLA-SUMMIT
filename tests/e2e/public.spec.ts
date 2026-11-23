@@ -1,0 +1,82 @@
+import { expect, test } from "@playwright/test";
+
+const WIDTHS = [360, 390, 768, 1024, 1440];
+
+test.describe("public website", () => {
+  for (const width of WIDTHS) {
+    test(`landing has no horizontal overflow at ${width}px (EN + AR)`, async ({ page, context }) => {
+      await page.setViewportSize({ width, height: 900 });
+      for (const locale of ["en", "ar"]) {
+        await context.addCookies([{ name: "bousla_locale", value: locale, url: "http://localhost:3100" }]);
+        await page.goto("/");
+        await expect(page.locator("h1")).toBeVisible();
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(overflow, `${locale} @ ${width}`).toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
+  test("all main sections and honest event details render", async ({ page }) => {
+    await page.goto("/");
+    for (const id of ["about", "tickets", "venue", "faq"]) await expect(page.locator(`#${id}`)).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(/find ur path/i);
+    await expect(page.locator("#tickets")).toContainText("0 EGP");
+    await expect(page.locator("#venue")).toContainText("Seven Pillars International School");
+    // Time is not confirmed → no invented time.
+    await expect(page.locator("#venue")).toContainText("Time to be announced");
+    // No map URL configured → honest placeholder, no fake link.
+    await expect(page.locator("#venue").getByRole("link", { name: /open in maps/i })).toHaveCount(0);
+  });
+
+  test("language switch sets lang/dir and persists", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole("button", { name: "Switch to Arabic" }).click();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ar");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("اكتشف طريقك");
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await page.getByRole("button", { name: "التبديل إلى الإنجليزية" }).click();
+    await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+  });
+
+  test("mobile menu works with touch and keyboard", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    const toggle = page.getByRole("button", { name: "Open menu" });
+    await toggle.click();
+    await expect(page.locator("#mobile-nav")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#mobile-nav")).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+    await page.locator("#mobile-nav").getByRole("link", { name: "FAQ" }).click();
+    await expect(page.locator("#mobile-nav")).toBeHidden();
+    await expect(page).toHaveURL(/#faq$/);
+  });
+
+  test("FAQ items expand", async ({ page }) => {
+    await page.goto("/");
+    const first = page.locator("#faq details").first();
+    await first.locator("summary").click();
+    await expect(first).toHaveAttribute("open", "");
+    await expect(first).toContainText("0 EGP");
+  });
+
+  test("public share QR points only to the registration page", async ({ page }) => {
+    await page.goto("/");
+    const qr = page.locator("footer").getByRole("img", { name: /Share registration/ });
+    await expect(qr).toHaveAttribute("aria-label", /\/register$/);
+    await expect(page.locator("footer")).toContainText("not a ticket");
+  });
+
+  test("keyboard users can skip to content", async ({ page }) => {
+    await page.goto("/");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    await expect(skip).toBeFocused();
+  });
+});

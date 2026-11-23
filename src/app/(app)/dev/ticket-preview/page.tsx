@@ -1,0 +1,43 @@
+import { notFound } from "next/navigation";
+import QRCode from "qrcode";
+import { DashboardTicketSection } from "@/components/student/dashboard-view";
+import { Alert } from "@/components/ui/card";
+import { formatEventDate } from "@/lib/format";
+import { getI18n } from "@/lib/i18n/server";
+
+/**
+ * DEVELOPMENT-ONLY fixture used by Playwright to test the ticket layout, PNG
+ * export and print styles without a Supabase backend. Returns 404 in
+ * production builds. The QR encodes a fixed, non-functional sample value.
+ */
+export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-preview">) {
+  if (process.env.NODE_ENV === "production") notFound();
+  const { locale, t } = await getI18n();
+  const { name } = await props.searchParams;
+  const payload = "BSL1:DEVPREVIEW-not-a-real-ticket-xxxxxxxxxx";
+  const opts = { errorCorrectionLevel: "M" as const, margin: 2, color: { dark: "#1a0066", light: "#ffffff" } };
+  const qr = {
+    svg: await QRCode.toString(payload, { ...opts, type: "svg" }),
+    pngDataUrl: await QRCode.toDataURL(payload, { ...opts, width: 720 }),
+  };
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <Alert tone="warning" className="no-print mb-8">
+        Development preview — sample data, not a real ticket.
+      </Alert>
+      <DashboardTicketSection
+        t={t}
+        locale={locale}
+        holderName={typeof name === "string" ? name : locale === "ar" ? "منى أحمد عبد الرحمن" : "Mona Ahmed"}
+        reference="BSL-7KQ4-M2XD"
+        status="active"
+        qr={qr}
+        eventTitle={locale === "ar" ? "قمة بوصلة" : "Bousla Summit"}
+        dateText={formatEventDate("2027-02-04T22:00:00.000Z", locale, false) ?? ""}
+        venueText={locale === "ar" ? "مدرسة سفن بيلارز الدولية" : "Seven Pillars International School"}
+        checkedInText={null}
+        canResend={false}
+      />
+    </div>
+  );
+}

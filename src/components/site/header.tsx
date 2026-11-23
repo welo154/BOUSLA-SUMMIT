@@ -1,0 +1,109 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { signOutAction } from "@/app/actions/auth";
+import { BouslaLogo } from "@/components/brand/logo";
+import { Button } from "@/components/ui/button";
+import { getI18n } from "@/lib/i18n/server";
+import { getViewer } from "@/lib/services/auth";
+import { cn } from "@/lib/utils";
+import { LanguageSwitch } from "./language-switch";
+import { MobileMenu } from "./mobile-menu";
+
+export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | "plain" }) {
+  const { locale, t } = await getI18n();
+  const viewer = await getViewer().catch(() => null);
+
+  const anchors = [
+    { href: "/#about", label: t.nav.about },
+    { href: "/#tickets", label: t.nav.tickets },
+    { href: "/#venue", label: t.nav.venue },
+    { href: "/#faq", label: t.nav.faq },
+  ];
+  const appLinks = viewer
+    ? [
+        { href: "/dashboard", label: t.common.dashboard },
+        ...(viewer.isStaff ? [{ href: "/staff/scan", label: t.common.scanner }] : []),
+        ...(viewer.isAdmin ? [{ href: "/admin", label: t.common.admin }] : []),
+      ]
+    : [];
+
+  const langSwitch = (
+    <Suspense fallback={null}>
+      <LanguageSwitch locale={locale} label={t.common.language} ariaLabel={t.common.languageLabel} />
+    </Suspense>
+  );
+
+  const authActions = viewer ? (
+    <form action={signOutAction}>
+      <Button type="submit" variant="outline" size="sm" className="w-full">
+        {t.common.signOut}
+      </Button>
+    </form>
+  ) : (
+    <>
+      <Button asChild variant="outline" size="sm">
+        <Link href="/sign-in">{t.common.signIn}</Link>
+      </Button>
+      <Button asChild variant="dark" size="sm">
+        <Link href="/register">{t.common.registerFree}</Link>
+      </Button>
+    </>
+  );
+
+  return (
+    <header
+      className={cn(
+        "no-print sticky top-0 z-40 border-b-[3px] border-ink",
+        variant === "poster" ? "bg-magenta" : "bg-white",
+      )}
+    >
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-3 focus:z-50 focus:rounded-full focus:border-brand focus:bg-white focus:px-4 focus:py-2 focus:font-display"
+      >
+        {t.common.skipToContent}
+      </a>
+      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+        <Link href="/" className="shrink-0 rounded-lg text-ink" aria-label={t.common.siteName}>
+          <BouslaLogo className="h-12 w-auto sm:h-14" title={t.common.siteName} />
+        </Link>
+
+        <nav aria-label={t.nav.mainNav} className="hidden items-center gap-1 lg:flex">
+          {[...anchors, ...appLinks].map((l) => (
+            <Link
+              key={l.href}
+              href={l.href}
+              className="rounded-full px-3 py-2 font-display text-lg font-medium uppercase tracking-wide hover:bg-white/60"
+            >
+              {l.label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-3 lg:flex">
+          {langSwitch}
+          {authActions}
+        </div>
+
+        <div className="flex items-center gap-2 lg:hidden">
+          {!viewer ? (
+            <Button asChild variant="dark" size="sm" className="hidden min-[400px]:inline-flex">
+              <Link href="/register">{t.common.registerFree}</Link>
+            </Button>
+          ) : null}
+          <MobileMenu
+            links={[...anchors, ...appLinks]}
+            openLabel={t.nav.openMenu}
+            closeLabel={t.nav.closeMenu}
+            footer={
+              <>
+                {langSwitch}
+                {authActions}
+              </>
+            }
+          />
+        </div>
+      </div>
+    </header>
+  );
+}

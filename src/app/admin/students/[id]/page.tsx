@@ -1,0 +1,108 @@
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { TicketControls } from "@/components/admin/ticket-controls";
+import { Alert, Badge, Card } from "@/components/ui/card";
+import { GOVERNORATES, SCHOOL_YEAR_LABELS } from "@/lib/constants";
+import { formatDateTime } from "@/lib/format";
+import { getI18n } from "@/lib/i18n/server";
+import { getStudentDetail } from "@/lib/services/admin";
+import { getCurrentEvent } from "@/lib/services/events";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export default async function StudentDetailPage(props: PageProps<"/admin/students/[id]">) {
+  const { id } = await props.params;
+  if (!UUID_RE.test(id)) notFound();
+  const { locale, t } = await getI18n();
+  const event = await getCurrentEvent();
+  if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
+  const data = await getStudentDetail(event.id, id);
+  if (!data) notFound();
+  const { detail: s, audit, emails } = data;
+  const d = t.admin.detail;
+  const c = t.admin.columns;
+
+  const row = (label: string, value: React.ReactNode) => (
+    <div className="grid grid-cols-[minmax(0,9rem)_1fr] gap-3 border-b border-ink/10 py-2.5 last:border-0">
+      <dt className="text-sm font-semibold text-ink/70">{label}</dt>
+      <dd className="min-w-0 [overflow-wrap:anywhere]">{value}</dd>
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <Link href="/admin/students" className="inline-flex min-h-11 items-center gap-2 font-display uppercase tracking-wide underline-offset-4 hover:underline">
+        <ArrowLeft aria-hidden className="size-5 rtl:rotate-180" />
+        {t.admin.students}
+      </Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="font-display text-3xl font-bold uppercase" dir="auto">
+          {s.full_name}
+        </h2>
+        <Badge tone={s.ticket_status}>{t.ticketStatus[s.ticket_status]}</Badge>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-5 shadow-brutal-sm">
+          <h3 className="mb-2 font-display text-xl font-bold uppercase">{d.registration}</h3>
+          <dl>
+            {row(c.email, <span className="ltr-iso">{s.email}</span>)}
+            {row("", <span className="text-xs text-ink/60">{d.emailLocked}</span>)}
+            {row(d.phone, s.phone ? <span className="ltr-iso">{s.phone}</span> : "—")}
+            {row(c.school, <span dir="auto">{s.school_name}</span>)}
+            {row(c.year, SCHOOL_YEAR_LABELS[s.school_year]?.[locale])}
+            {row(c.governorate, GOVERNORATES[s.governorate]?.[locale] ?? s.governorate)}
+            {row(d.marketing, s.marketing_opt_in ? d.yes : d.no)}
+            {row(c.registered, formatDateTime(s.registered_at, locale))}
+          </dl>
+        </Card>
+        <Card className="p-5 shadow-brutal-sm">
+          <h3 className="mb-2 font-display text-xl font-bold uppercase">{d.ticket}</h3>
+          <dl>
+            {row(c.reference, <span className="ltr-iso font-mono font-bold">{s.reference}</span>)}
+            {row(c.status, t.ticketStatus[s.ticket_status])}
+            {s.status_reason ? row(d.statusReason, s.status_reason) : null}
+            {row(c.checkedIn, s.checked_in_at ? `${formatDateTime(s.checked_in_at, locale)} (${s.checkin_method})` : "—")}
+          </dl>
+          <div className="mt-5">
+            <TicketControls t={t} ticketId={s.ticket_id} status={s.ticket_status} />
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="p-5 shadow-brutal-sm">
+          <h3 className="mb-3 font-display text-xl font-bold uppercase">{d.history}</h3>
+          {audit.length === 0 ? (
+            <p className="text-sm text-ink/60">{t.admin.auditPage.empty}</p>
+          ) : (
+            <ul className="space-y-2 text-sm">
+              {audit.map((a) => (
+                <li key={a.id} className="rounded-lg border border-ink/15 p-2.5">
+                  <span className="font-mono font-semibold">{a.action}</span> · {formatDateTime(a.created_at, locale)}
+                  <div className="ltr-iso text-xs text-ink/60">{a.actor_email ?? "—"}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card className="p-5 shadow-brutal-sm">
+          <h3 className="mb-3 font-display text-xl font-bold uppercase">{d.emails}</h3>
+          <ul className="space-y-2 text-sm">
+            {emails.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink/15 p-2.5">
+                <span>
+                  {e.kind} · {formatDateTime(e.created_at, locale)}
+                </span>
+                <Badge tone={e.status === "sent" ? "active" : e.status === "failed" ? "revoked" : "neutral"}>
+                  {e.status} ({e.attempts})
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+    </div>
+  );
+}

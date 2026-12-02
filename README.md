@@ -145,13 +145,13 @@ Go to **/admin/settings** and set the capacity, open registration, and optionall
 
 - Registration inserts the registration, ticket **and** an `email_outbox` row in one transaction. Email failure never rolls back a registration or hides the ticket.
 - Right after registration or resend, the server tries delivery in the background (`after()`).
-- `GET /api/cron/email-outbox` (Vercel Cron every 5 min, `Authorization: Bearer $CRON_SECRET`) delivers anything pending:
+- `GET /api/cron/email-outbox` (Vercel Cron, `Authorization: Bearer $CRON_SECRET`) delivers anything pending:
   - rows are claimed with `FOR UPDATE SKIP LOCKED`, so concurrent workers never double-claim;
   - each send uses `Idempotency-Key: bousla-outbox-<id>` with Resend, so a retry after a crash does not send twice;
   - failures back off exponentially (1, 2, 4… min, capped at 60) and are marked `failed` after 6 attempts (visible in the admin overview and student detail).
 - Emails contain the student name, ticket reference, event details and a **sign-in link**. They contain **no QR image or token**: the QR only appears after authenticated sign-in.
 - If `RESEND_API_KEY` / `EMAIL_FROM` are unset, emails stay queued, the admin overview shows "Not configured", and the student UI says no email was sent. Nothing pretends to have been sent.
-- Vercel Hobby plans only allow daily crons. On Hobby, use an external scheduler that calls the endpoint with the bearer secret, or upgrade.
+- `vercel.json` runs the worker **once a day** so it deploys on Vercel Hobby (which only allows daily crons). Emails are still sent immediately after each registration or resend; the cron only retries failures. On Vercel Pro, change the schedule to `*/5 * * * *` for faster retries, or call the endpoint from any external scheduler with the bearer secret.
 
 ---
 

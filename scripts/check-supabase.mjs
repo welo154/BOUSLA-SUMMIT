@@ -40,6 +40,27 @@ const jwtRef = (k) => {
 };
 
 console.log("\nBousla — Supabase configuration check\n");
+{
+  const { existsSync, readFileSync } = await import("node:fs");
+  if (existsSync(".env.local.txt")) fail("A file named .env.local.txt exists — Next.js ignores it. Merge it into .env.local and delete it.");
+  if (existsSync(".env.local")) {
+    const text = readFileSync(".env.local", "utf8");
+    for (const name of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_SECRET_KEY", "TICKET_ENCRYPTION_KEY", "APP_HMAC_SECRET", "CRON_SECRET"]) {
+      const n = (text.match(new RegExp(`^\\s*${name}\\s*=`, "gm")) ?? []).length;
+      if (n > 1) fail(`${name} is defined ${n} times in .env.local — keep only one line`);
+    }
+    if (/<generate>|<paste/i.test(text)) fail("A placeholder like <generate> or <paste ...> is still in .env.local");
+  }
+  const isKey32 = (v) => /^[A-Za-z0-9+/]+={0,2}$/.test(v) && Buffer.from(v, "base64").length === 32;
+  for (const name of ["TICKET_ENCRYPTION_KEY", "APP_HMAC_SECRET"]) {
+    const v = clean(process.env[name]);
+    if (isKey32(v)) ok(`${name} valid`);
+    else fail(`${name} ${v ? `invalid (${v.length} chars; needs 44-char base64)` : "missing"} — run: npm run env:secrets -- --write`);
+  }
+  const cron = clean(process.env.CRON_SECRET);
+  if (cron.length >= 24) ok("CRON_SECRET set");
+  else fail("CRON_SECRET missing or shorter than 24 characters — run: npm run env:secrets -- --write");
+}
 const ref = /^https:\/\/([a-z0-9]+)\.supabase\.co$/.exec(url)?.[1];
 if (!url) fail("NEXT_PUBLIC_SUPABASE_URL is missing");
 else if (!ref) fail(`NEXT_PUBLIC_SUPABASE_URL should look like https://<project-ref>.supabase.co (got ${url})`);

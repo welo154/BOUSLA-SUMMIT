@@ -82,10 +82,10 @@ npm run dev
 
 Without Supabase variables the public site still renders. Registration and sign-in then say they are unavailable rather than faking success.
 
-Generate the ticket keys and cron secret (prints lines ready to paste into `.env.local`):
+Write the ticket keys and cron secret into `.env.local`. Keys that are already valid are kept; placeholders, malformed values and duplicate lines are replaced. Use `npm run env:secrets` without `--write` to just print values.
 
 ```bash
-npm run env:secrets
+npm run env:secrets -- --write
 ```
 
 Check that your Supabase URL and keys are accepted by your project, and that `supabase/setup.sql` has been applied (key values are never printed):

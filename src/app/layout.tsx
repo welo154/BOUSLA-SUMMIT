@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import { BrandSvgDefs } from "@/components/brand/stickers";
-import { MOTION_BOOT_SCRIPT, MotionProvider } from "@/components/motion/motion-provider";
+import { MotionProvider } from "@/components/motion/motion-provider";
 import { publicEnv } from "@/lib/env-public";
 import { dirFor, getDictionary } from "@/lib/i18n";
 import { getLocale } from "@/lib/i18n/server";
@@ -36,8 +35,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="flex min-h-full flex-col overflow-x-clip">
-        {/* Pre-paint motion boot (see MotionProvider); injected into the server HTML before hydration. */}
-        <Script id="motion-boot" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
         <BrandSvgDefs />
         <MotionProvider />
         {children}

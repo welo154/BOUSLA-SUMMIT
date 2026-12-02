@@ -14,10 +14,18 @@ import { useEffect } from "react";
 export function MotionProvider() {
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.add("motion-ready", "motion-live");
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-
     const reveal = (el: Element) => el.classList.add("is-in");
+
+    // Elements already on screen at first paint stay shown (no flash); only
+    // content below the fold is hidden and animated in as it scrolls into
+    // view. Done here rather than in an inline <script>, which React warns
+    // about whenever the root layout re-renders on the client.
+    document.querySelectorAll("[data-reveal]").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.top < window.innerHeight && r.bottom > 0) reveal(el);
+    });
+    root.classList.add("motion-ready");
     const io =
       "IntersectionObserver" in window
         ? new IntersectionObserver(
@@ -79,9 +87,3 @@ export function MotionProvider() {
 
   return null;
 }
-
-/**
- * Inline (pre-paint) script: hides reveal targets before first paint so they
- * don't flash, and un-hides everything if the provider never starts.
- */
-export const MOTION_BOOT_SCRIPT = `(function(){try{var d=document.documentElement;if(!('IntersectionObserver' in window))return;d.classList.add('motion-ready');setTimeout(function(){if(!d.classList.contains('motion-live')){d.classList.remove('motion-ready');}},3000);}catch(e){}})();`;

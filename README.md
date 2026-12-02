@@ -88,6 +88,12 @@ Generate the ticket keys and cron secret (prints lines ready to paste into `.env
 npm run env:secrets
 ```
 
+Check that your Supabase URL and keys are accepted by your project, and that `supabase/setup.sql` has been applied (key values are never printed):
+
+```bash
+npm run env:check
+```
+
 ### Environment variables
 
 See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTION_KEY`, `APP_HMAC_SECRET`, `RESEND_API_KEY`, `CRON_SECRET`) must **never** be prefixed with `NEXT_PUBLIC_`. Only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SITE_URL` reach the browser.

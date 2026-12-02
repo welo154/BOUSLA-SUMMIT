@@ -14,7 +14,8 @@
     "test:e2e": "playwright test --trace off",
     "admin:bootstrap": "node --env-file=.env.local scripts/bootstrap-admin.mjs",
     "admin:login": "node --env-file=.env.local scripts/admin-login-link.mjs",
-    "env:secrets": "node scripts/generate-secrets.mjs"
+    "env:secrets": "node scripts/generate-secrets.mjs",
+    "env:check": "node --env-file=.env.local scripts/check-supabase.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.8",

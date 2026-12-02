@@ -82,10 +82,10 @@ npm run dev
 
 Without Supabase variables the public site still renders. Registration and sign-in then say they are unavailable rather than faking success.
 
-Generate the two ticket keys:
+Generate the ticket keys and cron secret (prints lines ready to paste into `.env.local`):
 
 ```bash
-openssl rand -base64 32
+npm run env:secrets
 ```
 
 ### Environment variables
@@ -256,7 +256,7 @@ npm run build
 | --- | --- |
 | ESLint | pass |
 | TypeScript (strict) | pass |
-| Unit tests (Vitest) | 28 passed |
+| Unit tests (Vitest) | 30 passed |
 | DB tests (Vitest + PostgreSQL 16) | 44 passed |
 | E2E (Playwright, Chromium) | 46 passed |
 | Production build | pass; `/dev/*` harness routes return 404 in production; no server secrets in client bundles |

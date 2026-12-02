@@ -13,7 +13,8 @@
     "test:db": "vitest run --project db",
     "test:e2e": "playwright test --trace off",
     "admin:bootstrap": "node --env-file=.env.local scripts/bootstrap-admin.mjs",
-    "admin:login": "node --env-file=.env.local scripts/admin-login-link.mjs"
+    "admin:login": "node --env-file=.env.local scripts/admin-login-link.mjs",
+    "env:secrets": "node scripts/generate-secrets.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "7.0.8",

@@ -119,6 +119,14 @@ npm run admin:bootstrap -- organiser@example.com
 
 3. Further staff/admin roles are granted from **/admin/staff** (audited). Staff must sign in once first.
 
+**Shortcut without email (local/operator use):**
+
+```bash
+npm run admin:login -- organiser@example.com
+```
+
+This uses the secret key in `.env.local`. It creates the account if needed, grants admin, and prints a one-time link that signs you straight into `/admin`. Don't share the link.
+
 Roles are stored only in `public.user_roles` and are never derived from user metadata.
 
 ### Configure the event

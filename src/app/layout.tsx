@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { BrandSvgDefs } from "@/components/brand/stickers";
 import { MOTION_BOOT_SCRIPT, MotionProvider } from "@/components/motion/motion-provider";
 import { publicEnv } from "@/lib/env-public";
@@ -31,13 +32,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       lang={locale}
       dir={dirFor(locale)}
       className={`${oswald.variable} ${banzeen.variable} h-full antialiased`}
+      data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
-      <head>
-        {/* Pre-paint motion boot (see MotionProvider). */}
-        <script dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
-      </head>
       <body className="flex min-h-full flex-col overflow-x-clip">
+        {/* Pre-paint motion boot (see MotionProvider); injected into the server HTML before hydration. */}
+        <Script id="motion-boot" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
         <BrandSvgDefs />
         <MotionProvider />
         {children}

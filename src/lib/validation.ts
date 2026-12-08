@@ -49,12 +49,69 @@ export const profileFieldsSchema = z.object({
   marketingOptIn: z.boolean().default(false),
 });
 
-export const registrationSchema = profileFieldsSchema.extend({
-  privacyAck: z.literal(true, "privacy_required"),
+/* ---------------------------------------------------------------------------
+ * Transportation
+ * ------------------------------------------------------------------------- */
+const needsTransportSchema = z.enum(["yes", "no"], "transport_required");
+const transportPointIdSchema = z
+  .union([z.literal(""), z.uuid("transport_point_required")], "transport_point_required")
+  .optional()
+  .transform((v) => (v ? v : null));
+
+/**
+ * "Yes" needs a pickup point. Runs even while other fields are still invalid
+ * (`when`), so the student sees every missing answer on the first submit.
+ */
+const hasPointIfYes = (v: { needsTransport?: unknown; transportPointId?: unknown }) =>
+  !(v.needsTransport === "yes" && !v.transportPointId);
+const pointIfYesParams = () => ({
+  path: ["transportPointId"],
+  message: "transport_point_required",
+  when: (payload: { value: unknown }) => typeof payload.value === "object" && payload.value !== null,
 });
 
-export type RegistrationInput = z.input<typeof registrationSchema>;
-export type RegistrationData = z.output<typeof registrationSchema>;
+/** Maps the form answer to the database shape (null = not asked). */
+export function toTransportChoice(v: { needsTransport?: "yes" | "no"; transportPointId: string | null }) {
+  if (!v.needsTransport) return { needsTransport: null, transportPointId: null };
+  const needs = v.needsTransport === "yes";
+  return { needsTransport: needs, transportPointId: needs ? v.transportPointId : null };
+}
+
+/**
+ * Registration form schema. The transport question is required only when the
+ * event currently offers at least one pickup point.
+ */
+export function registrationSchemaFor(transportOffered: boolean) {
+  return profileFieldsSchema
+    .extend({
+      privacyAck: z.literal(true, "privacy_required"),
+      needsTransport: transportOffered ? needsTransportSchema : needsTransportSchema.optional().catch(undefined),
+      transportPointId: transportPointIdSchema,
+    })
+    .refine(hasPointIfYes, pointIfYesParams());
+}
+
+export const registrationSchema = registrationSchemaFor(false);
+
+export type RegistrationInput = z.input<ReturnType<typeof registrationSchemaFor>>;
+export type RegistrationData = z.output<ReturnType<typeof registrationSchemaFor>>;
+
+/** Student (or admin) changing the transport answer after registering. */
+export const transportChoiceSchema = z
+  .object({ needsTransport: needsTransportSchema, transportPointId: transportPointIdSchema })
+  .refine(hasPointIfYes, pointIfYesParams());
+
+export const adminTransportChoiceSchema = z
+  .object({ registrationId: z.uuid(), needsTransport: needsTransportSchema, transportPointId: transportPointIdSchema })
+  .refine(hasPointIfYes, pointIfYesParams());
+
+/** HH:MM (24h, Cairo wall clock) or empty. */
+const pickupTimeSchema = z
+  .string()
+  .trim()
+  .optional()
+  .transform((v) => (v ? v : null))
+  .refine((v) => v === null || /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v), "invalid_time");
 
 export const profileUpdateSchema = profileFieldsSchema;
 export type ProfileUpdateData = z.output<typeof profileUpdateSchema>;
@@ -113,12 +170,28 @@ export const eventSettingsSchema = z
   });
 export type EventSettings = z.output<typeof eventSettingsSchema>;
 
+export const transportPointSchema = z.object({
+  id: z.uuid().optional(),
+  name_en: trimmed(2, 120),
+  name_ar: trimmed(2, 120),
+  details_en: optionalText(300),
+  details_ar: optionalText(300),
+  pickup_time: pickupTimeSchema,
+  sort_order: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(10000, "invalid_number"),
+  is_active: z.boolean(),
+});
+export type TransportPointInput = z.output<typeof transportPointSchema>;
+
+/** Admin list filter: yes / no / unanswered, or one pickup point's id. */
+export const TRANSPORT_FILTERS = ["yes", "no", "none"] as const;
+
 export const studentFilterSchema = z.object({
   q: z.string().trim().max(100).optional().catch(undefined),
   status: z.enum(TICKET_STATUSES).optional().catch(undefined),
   year: z.enum(SCHOOL_YEARS).optional().catch(undefined),
   gov: z.enum(GOVERNORATE_CODES).optional().catch(undefined),
   checkin: z.enum(["yes", "no"]).optional().catch(undefined),
+  transport: z.union([z.enum(TRANSPORT_FILTERS), z.uuid()]).optional().catch(undefined),
   page: z.coerce.number().int().min(1).max(10000).catch(1).default(1),
 });
 export type StudentFilters = z.output<typeof studentFilterSchema>;

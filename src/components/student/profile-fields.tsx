@@ -4,8 +4,9 @@ import type { FieldErrors as RhfErrors, UseFormRegister } from "react-hook-form"
 import { Field, Input, Select } from "@/components/ui/form-controls";
 import { GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, type Locale } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
+import type { TransportFormValues } from "./transport-fields";
 
-export interface ProfileFormValues {
+export interface ProfileFormValues extends TransportFormValues {
   fullName: string;
   schoolName: string;
   schoolYear: string;

@@ -13,13 +13,14 @@ import { processOutbox } from "@/lib/services/email/outbox";
 import { getCurrentEvent } from "@/lib/services/events";
 import { registerStudent } from "@/lib/services/registration";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
+import { getTransportChoice, listTransportPoints, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
-import { profileUpdateSchema, registrationSchema } from "@/lib/validation";
+import { profileUpdateSchema, registrationSchemaFor, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
 
 export type FieldErrors = Partial<Record<string, string>>;
 
 export type RegisterActionResult =
-  | { ok: false; fieldErrors?: FieldErrors; formError?: "closed" | "sold_out" | "failed" | "rate_limited" | "auth" };
+  | { ok: false; fieldErrors?: FieldErrors; formError?: "closed" | "sold_out" | "failed" | "rate_limited" | "auth" | "transport_changed" };
 
 function toFieldErrors(issues: { path: PropertyKey[]; message: string }[]): FieldErrors {
   const out: FieldErrors = {};
@@ -47,14 +48,16 @@ export async function registerAction(input: unknown): Promise<RegisterActionResu
   // Only verified email addresses can register.
   if (!user?.email || !user.email_confirmed_at) return { ok: false, formError: "auth" };
 
-  const parsed = registrationSchema.safeParse(input);
+  const event = await getCurrentEvent();
+  if (!event) return { ok: false, formError: "failed" };
+
+  // The transport question is required only while pickup points are offered.
+  const points = await listTransportPoints(event.id);
+  const parsed = registrationSchemaFor(points.length > 0).safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error.issues) };
 
   const limit = await rateLimit("register", user.id);
   if (!limit.allowed) return { ok: false, formError: "rate_limited" };
-
-  const event = await getCurrentEvent();
-  if (!event) return { ok: false, formError: "failed" };
 
   const result = await registerStudent({ id: user.id, email: user.email }, event.id, parsed.data, await getLocale());
   switch (result.outcome) {
@@ -68,6 +71,11 @@ export async function registerAction(input: unknown): Promise<RegisterActionResu
       return { ok: false, formError: "closed" };
     case "sold_out":
       return { ok: false, formError: "sold_out" };
+    // Points changed while the form was open (e.g. one was hidden).
+    case "transport_required":
+      return { ok: false, fieldErrors: { needsTransport: "transport_required" }, formError: "transport_changed" };
+    case "invalid_transport":
+      return { ok: false, fieldErrors: { transportPointId: "transport_point_unavailable" }, formError: "transport_changed" };
     default:
       return { ok: false, formError: "failed" };
   }
@@ -105,6 +113,42 @@ export async function updateProfileAction(input: unknown): Promise<ProfileAction
   }
   revalidatePath("/dashboard");
   return { ok: true };
+}
+
+export type TransportActionResult =
+  | { ok: true }
+  | { ok: false; fieldErrors?: FieldErrors; formError?: "rate_limited" | "failed" | "auth" | "locked" | "no_registration" };
+
+/** Student changes their own transport answer (until check-in opens). */
+export async function updateTransportAction(input: unknown): Promise<TransportActionResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, formError: "auth" };
+  const parsed = transportChoiceSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error.issues) };
+  const limit = await rateLimit("profile", user.id);
+  if (!limit.allowed) return { ok: false, formError: "rate_limited" };
+  const event = await getCurrentEvent();
+  if (!event) return { ok: false, formError: "failed" };
+
+  // Resolve the caller's own registration server-side; never trust a client id.
+  const current = await getTransportChoice(user.id, event.id);
+  if (!current) return { ok: false, formError: "no_registration" };
+
+  const choice = toTransportChoice(parsed.data);
+  const r = await setTransportChoice(user.id, current.registrationId, choice.needsTransport === true, choice.transportPointId);
+  switch (r.outcome) {
+    case "updated":
+      revalidatePath("/dashboard");
+      return { ok: true };
+    case "locked":
+      return { ok: false, formError: "locked" };
+    case "invalid_transport":
+      return { ok: false, fieldErrors: { transportPointId: "transport_point_unavailable" } };
+    case "transport_required":
+      return { ok: false, fieldErrors: { transportPointId: "transport_point_required" } };
+    default:
+      return { ok: false, formError: "failed" };
+  }
 }
 
 export type ResendActionResult =

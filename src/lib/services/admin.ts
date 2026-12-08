@@ -25,10 +25,15 @@ export interface StudentRow {
   ticket_status: TicketStatus;
   registered_at: string;
   checked_in_at: string | null;
+  needs_transport: boolean | null;
+  transport_point_id: string | null;
+  transport_name_en: string | null;
+  transport_name_ar: string | null;
+  transport_pickup_time: string | null;
 }
 
 const LIST_COLUMNS =
-  "registration_id, ticket_id, full_name, email, school_name, school_year, governorate, reference, ticket_status, registered_at, checked_in_at";
+  "registration_id, ticket_id, full_name, email, school_name, school_year, governorate, reference, ticket_status, registered_at, checked_in_at, needs_transport, transport_point_id, transport_name_en, transport_name_ar, transport_pickup_time";
 
 /** Escapes a value for a PostgREST `or=(...)` filter (quoted ilike pattern). */
 export function ilikeOrFilter(columns: string[], term: string): string {
@@ -47,6 +52,10 @@ function applyFilters<T extends { eq: (c: string, v: string) => T; or: (f: strin
   if (f.gov) q = q.eq("governorate", f.gov);
   if (f.checkin === "yes") q = q.not("checked_in_at", "is", null);
   if (f.checkin === "no") q = q.is("checked_in_at", null);
+  if (f.transport === "yes") q = q.eq("needs_transport", "true");
+  else if (f.transport === "no") q = q.eq("needs_transport", "false");
+  else if (f.transport === "none") q = q.is("needs_transport", null);
+  else if (f.transport) q = q.eq("transport_point_id", f.transport);
   return q;
 }
 
@@ -218,6 +227,10 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
     "Registered at (UTC)",
     "Checked in at (UTC)",
     "Marketing opt-in",
+    "Needs transport",
+    "Pickup point",
+    "Pickup point (Arabic)",
+    "Pickup time",
   ];
   const rows: unknown[][] = [];
   const batch = 1000;
@@ -225,7 +238,7 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
     const base = adminClient()
       .from("admin_students")
       .select(
-        "reference, full_name, email, phone, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at, marketing_opt_in",
+        "reference, full_name, email, phone, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at, marketing_opt_in, needs_transport, transport_name_en, transport_name_ar, transport_pickup_time",
       )
       .eq("event_id", eventId);
     const { data, error } = await applyFilters(base, { ...filters, page: 1 })
@@ -245,6 +258,10 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
         r.registered_at,
         r.checked_in_at,
         r.marketing_opt_in ? "yes" : "no",
+        r.needs_transport === null ? "" : r.needs_transport ? "yes" : "no",
+        r.transport_name_en,
+        r.transport_name_ar,
+        r.transport_pickup_time ? String(r.transport_pickup_time).slice(0, 5) : null,
       ]);
     }
     if (!data || data.length < batch) break;

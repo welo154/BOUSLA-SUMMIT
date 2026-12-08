@@ -12,10 +12,21 @@ import { authorize } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
 import { getCurrentEvent } from "@/lib/services/events";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
-import { eventSettingsSchema, roleChangeSchema, ticketActionSchema } from "@/lib/validation";
+import { deleteTransportPoint, saveTransportPoint, setTransportChoice } from "@/lib/services/transport";
+import {
+  adminTransportChoiceSchema,
+  eventSettingsSchema,
+  roleChangeSchema,
+  ticketActionSchema,
+  toTransportChoice,
+  transportPointSchema,
+} from "@/lib/validation";
+import { z } from "zod";
+import type { TransportActionResult } from "./student";
 
 export interface AdminActionState {
   outcome: string | null;
+  count?: number;
   allocated?: number;
   retryAfterSeconds?: number;
   fieldErrors?: Record<string, string>;
@@ -111,4 +122,48 @@ export async function roleAction(input: unknown): Promise<AdminActionState> {
   const r = await setUserRole(g.adminId, parsed.data.email, parsed.data.role, parsed.data.grant);
   revalidatePath("/admin/staff");
   return { outcome: r.outcome };
+}
+
+function firstIssues(issues: { path: PropertyKey[]; message: string }[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const i of issues) out[String(i.path[0] ?? "form")] ??= i.message;
+  return out;
+}
+
+/** Create or update a pickup point. */
+export async function saveTransportPointAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const event = await getCurrentEvent();
+  if (!event) return { outcome: "not_found" };
+  const parsed = transportPointSchema.safeParse(input);
+  if (!parsed.success) return { outcome: "invalid", fieldErrors: firstIssues(parsed.error.issues) };
+  const r = await saveTransportPoint(g.adminId, event.id, parsed.data);
+  revalidatePath("/", "layout");
+  return { outcome: r.outcome };
+}
+
+export async function deleteTransportPointAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await deleteTransportPoint(g.adminId, parsed.data.id);
+  revalidatePath("/", "layout");
+  return { outcome: r.outcome, count: r.count };
+}
+
+/** Admin override of a student's transport answer (bound to the registration id). */
+export async function adminSetTransportAction(registrationId: string, input: unknown): Promise<TransportActionResult> {
+  const g = await guard();
+  if ("error" in g) return { ok: false, formError: g.error.outcome === "rate_limited" ? "rate_limited" : "auth" };
+  const parsed = adminTransportChoiceSchema.safeParse({ ...(input as object), registrationId });
+  if (!parsed.success) return { ok: false, fieldErrors: firstIssues(parsed.error.issues) };
+  const choice = toTransportChoice(parsed.data);
+  const r = await setTransportChoice(g.adminId, registrationId, choice.needsTransport === true, choice.transportPointId);
+  revalidatePath("/admin", "layout");
+  if (r.outcome === "updated") return { ok: true };
+  if (r.outcome === "invalid_transport") return { ok: false, fieldErrors: { transportPointId: "transport_point_unavailable" } };
+  if (r.outcome === "transport_required") return { ok: false, fieldErrors: { transportPointId: "transport_point_required" } };
+  return { ok: false, formError: "failed" };
 }

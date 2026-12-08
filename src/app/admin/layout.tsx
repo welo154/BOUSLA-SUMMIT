@@ -30,6 +30,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
               links={[
                 { href: "/admin", label: t.admin.overview },
                 { href: "/admin/students", label: t.admin.students },
+                { href: "/admin/transport", label: t.admin.transport },
                 { href: "/admin/settings", label: t.admin.settings },
                 { href: "/admin/staff", label: t.admin.staff },
                 { href: "/admin/audit", label: t.admin.audit },

@@ -3,17 +3,18 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Ticket } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { registerAction, type RegisterActionResult } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { Checkbox, FieldError } from "@/components/ui/form-controls";
 import type { Locale } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
-import { registrationSchema } from "@/lib/validation";
+import { registrationSchemaFor } from "@/lib/validation";
 import { ProfileFields, type ProfileFormValues } from "./profile-fields";
+import { TransportFields, type PickupOption } from "./transport-fields";
 
-export function RegistrationForm({ t, locale }: { t: Dictionary; locale: Locale }) {
+export function RegistrationForm({ t, locale, points }: { t: Dictionary; locale: Locale; points: PickupOption[] }) {
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<NonNullable<Extract<RegisterActionResult, { ok: false }>["formError"]> | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
@@ -22,13 +23,26 @@ export function RegistrationForm({ t, locale }: { t: Dictionary; locale: Locale 
     handleSubmit,
     setError,
     setFocus,
+    control,
     formState: { errors },
   } = useForm<ProfileFormValues>({
     // Client-side check mirrors the server schema; the server re-validates.
-    resolver: zodResolver(registrationSchema) as never,
-    defaultValues: { fullName: "", schoolName: "", schoolYear: "", governorate: "", phone: "", marketingOptIn: false, privacyAck: false },
+    resolver: zodResolver(registrationSchemaFor(points.length > 0)) as never,
+    defaultValues: {
+      fullName: "",
+      schoolName: "",
+      schoolYear: "",
+      governorate: "",
+      phone: "",
+      needsTransport: "",
+      transportPointId: "",
+      marketingOptIn: false,
+      privacyAck: false,
+    },
     shouldFocusError: true,
   });
+
+  const [needsTransport, transportPointId] = useWatch({ control, name: ["needsTransport", "transportPointId"] });
 
   const errorText = (key?: string) => (key ? ((t.validation as Record<string, string>)[key] ?? t.common.genericError) : undefined);
 
@@ -66,7 +80,9 @@ export function RegistrationForm({ t, locale }: { t: Dictionary; locale: Locale 
           ? t.common.rateLimited
           : formError === "auth"
             ? t.auth.expiredBody
-            : formError
+            : formError === "transport_changed"
+              ? t.register.transportChanged
+              : formError
               ? t.register.failed
               : null;
 
@@ -81,6 +97,19 @@ export function RegistrationForm({ t, locale }: { t: Dictionary; locale: Locale 
       ) : null}
 
       <ProfileFields t={t} locale={locale} register={register} errors={errors} errorText={errorText} />
+
+      {points.length > 0 ? (
+        <TransportFields
+          t={t}
+          locale={locale}
+          points={points}
+          register={register}
+          errors={errors}
+          errorText={errorText}
+          needs={needsTransport}
+          selectedPointId={transportPointId}
+        />
+      ) : null}
 
       <fieldset className="space-y-4 rounded-2xl border-2 border-dashed border-ink p-4">
         <legend className="sr-only">Consent</legend>

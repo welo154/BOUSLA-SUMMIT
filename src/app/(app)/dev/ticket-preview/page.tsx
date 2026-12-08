@@ -36,6 +36,7 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
         dateText={formatEventDate("2027-02-04T22:00:00.000Z", locale, false) ?? ""}
         venueText={locale === "ar" ? "مدرسة سفن بيلارز الدولية" : "Seven Pillars International School"}
         checkedInText={null}
+        transportText={locale === "ar" ? "مدينة نصر · 7:30 ص" : "Nasr City · 7:30 am"}
         canResend={false}
       />
     </div>

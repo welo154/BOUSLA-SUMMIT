@@ -87,3 +87,20 @@ export function daysUntil(iso: string | null, now = new Date()): number | null {
   const days = Math.round(diff / 86_400_000);
   return days >= 0 ? days : null;
 }
+
+/** Formats a "HH:MM[:SS]" wall-clock time (e.g. a pickup time) for display. */
+export function formatClockTime(time: string | null, locale: Locale): string | null {
+  const m = time ? /^([01][0-9]|2[0-3]):([0-5][0-9])/.exec(time) : null;
+  if (!m) return null;
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date(Date.UTC(2000, 0, 1, Number(m[1]), Number(m[2]))));
+}
+
+/** "HH:MM:SS" → "HH:MM" for <input type="time">. */
+export function toTimeInput(time: string | null): string {
+  return time ? time.slice(0, 5) : "";
+}

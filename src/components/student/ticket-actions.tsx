@@ -14,6 +14,8 @@ export interface TicketImageData {
   eventTitle: string;
   dateText: string;
   venueText: string;
+  /** e.g. "Pickup: Nasr City · 7:30 am"; omitted when not set. */
+  transportText?: string | null;
   studentPassLabel: string;
   referenceLabel: string;
   note: string;
@@ -141,11 +143,16 @@ export async function renderTicketPng(d: TicketImageData): Promise<Blob> {
   ctx.direction = /[؀-ۿ]/.test(d.dateText + d.venueText) ? "rtl" : "ltr";
   ctx.fillText(d.dateText, W / 2, 1380);
   ctx.fillText(d.venueText, W / 2, 1436);
+  if (d.transportText) {
+    ctx.font = `600 32px ${display}`;
+    ctx.direction = /[؀-ۿ]/.test(d.transportText) ? "rtl" : "ltr";
+    ctx.fillText(d.transportText, W / 2, 1488);
+  }
   ctx.direction = "ltr";
   ctx.fillStyle = "#4e0884";
   ctx.font = `400 26px ${display}`;
   ctx.direction = /[؀-ۿ]/.test(d.note) ? "rtl" : "ltr";
-  ctx.fillText(d.note, W / 2, 1500);
+  ctx.fillText(d.note, W / 2, d.transportText ? 1528 : 1500);
 
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/png"));
 }

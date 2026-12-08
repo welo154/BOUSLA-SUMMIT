@@ -17,6 +17,8 @@ export function DashboardTicketSection({
   venueText,
   checkedInText,
   canResend,
+  transportText = null,
+  transportPanel = null,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -29,6 +31,9 @@ export function DashboardTicketSection({
   venueText: string;
   checkedInText: string | null;
   canResend: boolean;
+  transportText?: string | null;
+  /** Optional "change transport" card shown in the side column. */
+  transportPanel?: React.ReactNode;
 }) {
   const image: TicketImageData | null = qr
     ? {
@@ -38,6 +43,7 @@ export function DashboardTicketSection({
         eventTitle,
         dateText,
         venueText,
+        transportText: transportText ? `${t.transport.onTicket}: ${transportText}` : null,
         studentPassLabel: t.ticketArt.studentPass,
         referenceLabel: t.dashboard.reference,
         note: t.dashboard.screenshotNote,
@@ -59,6 +65,7 @@ export function DashboardTicketSection({
           dateText={dateText}
           venueText={venueText}
           checkedInText={checkedInText}
+          transportText={transportText}
         />
         <TicketActions t={t} image={image} canResend={canResend} />
       </section>
@@ -77,6 +84,7 @@ export function DashboardTicketSection({
             </div>
           </div>
         </Card>
+        {transportPanel}
         <Card className="p-6" data-reveal="end" style={{ "--d": "300ms" } as React.CSSProperties}>
           <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase">
             <ScanLine aria-hidden className="size-6" />

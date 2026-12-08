@@ -9,6 +9,8 @@ import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { listStudents } from "@/lib/services/admin";
 import { getCurrentEvent } from "@/lib/services/events";
+import { listTransportPoints } from "@/lib/services/transport";
+import { pointName } from "@/lib/transport";
 import { studentFilterSchema } from "@/lib/validation";
 
 function qs(params: Record<string, string | number | undefined>) {
@@ -24,15 +26,28 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
   if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
 
   const filters = studentFilterSchema.parse(await props.searchParams);
-  const { rows, total, pages } = await listStudents(event.id, filters);
-  const base = { q: filters.q, status: filters.status, year: filters.year, gov: filters.gov, checkin: filters.checkin };
+  const [{ rows, total, pages }, points] = await Promise.all([listStudents(event.id, filters), listTransportPoints(event.id, true)]);
+  const base = {
+    q: filters.q,
+    status: filters.status,
+    year: filters.year,
+    gov: filters.gov,
+    checkin: filters.checkin,
+    transport: filters.transport,
+  };
+  const transportLabel = (r: (typeof rows)[number]) =>
+    r.needs_transport === null
+      ? "—"
+      : r.needs_transport
+        ? (locale === "ar" ? r.transport_name_ar : r.transport_name_en) ?? "—"
+        : t.admin.transportNo;
   const hasFilters = Object.values(base).some(Boolean);
   const c = t.admin.columns;
 
   return (
     <div className="space-y-6">
       <form method="get" className="rounded-[var(--radius-card)] border-2 border-ink bg-white p-4" role="search">
-        <div className="grid gap-3 md:grid-cols-[2fr_repeat(4,1fr)]">
+        <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(5,1fr)]">
           <label className="relative block">
             <span className="sr-only">{t.admin.search}</span>
             <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-5 text-ink/50" />
@@ -67,6 +82,21 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
             <option value="yes">{t.admin.checkedInYes}</option>
             <option value="no">{t.admin.checkedInNo}</option>
           </Select>
+          <Select name="transport" defaultValue={filters.transport ?? ""} aria-label={c.transport} className="shadow-none">
+            <option value="">{t.admin.allTransport}</option>
+            <option value="yes">{t.admin.transportYes}</option>
+            <option value="no">{t.admin.transportNo}</option>
+            <option value="none">{t.admin.transportNone}</option>
+            {points.length > 0 ? (
+              <optgroup label={t.transport.pickupPoint}>
+                {points.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {pointName(p, locale)}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </Select>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Button type="submit" size="sm" variant="dark">
@@ -97,10 +127,10 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
         <>
           {/* Desktop: table inside a controlled scroll region */}
           <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border-2 border-ink bg-white md:block" tabIndex={0} aria-label={t.admin.students}>
-            <table className="w-full min-w-[900px] text-sm">
+            <table className="w-full min-w-[1020px] text-sm">
               <thead className="bg-blush-50 text-start font-display uppercase tracking-wide">
                 <tr>
-                  {[c.name, c.school, c.year, c.governorate, c.reference, c.status, c.registered].map((h) => (
+                  {[c.name, c.school, c.year, c.governorate, c.transport, c.reference, c.status, c.registered].map((h) => (
                     <th key={h} scope="col" className="border-b-2 border-ink px-4 py-3 text-start font-medium">
                       {h}
                     </th>
@@ -121,6 +151,9 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                     </td>
                     <td className="px-4 py-3">{SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}</td>
                     <td className="px-4 py-3">{GOVERNORATES[r.governorate]?.[locale] ?? r.governorate}</td>
+                    <td className="px-4 py-3" dir="auto">
+                      {transportLabel(r)}
+                    </td>
                     <td className="ltr-iso px-4 py-3 font-mono">{r.reference}</td>
                     <td className="px-4 py-3">
                       <Badge tone={r.ticket_status}>{t.ticketStatus[r.ticket_status]}</Badge>
@@ -147,6 +180,11 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                   <p className="mt-2 text-sm" dir="auto">
                     {r.school_name} · {SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}
                   </p>
+                  {r.needs_transport !== null ? (
+                    <p className="mt-1 text-sm" dir="auto">
+                      {c.transport}: {transportLabel(r)}
+                    </p>
+                  ) : null}
                   <p className="ltr-iso mt-1 font-mono text-sm">{r.reference}</p>
                 </Link>
               </li>

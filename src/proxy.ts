@@ -7,6 +7,22 @@ import { NextResponse, type NextRequest } from "next/server";
  * user and role on the server.
  */
 export async function proxy(request: NextRequest) {
+  // Supabase sends people back to the Site URL (usually "/") instead of
+  // /auth/callback when the requested redirect isn't on its allow-list, or
+  // when an email template links to the bare site. Forward any sign-in
+  // code/token that lands on another page to the callback so it still
+  // completes the sign-in instead of showing a signed-out page.
+  const { pathname, searchParams } = request.nextUrl;
+  if (
+    request.method === "GET" &&
+    pathname !== "/auth/callback" &&
+    (searchParams.has("code") || searchParams.has("token_hash") || searchParams.has("error_code"))
+  ) {
+    const callback = new URL("/auth/callback", request.nextUrl.origin);
+    searchParams.forEach((value, key) => callback.searchParams.set(key, value));
+    return NextResponse.redirect(callback);
+  }
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   // Lets server layouts send users back to the exact page after sign-in

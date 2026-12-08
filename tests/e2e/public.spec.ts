@@ -18,12 +18,12 @@ test.describe("public website", () => {
 
   test("all main sections and honest event details render", async ({ page }) => {
     await page.goto("/");
-    for (const id of ["about", "tickets", "venue", "faq"]) await expect(page.locator(`#${id}`)).toBeVisible();
+    for (const id of ["about", "programme", "speakers", "tickets", "venue", "faq"]) await expect(page.locator(`#${id}`)).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/find ur path/i);
     await expect(page.locator("#tickets")).toContainText("0 EGP");
     await expect(page.locator("#venue")).toContainText("Seven Pillars International School");
-    // Time is not confirmed → no invented time.
-    await expect(page.locator("#venue")).toContainText("Time to be announced");
+    // Confirmed in the portfolio: 2:00 PM – 10:00 PM (Cairo).
+    await expect(page.locator("#venue")).toContainText(/2:00 pm – 10:00 pm/i);
     // No map URL configured → honest placeholder, no fake link.
     await expect(page.locator("#venue").getByRole("link", { name: /open in maps/i })).toHaveCount(0);
   });

@@ -46,8 +46,11 @@ export async function registerStudent(
       p_reference: generateReference(),
       p_token_hash: toByteaHex(hashToken(token, keys)),
       p_token_ciphertext: encryptToken(token, user.id, keys),
-      p_needs_transport: transport.needsTransport,
-      p_transport_point_id: transport.transportPointId,
+      // Only sent when the question was asked, so registration keeps working
+      // on a database that hasn't run the transport migration yet.
+      ...(transport.needsTransport === null
+        ? {}
+        : { p_needs_transport: transport.needsTransport, p_transport_point_id: transport.transportPointId }),
     });
     if (error) {
       log.error("registration.rpc_failed", { error: error.message, code: error.code });

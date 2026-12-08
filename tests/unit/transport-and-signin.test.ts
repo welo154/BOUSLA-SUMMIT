@@ -142,3 +142,29 @@ describe("transport in email and CSV", () => {
     expect(csv).toContain('"مدينة نصر"');
   });
 });
+
+describe("sign-in limits", async () => {
+  const { describeProviderLimit, waitMinutes } = await import("@/lib/auth-limits");
+  it("maps Supabase 429s to actionable reasons", () => {
+    expect(describeProviderLimit("over_request_rate_limit", "For security purposes, you can only request this after 42 seconds.")).toEqual({
+      reason: "cooldown",
+      retryAfterSeconds: 42,
+    });
+    expect(describeProviderLimit("over_email_send_rate_limit", "Email rate limit exceeded")).toEqual({
+      reason: "email_quota",
+      retryAfterSeconds: 3600,
+    });
+    expect(describeProviderLimit(undefined, "Too many requests").reason).toBe("cooldown");
+    expect(waitMinutes(30)).toBe(1);
+    expect(waitMinutes(901)).toBe(16);
+  });
+});
+
+describe("event time range", async () => {
+  const { formatEventTimeRange, formatLongDate } = await import("@/lib/format");
+  it("formats 2–10 PM Cairo in both languages", () => {
+    expect(formatEventTimeRange("2027-02-05T12:00:00Z", "2027-02-05T20:00:00Z", "en")).toMatch(/^2:00\s?pm – 10:00\s?pm$/i);
+    expect(formatEventTimeRange("2027-02-05T12:00:00Z", null, "ar")).toMatch(/^2:00\s?م$/);
+    expect(formatLongDate("2027-01-30T10:00:00Z", "en")).toBe("Saturday, 30 January 2027");
+  });
+});

@@ -15,6 +15,8 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
 
   const anchors = [
     { href: "/#about", label: t.nav.about },
+    { href: "/#programme", label: t.nav.programme },
+    { href: "/#speakers", label: t.nav.speakers },
     { href: "/#tickets", label: t.nav.tickets },
     { href: "/#venue", label: t.nav.venue },
     { href: "/#faq", label: t.nav.faq },

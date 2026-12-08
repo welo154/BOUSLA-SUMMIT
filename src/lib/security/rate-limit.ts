@@ -26,6 +26,8 @@ export type LimitName = keyof typeof LIMITS;
 export interface RateLimitResult {
   allowed: boolean;
   remaining: number;
+  /** Seconds until the current window resets (0 when unknown). */
+  retryAfterSeconds: number;
 }
 
 export async function rateLimit(name: LimitName, identifier: string): Promise<RateLimitResult> {
@@ -40,8 +42,13 @@ export async function rateLimit(name: LimitName, identifier: string): Promise<Ra
     // Fail open so an infrastructure hiccup cannot block event-day entry,
     // but make it visible in logs.
     log.error("rate_limit.unavailable", { name, error: error?.message });
-    return { allowed: true, remaining: 0 };
+    return { allowed: true, remaining: 0, retryAfterSeconds: 0 };
   }
-  const result = data as { allowed: boolean; remaining: number };
-  return { allowed: result.allowed, remaining: result.remaining };
+  const result = data as { allowed: boolean; remaining: number; reset_at?: string };
+  const resetMs = result.reset_at ? Date.parse(result.reset_at) - Date.now() : 0;
+  return {
+    allowed: result.allowed,
+    remaining: result.remaining,
+    retryAfterSeconds: Number.isFinite(resetMs) ? Math.max(0, Math.ceil(resetMs / 1000)) : 0,
+  };
 }

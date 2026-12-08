@@ -1,4 +1,4 @@
-import { CalendarDays, Clock, Mail, MapPin, Phone, Plus } from "lucide-react";
+import { CalendarDays, Clock, GraduationCap, Mail, MapPin, Phone, Plus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Sticker } from "@/components/brand/stickers";
@@ -7,8 +7,8 @@ import { TicketArt } from "@/components/landing/ticket-art";
 import { Tilt } from "@/components/motion/tilt";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { highlights, speakers } from "@/content/site";
-import { daysUntil, formatEventDate, formatEventTime } from "@/lib/format";
+import { partners, programmeDays, programmeStats, speakers, zones } from "@/content/site";
+import { daysUntil, formatEventDate, formatEventTimeRange, formatLongDate } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getPublicEvent } from "@/lib/services/events";
@@ -23,7 +23,7 @@ export default async function HomePage(props: PageProps<"/">) {
   const ar = locale === "ar";
 
   const dateText = formatEventDate(display.starts_at, locale, false) ?? t.common.tba;
-  const timeText = display.time_confirmed ? formatEventTime(display.starts_at, locale) : null;
+  const timeText = display.time_confirmed ? formatEventTimeRange(display.starts_at, display.ends_at, locale) : null;
   const venueName = (ar ? display.venue_name_ar : display.venue_name_en) ?? null;
   const venueAddress = (ar ? display.venue_address_ar : display.venue_address_en) ?? null;
   const days = daysUntil(display.starts_at);
@@ -88,6 +88,12 @@ export default async function HomePage(props: PageProps<"/">) {
                 <CalendarDays aria-hidden className="size-4" />
                 {dateText}
               </li>
+              {timeText ? (
+                <li style={d(800)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
+                  <Clock aria-hidden className="size-4" />
+                  <span dir="auto">{timeText}</span>
+                </li>
+              ) : null}
               {venueName ? (
                 <li style={d(840)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
                   <MapPin aria-hidden className="size-4" />
@@ -139,6 +145,10 @@ export default async function HomePage(props: PageProps<"/">) {
             <div data-reveal="up" style={d(150)} className="space-y-4 text-lg leading-relaxed">
               <p className="font-semibold">{t.about.lead}</p>
               <p className="text-ink/85">{t.about.body}</p>
+              <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-ink bg-white/70 p-3 text-base">
+                <GraduationCap aria-hidden className="mt-0.5 size-5 shrink-0 text-violet" />
+                {t.about.audience}
+              </p>
             </div>
           </div>
           <ol className="mt-14 grid gap-6 md:grid-cols-3">
@@ -157,10 +167,18 @@ export default async function HomePage(props: PageProps<"/">) {
               </li>
             ))}
           </ol>
+          <dl className="mt-12 grid grid-cols-2 gap-4 sm:grid-cols-4" data-testid="programme-stats">
+            {programmeStats.map((st, i) => (
+              <div key={st.label.en} data-reveal="up" style={d(i * 100)} className="flex flex-col rounded-2xl border-brand bg-ink p-4 text-center text-blush shadow-brutal-sm">
+                <dt className="order-2 font-display text-sm uppercase tracking-widest text-blush/80">{st.label[locale]}</dt>
+                <dd className="ltr-iso font-display text-5xl font-bold">{st.value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
 
-      {/* WHAT TO EXPECT */}
+      {/* SEVEN ZONES */}
       <section aria-labelledby="expect-title" className="border-y-[3px] border-ink bg-blush">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -171,40 +189,133 @@ export default async function HomePage(props: PageProps<"/">) {
               {t.expect.note}
             </p>
           </div>
-          <ul className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {highlights.map((h, i) => (
+          <ol className="mt-14 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-4" data-testid="zones">
+            {zones.map((z, i) => (
               <li
-                key={h.icon}
+                key={z.en.title}
                 data-reveal="tilt"
-                style={d(i * 120)}
+                style={d(i * 100)}
                 className={cn(
                   "card-hover group relative rounded-[var(--radius-card)] border-brand bg-white p-6 pt-20 shadow-brutal",
                   i % 2 === 1 && "lg:mt-6",
+                  i === zones.length - 1 && "sm:col-span-2 lg:col-span-1",
                 )}
               >
-                <Sticker icon={h.icon} className="absolute -top-8 start-5 w-24" rotate={i % 2 ? 8 : -8} wiggle />
-                <h3 className="font-display text-2xl font-bold uppercase leading-tight">{h[locale].title}</h3>
-                <p className="mt-2 text-ink/80">{h[locale].body}</p>
+                <Sticker icon={z.icon} className="absolute -top-8 start-5 w-24" rotate={i % 2 ? 8 : -8} wiggle />
+                <span className="ltr-iso absolute end-5 top-5 font-display text-3xl font-bold text-magenta [-webkit-text-stroke:1.5px_var(--color-ink)]">
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <h3 className="font-display text-2xl font-bold uppercase leading-tight">{z[locale].title}</h3>
+                <p className="mt-2 text-ink/80">{z[locale].body}</p>
               </li>
             ))}
-          </ul>
+          </ol>
         </div>
       </section>
 
-      {/* SPEAKERS — hidden until confirmed people are added in src/content/site.ts */}
-      {speakers.length > 0 ? (
-        <section aria-labelledby="speakers-title" className="bg-paper">
-          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
-            <h2 id="speakers-title" className="font-display text-giant font-bold uppercase">
-              {ar ? "المتحدثون" : "Speakers"}
+      {/* PROGRAMME — two days */}
+      <section id="programme" aria-labelledby="programme-title" className="scroll-mt-24 bg-paper bg-dots">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <h2 id="programme-title" data-reveal="start" className="font-display text-giant font-bold uppercase">
+            {t.programme.heading}
+          </h2>
+          <p data-reveal="start" style={d(120)} className="mt-3 max-w-2xl text-lg text-ink/80">
+            {t.programme.intro}
+          </p>
+          <ol className="mt-12 grid gap-8 lg:grid-cols-2">
+            {programmeDays.map((day, i) => (
+              <li
+                key={day.date}
+                data-reveal="up"
+                style={d(i * 160)}
+                className={cn(
+                  "card-hover relative rounded-[var(--radius-card)] border-brand p-7 shadow-brutal",
+                  i === programmeDays.length - 1 ? "bg-ink text-blush" : "bg-white",
+                )}
+              >
+                <span className="inline-block rounded-full border-2 border-ink bg-magenta px-4 py-1 font-display text-sm font-bold uppercase tracking-widest text-ink">
+                  {day.label[locale]}
+                </span>
+                <p className="mt-4 font-display text-3xl font-bold uppercase leading-tight">{formatLongDate(day.date, locale)}</p>
+                <p className="mt-1 font-display text-xl uppercase tracking-wide opacity-90">{day.title[locale]}</p>
+                <dl className="mt-5 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <dt className="sr-only">{t.venue.heading}</dt>
+                    <MapPin aria-hidden className="size-5 shrink-0" />
+                    <dd className="font-semibold">{day.venue[locale]}</dd>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <dt className="sr-only">{t.venue.time}</dt>
+                    <Clock aria-hidden className="size-5 shrink-0" />
+                    <dd className="font-semibold" dir="auto">
+                      {day.time ? day.time[locale] : t.programme.timeTba}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-4 opacity-85">{day.body[locale]}</p>
+              </li>
+            ))}
+          </ol>
+          <p data-reveal="up" className="mt-10 rounded-2xl border-brand bg-magenta p-5 text-center font-display text-xl font-semibold uppercase shadow-brutal-sm">
+            {t.programme.tagline}
+          </p>
+        </div>
+      </section>
+
+      {/* SPEAKERS & PARTNERS */}
+      {speakers.length > 0 || partners.length > 0 ? (
+        <section id="speakers" aria-labelledby="speakers-title" className="scroll-mt-24 border-y-[3px] border-ink bg-blush">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+            <h2 id="speakers-title" data-reveal="start" className="font-display text-giant font-bold uppercase">
+              {t.programme.speakersHeading}
             </h2>
-            <ul className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {speakers.map((sp) => (
-                <li key={sp.nameEn} className="overflow-hidden rounded-[var(--radius-card)] border-brand bg-sunset shadow-brutal">
-                  <Image src={sp.photo} alt="" width={480} height={480} className="aspect-square w-full border-b-[3px] border-ink object-cover grayscale" />
+            <ul className="mt-10 grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-5" data-testid="speakers">
+              {speakers.map((sp, i) => (
+                <li
+                  key={sp.name.en}
+                  data-reveal="pop"
+                  style={d(i * 90)}
+                  className="card-hover overflow-hidden rounded-[var(--radius-card)] border-brand bg-white shadow-brutal"
+                >
+                  <Image
+                    src={sp.photo}
+                    alt={sp.name[locale]}
+                    width={480}
+                    height={600}
+                    sizes="(min-width: 1024px) 20vw, (min-width: 768px) 33vw, 50vw"
+                    className="aspect-[4/5] w-full border-b-[3px] border-ink object-cover object-top"
+                  />
                   <div className="p-4">
-                    <p className="font-display text-sm uppercase tracking-widest text-maroon">{sp.role}</p>
-                    <p className="font-display text-2xl font-bold uppercase text-maroon">{ar ? sp.nameAr : sp.nameEn}</p>
+                    <p className="font-display text-xl font-bold uppercase leading-tight">{sp.name[locale]}</p>
+                    <p className="mt-1 text-sm text-ink/75">{sp.role[locale]}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <h3 data-reveal="start" className="mt-16 font-display text-3xl font-bold uppercase">
+              {t.programme.partnersHeading}
+            </h3>
+            <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="partners">
+              {partners.map((pt, i) => (
+                <li
+                  key={pt.name}
+                  data-reveal="up"
+                  style={d(i * 80)}
+                  className="flex flex-col items-center justify-between gap-3 rounded-2xl border-brand bg-white p-4 text-center shadow-brutal-sm"
+                >
+                  <div className="flex h-20 w-full items-center justify-center">
+                    {pt.logo ? (
+                      <Image src={pt.logo} alt={pt.name} width={240} height={120} className="max-h-20 w-auto object-contain" />
+                    ) : (
+                      <span className="font-display text-4xl font-bold text-violet" aria-hidden>
+                        UH
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-display text-base font-bold uppercase leading-tight">{pt.name}</p>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-plum">{pt.role[locale]}</p>
                   </div>
                 </li>
               ))}

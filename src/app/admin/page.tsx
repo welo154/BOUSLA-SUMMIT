@@ -5,13 +5,17 @@ import { Alert, Card } from "@/components/ui/card";
 import { isEmailConfigured } from "@/lib/env";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentEvent, getEventStats } from "@/lib/services/events";
-import { getTransportSummary } from "@/lib/services/transport";
+import { getTransportSummary, transportSchemaReady } from "@/lib/services/transport";
 
 export default async function AdminOverviewPage() {
   const { t } = await getI18n();
   const event = await getCurrentEvent();
   if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
-  const [stats, transport] = await Promise.all([getEventStats(event.id), getTransportSummary(event.id)]);
+  const [stats, transport, schemaReady] = await Promise.all([
+    getEventStats(event.id),
+    getTransportSummary(event.id),
+    transportSchemaReady(),
+  ]);
   if (!stats) return <Alert tone="danger">{t.common.genericError}</Alert>;
 
   const cards = [
@@ -26,6 +30,11 @@ export default async function AdminOverviewPage() {
 
   return (
     <div className="space-y-8">
+      {!schemaReady ? (
+        <Alert tone="warning" live>
+          {t.admin.transportPage.schemaMissing}
+        </Alert>
+      ) : null}
       <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map(({ label, value, icon: Icon }) => (
           <li key={label}>

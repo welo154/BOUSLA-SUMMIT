@@ -44,6 +44,17 @@ export const listTransportPoints = cache(async (eventId: string, includeHidden =
   return (data ?? []) as TransportPoint[];
 });
 
+/**
+ * False when the transport migration hasn't been applied to this database
+ * yet (admin pages show a "run the database update" notice).
+ */
+export const transportSchemaReady = cache(async (): Promise<boolean> => {
+  const { error } = await adminClient().from("transport_points").select("id").limit(1);
+  if (!error) return true;
+  log.warn("transport.schema_check_failed", { code: error.code });
+  return !(error.code === "42P01" || error.code === "PGRST205" || /transport_points/i.test(error.message));
+});
+
 /** The signed-in student's registration id + transport answer (caller verified ownership). */
 export async function getTransportChoice(
   userId: string,

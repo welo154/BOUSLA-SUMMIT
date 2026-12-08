@@ -1,0 +1,83 @@
+import { expect, test } from "@playwright/test";
+
+test.describe("access control without a session", () => {
+  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/staff/scan"]) {
+    test(`${path} redirects to sign-in with a safe return path`, async ({ page }) => {
+      await page.goto(path);
+      const url = new URL(page.url());
+      expect(url.pathname).toBe("/sign-in");
+      expect(url.searchParams.get("next")).toBe(path);
+      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    });
+  }
+
+  test("CSV export is forbidden", async ({ request }) => {
+    const res = await request.get("/admin/export");
+    expect(res.status()).toBe(403);
+  });
+
+  test("staff APIs reject unauthenticated and cross-site requests", async ({ request }) => {
+    for (const path of ["/api/staff/lookup", "/api/staff/approve"]) {
+      const sameOrigin = await request.post(path, {
+        data: { qr: "BSL1:x" },
+        headers: { Origin: "http://localhost:3100", "Content-Type": "application/json" },
+      });
+      expect(sameOrigin.status()).toBe(403);
+      const crossSite = await request.post(path, {
+        data: { reference: "BSL-AAAA-BBBB" },
+        headers: { Origin: "https://evil.example", "Content-Type": "application/json" },
+      });
+      expect(crossSite.status()).toBe(403);
+      const formPost = await request.post(path, {
+        form: { reference: "BSL-AAAA-BBBB" },
+        headers: { Origin: "http://localhost:3100" },
+      });
+      expect(formPost.status()).toBe(403);
+    }
+  });
+
+  test("cron worker requires the secret", async ({ request }) => {
+    const res = await request.get("/api/cron/email-outbox");
+    expect(res.status()).toBe(401);
+  });
+
+  test("open redirects are blocked on sign-in", async ({ page }) => {
+    await page.goto("/sign-in?next=https://evil.example");
+    await expect(page.locator('input[name="next"]')).toHaveValue("/dashboard");
+    await page.goto("/sign-in?next=//evil.example");
+    await expect(page.locator('input[name="next"]')).toHaveValue("/dashboard");
+  });
+
+  test("auth callback with a bad or expired link shows the expired page", async ({ page }) => {
+    await page.goto("/auth/callback?code=bogus&next=/dashboard");
+    await expect(page).toHaveURL(/\/auth\/expired\?next=%2Fdashboard/);
+    await expect(page.getByRole("heading", { name: "This link has expired" })).toBeVisible();
+  });
+
+  test("register page is honest when the backend is not configured", async ({ page }) => {
+    await page.goto("/register");
+    await expect(page.getByRole("status").or(page.locator("[role=status]"))).toHaveCount(1);
+    await expect(page.locator("main")).toContainText("not available yet");
+    await expect(page.locator("main form")).toHaveCount(0);
+  });
+
+  test("sign-in validates email inline and reports unconfigured backend honestly", async ({ page }) => {
+    await page.goto("/sign-in");
+    await page.getByLabel("Email address").fill("not-an-email");
+    await page.getByRole("button", { name: "Send link" }).click();
+    await expect(page.getByText("Enter a valid email address.")).toBeVisible();
+    await expect(page.getByLabel("Email address")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByLabel("Email address")).toHaveValue("not-an-email");
+    await page.getByLabel("Email address").fill("student@example.com");
+    await page.getByRole("button", { name: "Send link" }).click();
+    await expect(page.getByText(/not available yet/)).toBeVisible();
+    await expect(page.getByText("Enter a valid email address.")).toHaveCount(0);
+    // Never a fake "check your email" success.
+    await expect(page.getByText("Check your email")).toHaveCount(0);
+  });
+
+  test("development harness pages are not linked from the site", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator('a[href^="/dev"]')).toHaveCount(0);
+  });
+});

@@ -1,0 +1,403 @@
+import { CalendarDays, Clock, Mail, MapPin, Phone, Plus } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { Sticker } from "@/components/brand/stickers";
+import { RegisterCta } from "@/components/landing/register-cta";
+import { TicketArt } from "@/components/landing/ticket-art";
+import { Tilt } from "@/components/motion/tilt";
+import { Button } from "@/components/ui/button";
+import { Alert } from "@/components/ui/card";
+import { highlights, speakers } from "@/content/site";
+import { daysUntil, formatEventDate, formatEventTime } from "@/lib/format";
+import { fmt } from "@/lib/i18n";
+import { getI18n } from "@/lib/i18n/server";
+import { getPublicEvent } from "@/lib/services/events";
+import { cn } from "@/lib/utils";
+
+const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
+
+export default async function HomePage(props: PageProps<"/">) {
+  const { locale, t } = await getI18n();
+  const { display, registration } = await getPublicEvent();
+  const search = await props.searchParams;
+  const ar = locale === "ar";
+
+  const dateText = formatEventDate(display.starts_at, locale, false) ?? t.common.tba;
+  const timeText = display.time_confirmed ? formatEventTime(display.starts_at, locale) : null;
+  const venueName = (ar ? display.venue_name_ar : display.venue_name_en) ?? null;
+  const venueAddress = (ar ? display.venue_address_ar : display.venue_address_en) ?? null;
+  const days = daysUntil(display.starts_at);
+  const countdown =
+    days === null ? null : days === 0 ? t.hero.today : days === 1 ? t.hero.dayToGo : fmt(t.hero.daysToGo, { days });
+
+  return (
+    <>
+      {search.signed_out ? (
+        <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+          <Alert tone="success" live>
+            {t.auth.signedOut}
+          </Alert>
+        </div>
+      ) : null}
+
+      {/* HERO */}
+      <section
+        aria-labelledby="hero-title"
+        className="relative overflow-hidden border-b-[3px] border-ink bg-[linear-gradient(180deg,#7b1fb0_0%,#5b069f_45%,#39009b_78%,#270099_100%)] text-blush-50"
+      >
+        <div className="pointer-events-none absolute inset-x-0 -top-72 bottom-0 bg-dots-light parallax" style={{ "--px": 0.25 } as React.CSSProperties} />
+        <Sticker icon="compass" className="pointer-events-none absolute -end-14 -top-10 hidden w-44 opacity-30 xl:block" rotate={-10} parallax={0.2} />
+        <Sticker icon="arrow" className="pointer-events-none absolute bottom-6 start-[38%] hidden w-28 opacity-30 lg:block" rotate={-20} parallax={-0.18} />
+        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-24 pt-12 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:pb-28 lg:pt-20">
+          <div>
+            <p className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-blush bg-white/10 px-4 py-1.5 font-display text-sm uppercase tracking-widest text-blush">
+              <span className="pulse-ring size-2 rounded-full bg-amber" aria-hidden />
+              {t.hero.eyebrow}
+            </p>
+            <h1 id="hero-title" className="mt-6 font-display text-mega font-bold uppercase text-blush">
+              <span className="anim-line">
+                <span className="block" style={d(120)}>
+                  {t.hero.titleA}
+                </span>
+              </span>
+              <span className="anim-line">
+                <span
+                  className="block text-transparent [-webkit-text-stroke:2px_var(--color-blush)] sm:[-webkit-text-stroke:3px_var(--color-blush)]"
+                  style={d(280)}
+                >
+                  {t.hero.titleB}
+                </span>
+              </span>
+            </h1>
+            <p className="anim-fade-up mt-6 max-w-xl text-lg leading-relaxed text-blush-50/95 sm:text-xl" style={d(480)}>
+              {t.hero.description}
+            </p>
+
+            <div className="anim-fade-up mt-8 flex flex-wrap items-center gap-4" style={d(620)}>
+              <RegisterCta state={registration} t={t} locale={locale} />
+              <Button asChild size="lg" variant="outline">
+                <Link href="#venue">
+                  <MapPin aria-hidden />
+                  {t.hero.ctaSecondary}
+                </Link>
+              </Button>
+            </div>
+
+            <ul className="mt-8 flex flex-wrap gap-3 text-sm">
+              <li style={d(760)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-blush px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
+                <CalendarDays aria-hidden className="size-4" />
+                {dateText}
+              </li>
+              {venueName ? (
+                <li style={d(840)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
+                  <MapPin aria-hidden className="size-4" />
+                  {venueName}
+                </li>
+              ) : null}
+              {countdown ? (
+                <li style={d(920)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-amber px-4 py-2 font-display font-semibold uppercase tracking-wide text-maroon">
+                  <Clock aria-hidden className="size-4" />
+                  {countdown}
+                </li>
+              ) : null}
+            </ul>
+          </div>
+
+          <div className="anim-ticket-drop parallax w-full max-w-[600px] justify-self-center lg:justify-self-end" style={{ "--px": -0.06 } as React.CSSProperties}>
+            <Tilt>
+              <TicketArt t={t} locale={locale} dateText={dateText} venueText={venueName ?? t.common.tba} />
+            </Tilt>
+          </div>
+        </div>
+      </section>
+
+      {/* MARQUEE */}
+      <div className="marquee overflow-hidden border-b-[3px] border-ink bg-amber py-3 text-maroon" aria-hidden>
+        <div className="flex w-max motion-safe:animate-marquee">
+          {[0, 1].map((k) => (
+            <div key={k} className="flex shrink-0 items-center gap-8 pe-8 font-display text-2xl font-bold uppercase tracking-wide sm:text-3xl">
+              {Array.from({ length: 4 }, (_, i) => (
+                <span key={i} className="flex items-center gap-8">
+                  <span>Find ur path</span>
+                  <span className="font-arabic">بوصلة</span>
+                  <span>Shape ur future</span>
+                  <Sticker icon="compass" className="size-9 motion-safe:animate-[spin_8s_linear_infinite]" />
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ABOUT */}
+      <section id="about" aria-labelledby="about-title" className="relative bg-paper bg-dots">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
+          <div className="grid gap-10 lg:grid-cols-[1.1fr_0.9fr] lg:items-end">
+            <h2 id="about-title" data-reveal="start" className="font-display text-giant font-bold uppercase">
+              {t.about.heading}
+            </h2>
+            <div data-reveal="up" style={d(150)} className="space-y-4 text-lg leading-relaxed">
+              <p className="font-semibold">{t.about.lead}</p>
+              <p className="text-ink/85">{t.about.body}</p>
+            </div>
+          </div>
+          <ol className="mt-14 grid gap-6 md:grid-cols-3">
+            {t.about.pillars.map((p, i) => (
+              <li
+                key={p.title}
+                data-reveal="pop"
+                style={d(i * 140)}
+                className="card-hover rounded-[var(--radius-card)] border-brand bg-white p-6 shadow-brutal"
+              >
+                <span className="stamp inline-block font-display text-5xl font-bold text-magenta [-webkit-text-stroke:2px_var(--color-ink)]" style={{ "--sd": `${300 + i * 140}ms` } as React.CSSProperties}>
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                <h3 className="mt-3 font-display text-3xl font-bold uppercase">{p.title}</h3>
+                <p className="mt-2 text-ink/80">{p.body}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* WHAT TO EXPECT */}
+      <section aria-labelledby="expect-title" className="border-y-[3px] border-ink bg-blush">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <h2 id="expect-title" data-reveal="start" className="font-display text-giant font-bold uppercase">
+              {t.expect.heading}
+            </h2>
+            <p data-reveal="end" className="max-w-sm text-sm font-semibold text-plum">
+              {t.expect.note}
+            </p>
+          </div>
+          <ul className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {highlights.map((h, i) => (
+              <li
+                key={h.icon}
+                data-reveal="tilt"
+                style={d(i * 120)}
+                className={cn(
+                  "card-hover group relative rounded-[var(--radius-card)] border-brand bg-white p-6 pt-20 shadow-brutal",
+                  i % 2 === 1 && "lg:mt-6",
+                )}
+              >
+                <Sticker icon={h.icon} className="absolute -top-8 start-5 w-24" rotate={i % 2 ? 8 : -8} wiggle />
+                <h3 className="font-display text-2xl font-bold uppercase leading-tight">{h[locale].title}</h3>
+                <p className="mt-2 text-ink/80">{h[locale].body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* SPEAKERS — hidden until confirmed people are added in src/content/site.ts */}
+      {speakers.length > 0 ? (
+        <section aria-labelledby="speakers-title" className="bg-paper">
+          <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6">
+            <h2 id="speakers-title" className="font-display text-giant font-bold uppercase">
+              {ar ? "المتحدثون" : "Speakers"}
+            </h2>
+            <ul className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {speakers.map((sp) => (
+                <li key={sp.nameEn} className="overflow-hidden rounded-[var(--radius-card)] border-brand bg-sunset shadow-brutal">
+                  <Image src={sp.photo} alt="" width={480} height={480} className="aspect-square w-full border-b-[3px] border-ink object-cover grayscale" />
+                  <div className="p-4">
+                    <p className="font-display text-sm uppercase tracking-widest text-maroon">{sp.role}</p>
+                    <p className="font-display text-2xl font-bold uppercase text-maroon">{ar ? sp.nameAr : sp.nameEn}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      {/* FREE ADMISSION */}
+      <section id="tickets" aria-labelledby="tickets-title" className="relative overflow-hidden bg-indigo text-blush-50">
+        <div className="pointer-events-none absolute inset-0 bg-dots-light" />
+        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:py-28">
+          <div>
+            <h2 id="tickets-title" data-reveal="start" className="font-display text-giant font-bold uppercase text-blush">
+              {t.tickets.heading}
+            </h2>
+            <h3 data-reveal="start" style={d(120)} className="mt-10 font-display text-3xl font-semibold uppercase text-amber">
+              {t.steps.heading}
+            </h3>
+            <ol className="mt-6 space-y-5">
+              {t.steps.items.map((s, i) => (
+                <li key={s.title} data-reveal="start" style={d(220 + i * 160)} className="flex gap-4">
+                  <span style={{ "--sd": `${420 + i * 160}ms` } as React.CSSProperties} className="stamp flex size-12 shrink-0 items-center justify-center rounded-full border-[3px] border-blush bg-blush font-display text-2xl font-bold text-ink">
+                    {i + 1}
+                  </span>
+                  <div>
+                    <h3 className="font-display text-2xl font-semibold uppercase text-blush">{s.title}</h3>
+                    <p className="text-blush-50/85">{s.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div data-reveal="tilt" style={d(200)} className="group relative mx-auto w-full max-w-md text-ink">
+            <Sticker icon="ticket" className="absolute -end-6 -top-10 z-10 w-28" rotate={14} float delay={600} wiggle />
+            <div className="rounded-[var(--radius-ticket)] border-brand bg-white shadow-[calc(var(--dir)*10px)_10px_0_0_var(--color-blush)]">
+              <div className="p-7 pb-6">
+                <p className="font-display text-lg uppercase tracking-[0.2em] text-plum">{t.tickets.label}</p>
+                <p className="stamp mt-2 font-display text-[clamp(4.5rem,18vw,7.5rem)] font-bold uppercase leading-[0.85]" style={{ "--sd": "650ms" } as React.CSSProperties}>
+                  {t.common.free}
+                </p>
+                <p className="mt-2 inline-block rounded-lg bg-ink px-3 py-1 font-display text-2xl font-semibold text-blush">
+                  {t.tickets.price}
+                </p>
+              </div>
+              <div className="ticket-notch border-t-[3px] border-dashed border-ink [--notch-bg:var(--color-indigo)]" />
+              <div className="p-7 pt-6">
+                <ul className="space-y-2.5">
+                  {t.tickets.bullets.map((b) => (
+                    <li key={b} className="flex gap-3">
+                      <span aria-hidden className="mt-1.5 size-3 shrink-0 rotate-45 border-2 border-ink bg-magenta" />
+                      <span>{b}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-7">
+                  <RegisterCta state={registration} t={t} locale={locale} label={t.tickets.cta} variant="dark" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* VENUE */}
+      <section id="venue" aria-labelledby="venue-title" className="border-y-[3px] border-ink bg-sunset">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:py-24">
+          <div>
+            <h2 id="venue-title" data-reveal="start" className="font-display text-giant font-bold uppercase text-maroon">
+              {t.venue.heading}
+            </h2>
+            <p data-reveal="start" style={d(120)} className="mt-3 font-display text-2xl uppercase tracking-wide text-maroon">
+              {t.venue.city}
+            </p>
+          </div>
+          <div data-reveal="end" style={d(150)} className="card-hover rounded-[var(--radius-card)] border-brand bg-white p-6 shadow-brutal sm:p-8">
+            <p className="font-display text-4xl font-bold uppercase leading-tight text-maroon sm:text-5xl">{venueName ?? t.common.tba}</p>
+            {venueAddress ? <p className="mt-2 text-lg">{venueAddress}</p> : null}
+            <dl className="mt-6 grid gap-4 border-t-[3px] border-dashed border-ink pt-6 sm:grid-cols-2">
+              <div className="flex gap-3">
+                <CalendarDays aria-hidden className="mt-1 size-6 text-rust" />
+                <div>
+                  <dt className="font-display text-sm uppercase tracking-widest text-rust">{t.venue.date}</dt>
+                  <dd className="font-display text-xl font-semibold">{dateText}</dd>
+                </div>
+              </div>
+              <div className="flex gap-3">
+                <Clock aria-hidden className="mt-1 size-6 text-rust" />
+                <div>
+                  <dt className="font-display text-sm uppercase tracking-widest text-rust">{t.venue.time}</dt>
+                  <dd className="font-display text-xl font-semibold">{timeText ?? t.venue.timeTba}</dd>
+                </div>
+              </div>
+            </dl>
+            <div className="mt-6">
+              {display.map_url ? (
+                <Button asChild variant="sunset">
+                  <a href={display.map_url} target="_blank" rel="noopener noreferrer">
+                    <MapPin aria-hidden />
+                    {t.venue.openMap}
+                  </a>
+                </Button>
+              ) : (
+                <p className="rounded-xl border-2 border-dashed border-ink bg-warning-bg/60 p-4 text-sm">{t.venue.mapTba}</p>
+              )}
+            </div>
+            {display.contact_email || display.contact_phone ? (
+              <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                <span className="font-display uppercase tracking-wide text-rust">{t.venue.contact}</span>
+                {display.contact_email ? (
+                  <a className="ltr-iso inline-flex items-center gap-1.5 underline underline-offset-4" href={`mailto:${display.contact_email}`}>
+                    <Mail aria-hidden className="size-4" />
+                    {display.contact_email}
+                  </a>
+                ) : null}
+                {display.contact_phone ? (
+                  <a className="ltr-iso inline-flex items-center gap-1.5 underline underline-offset-4" href={`tel:${display.contact_phone.replace(/\s/g, "")}`}>
+                    <Phone aria-hidden className="size-4" />
+                    {display.contact_phone}
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" aria-labelledby="faq-title" className="bg-paper bg-dots">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[0.8fr_1.2fr] lg:py-28">
+          <div className="relative">
+            <h2 id="faq-title" data-reveal="start" className="font-display text-giant font-bold uppercase">
+              {t.faq.heading}
+            </h2>
+            <div data-reveal="pop" style={d(200)}>
+              <Sticker icon="exclaim" className="mt-6 hidden w-24 lg:block" rotate={-10} wiggle />
+            </div>
+          </div>
+          <div className="space-y-4">
+            {t.faq.items.map((item, i) => (
+              <details
+                key={item.q}
+                data-reveal="up"
+                style={d(i * 90)}
+                className="faq card-hover group rounded-2xl border-brand bg-white shadow-brutal-sm open:shadow-brutal"
+              >
+                <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 rounded-2xl px-5 py-4 font-display text-xl font-semibold uppercase [&::-webkit-details-marker]:hidden">
+                  {item.q}
+                  <Plus aria-hidden className="size-6 shrink-0 transition-transform duration-300 ease-[var(--ease-spring)] group-open:rotate-45" />
+                </summary>
+                <p className="border-t-2 border-dashed border-ink/40 px-5 pb-5 pt-4 leading-relaxed text-ink/85">{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* MARQUEE (reverse) */}
+      <div className="marquee overflow-hidden border-t-[3px] border-ink bg-ink py-3 text-blush" aria-hidden>
+        <div className="flex w-max motion-safe:animate-marquee [animation-direction:reverse]">
+          {[0, 1].map((k) => (
+            <div key={k} className="flex shrink-0 items-center gap-8 pe-8 font-display text-2xl font-bold uppercase tracking-wide sm:text-3xl">
+              {Array.from({ length: 4 }, (_, i) => (
+                <span key={i} className="flex items-center gap-8">
+                  <span>{t.common.free} · 0 EGP</span>
+                  <Sticker icon="ticket" className="size-10" rotate={-10} />
+                  <span>{t.ticketArt.admitOne}</span>
+                  <Sticker icon="bolt" className="size-9" rotate={10} />
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* FINAL CTA */}
+      <section aria-labelledby="final-title" className="relative overflow-hidden border-t-[3px] border-ink bg-poster text-blush">
+        <div className="pointer-events-none absolute inset-0 bg-dots-light" />
+        <Sticker icon="arrow" className="absolute -start-6 top-10 hidden w-36 md:block" rotate={-12} parallax={-0.08} wiggle />
+        <Sticker icon="handshake" className="absolute -end-4 bottom-8 hidden w-36 md:block" rotate={10} parallax={0.06} wiggle />
+        <div className="relative mx-auto max-w-4xl px-4 py-24 text-center sm:px-6">
+          <h2 id="final-title" data-reveal="zoom" className="font-display text-giant font-bold uppercase text-ink">
+            {t.finalCta.heading}
+          </h2>
+          <p data-reveal="up" style={d(150)} className="mx-auto mt-5 max-w-xl text-lg text-blush-50">
+            {t.finalCta.body}
+          </p>
+          <div data-reveal="pop" style={d(300)} className="mt-8 flex justify-center">
+            <RegisterCta state={registration} t={t} locale={locale} size="xl" />
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

@@ -1,1 +1,287 @@
-# BOUSLA-SUMMIT
+# Bousla Summit — ticketing website
+
+Free event registration and admission for **Bousla Summit**, a summit for high-school students in Egypt's New Administrative Capital to explore universities, majors and careers.
+
+- Public bilingual website (English / Arabic, LTR / RTL)
+- Email-verified student registration (magic link + 6-digit code, no passwords)
+- Student dashboard with a personal QR ticket (PNG download, print, resend email)
+- Admin dashboard: stats, searchable students, revoke/cancel/reactivate, CSV export, event settings, staff roles, audit log
+- Mobile staff scanner (`/staff/scan`) with **explicit "Approve entry"** — scanning never records attendance
+
+Out of scope by design: payments/paid tiers, waitlist, points, referrals, AI/chat, assessments.
+
+---
+
+## Stack
+
+| Concern | Choice |
+| --- | --- |
+| App | Next.js 16 App Router, React 19, TypeScript (strict) |
+| UI | Tailwind CSS v4, shadcn/ui-style components (Radix) customised to the brand, lucide icons |
+| Data/Auth | Supabase Postgres + Supabase Auth (cookie sessions via `@supabase/ssr`) |
+| Forms | React Hook Form + Zod (same schemas on client and server) |
+| QR | `qrcode` (server-side generation), `@zxing/browser` (camera decoding) |
+| Email | Resend REST API, transactional outbox + cron worker |
+| Tests | Vitest (unit + real-Postgres DB tests), Playwright (E2E) |
+| Hosting | Vercel (cron in `vercel.json`) |
+
+Business logic lives in `src/lib/services/*` (server-only) and in Postgres functions (`supabase/migrations`). React components only render and call server actions / route handlers.
+
+```
+src/
+  app/               routes: (site) public, (app) auth/register/dashboard, admin/, staff/scan, api/
+  components/        brand/ (logo, stickers), landing/, student/, staff/, admin/, ui/
+  content/site.ts    editable highlights / optional speakers / fallback event
+  lib/
+    services/        auth, events, registration, tickets, checkin, admin, email/
+    security/        ticket crypto, rate limiting, CSRF/origin, redirects
+    i18n/            en.ts, ar.ts dictionaries
+    validation.ts    Zod schemas
+supabase/
+  migrations/        schema, functions, RLS, seed event
+  templates/         Supabase Auth email template
+  bootstrap-admin.sql
+tests/ unit/ db/ e2e/
+```
+
+---
+
+## Brand
+
+| Asset | Status |
+| --- | --- |
+| Fonts | **Official, supplied**: Oswald (variable) for Latin, KO Banzeen for Arabic display — self-hosted via `next/font/local` (`src/app/fonts.ts`). Long body copy uses the system sans stack for readability. |
+| Colours | **Sampled from the supplied poster and speaker cards** (`docs/brand/`). Tokens in `src/app/globals.css` (`@theme`). |
+| Logo | **Traced from the supplied poster** (no logo source file was provided). `src/components/brand/logo.tsx` is a faithful vector of the BOU/SLA + بوصلة wordmark that inherits `currentColor`; static copies in `public/brand/`. **Replace `LOGO_PATH` with the official vector when available.** |
+| Stickers | Original SVG drawings in the poster's holographic-sticker style (`components/brand/stickers.tsx`). |
+| Motion | CSS motion system in `globals.css` plus `components/motion/`: hero load choreography (headline line-rise, ticket drop, sticker pop + float), pointer tilt, scroll parallax and progress bar, scroll reveals (`data-reveal="up|pop|start|end|tilt|zoom"`, staggered with `--d`), stamp/wiggle/shine micro-interactions, smooth FAQ, animated scanner states. Fully disabled under `prefers-reduced-motion`; content is never hidden without JavaScript; nothing moves over the scanner's camera feed. |
+
+The reference site (byf.obmeducation.com) could not be reached from the build environment, so the design follows the principles in the brief (oversized type, outlined cards, offset shadows, ticket perforations, sticker accents, dot texture) in Bousla's own palette. No BYF content, imagery or wording is used.
+
+**Event content.** The date (Friday 5 Feb 2027) and venue (Seven Pillars International School) come from the supplied poster. The seed migration stores them with `time_confirmed = false` (the site shows only the date), **capacity 0** and **registration closed** until an admin configures the event. The "7 zones", speakers and instructors highlights come from the supplied artwork; edit them in `src/content/site.ts`. The speakers section is hidden until confirmed people are added.
+
+---
+
+## Local setup
+
+Requirements: Node ≥ 20.9, a Supabase project (or the Supabase CLI locally), and optionally local PostgreSQL for DB tests.
+
+```bash
+npm ci
+```
+
+```bash
+cp .env.example .env.local
+```
+
+Fill `.env.local` (see below), then:
+
+```bash
+npm run dev
+```
+
+Without Supabase variables the public site still renders. Registration and sign-in then say they are unavailable rather than faking success.
+
+Write the ticket keys and cron secret into `.env.local`. Keys that are already valid are kept; placeholders, malformed values and duplicate lines are replaced. Use `npm run env:secrets` without `--write` to just print values.
+
+```bash
+npm run env:secrets -- --write
+```
+
+Check that your Supabase URL and keys are accepted by your project, and that `supabase/setup.sql` has been applied (key values are never printed):
+
+```bash
+npm run env:check
+```
+
+### Environment variables
+
+See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTION_KEY`, `APP_HMAC_SECRET`, `RESEND_API_KEY`, `CRON_SECRET`) must **never** be prefixed with `NEXT_PUBLIC_`. Only `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and `NEXT_PUBLIC_SITE_URL` reach the browser.
+
+---
+
+## Supabase setup
+
+1. **Create a project** and copy the URL, publishable key and secret (service_role) key into the env.
+2. **Apply the schema**: paste `supabase/setup.sql` (all migrations combined, one transaction) into **SQL Editor → New query → Run**. Alternatively `supabase link` + `supabase db push` with `supabase/migrations/`.
+3. **Auth → Providers → Email**: enabled, "Confirm email" on. Disable password sign-ups if you only want links/codes.
+4. **Auth → URL Configuration**: Site URL = `NEXT_PUBLIC_SITE_URL`. Add `https://<your-domain>/auth/callback` (and preview URLs) to Redirect URLs.
+5. **Auth → Email Templates**: paste `supabase/templates/magic-link.html` into **Magic Link** and **Confirm signup**. It uses `token_hash` (works across devices) plus the 6-digit `{{ .Token }}` code.
+6. **Auth → SMTP**: Supabase's built-in mailer is heavily rate-limited. For a real event, set custom SMTP (for example Resend SMTP) so sign-in emails are delivered reliably.
+7. **Auth → Rate limits / OTP expiry**: keep OTP expiry short (for example 10–60 min).
+
+### First admin (bootstrap)
+
+There are no default credentials. After deploying:
+
+1. The organiser signs in once at `/sign-in` (this creates their auth user).
+2. Grant admin, either:
+   - **SQL Editor:** edit and run `supabase/bootstrap-admin.sql`, or
+   - **Script:** run the command below.
+
+```bash
+npm run admin:bootstrap -- organiser@example.com
+```
+
+3. Further staff/admin roles are granted from **/admin/staff** (audited). Staff must sign in once first.
+
+**Shortcut without email (local/operator use):**
+
+```bash
+npm run admin:login -- organiser@example.com
+```
+
+This uses the secret key in `.env.local`. It creates the account if needed, grants admin, and prints a one-time link that signs you straight into `/admin`. Don't share the link.
+
+Roles are stored only in `public.user_roles` and are never derived from user metadata.
+
+### Configure the event
+
+Go to **/admin/settings** and set the capacity, open registration, and optionally the time (check "Time of day is confirmed"), map link, contact details and check-in window. Times are entered in **Africa/Cairo** time. Capacity can't be lowered below seats already allocated.
+
+---
+
+## Email delivery
+
+- Registration inserts the registration, ticket **and** an `email_outbox` row in one transaction. Email failure never rolls back a registration or hides the ticket.
+- Right after registration or resend, the server tries delivery in the background (`after()`).
+- `GET /api/cron/email-outbox` (Vercel Cron, `Authorization: Bearer $CRON_SECRET`) delivers anything pending:
+  - rows are claimed with `FOR UPDATE SKIP LOCKED`, so concurrent workers never double-claim;
+  - each send uses `Idempotency-Key: bousla-outbox-<id>` with Resend, so a retry after a crash does not send twice;
+  - failures back off exponentially (1, 2, 4… min, capped at 60) and are marked `failed` after 6 attempts (visible in the admin overview and student detail).
+- Emails contain the student name, ticket reference, event details and a **sign-in link**. They contain **no QR image or token**: the QR only appears after authenticated sign-in.
+- If `RESEND_API_KEY` / `EMAIL_FROM` are unset, emails stay queued, the admin overview shows "Not configured", and the student UI says no email was sent. Nothing pretends to have been sent.
+- `vercel.json` runs the worker **once a day** so it deploys on Vercel Hobby (which only allows daily crons). Emails are still sent immediately after each registration or resend; the cron only retries failures. On Vercel Pro, change the schedule to `*/5 * * * *` for faster retries, or call the endpoint from any external scheduler with the bearer secret.
+
+---
+
+## Deployment (Vercel)
+
+1. Import the repo and set all env vars (Production + Preview). `NEXT_PUBLIC_SITE_URL` must match the deployed origin.
+2. Deploy. `vercel.json` registers the outbox cron.
+3. Add the production callback URL in Supabase (see above).
+4. Bootstrap the first admin, configure the event, then open registration.
+
+Security headers (CSP, HSTS, `Permissions-Policy: camera=(self)`, `X-Frame-Options: DENY`, `no-store` on private routes) are set in `next.config.ts`.
+
+---
+
+## Event-day operations
+
+**Before the day**
+- Grant staff roles in **/admin/staff**; each volunteer signs in once on the phone they'll use.
+- Set the **check-in window** in /admin/settings (optional; empty means any time).
+- Test `/staff/scan` on real devices: iOS Safari and Android Chrome need HTTPS and a camera-permission prompt.
+- Check `Failed emails` on the admin overview; resend from the student detail page if needed.
+
+**At the door**
+1. Open **/staff/scan** → **Enable camera** (rear camera preferred; *Switch camera* if needed).
+2. Scan → the screen shows the student's name, reference and status. **Nothing is recorded yet.**
+3. **Check the name** against the student (a QR screenshot can be shared — see below).
+4. Tap **Approve entry**. Only this records admission, with your staff ID and the server time.
+5. **Scan next.**
+
+| Screen | Meaning / action |
+| --- | --- |
+| Valid — awaiting approval | Confirm name, then approve |
+| Entry approved | Admitted |
+| Already checked in (with time) | Do **not** admit again; escalate if disputed |
+| Cancelled / Revoked | Do not admit; send to the help desk |
+| Invalid / Different event | Not a Bousla ticket |
+| Check-in not open | Outside the configured window |
+| No network | **Nothing recorded**; reconnect and tap Approve again |
+| Camera denied / unavailable | Use **Manual lookup** with the ticket reference |
+
+**Manual lookup** accepts references like `BSL-7KQ4-M2XD`; typing errors like `O`/`0` are tolerated. It uses the same validation and approval rules.
+
+**Concurrency.** Two devices approving the same ticket at once produce exactly one check-in. The second sees "Already checked in" with the original time.
+
+---
+
+## QR security design
+
+- **Token.** On registration the server generates 32 random bytes (Node CSPRNG) as a base64url token. The QR encodes `BSL1:<token>` and **contains no personal data**. The `BSL1:` prefix lets the scanner reject unrelated QR codes, including the public "share registration" QR (which only links to `/register`).
+- **Lookup without storing the secret.** The database stores `HMAC-SHA256(APP_HMAC_SECRET, token)` with a unique constraint. A database leak alone does not reveal valid QR contents.
+- **Owner redisplay.** The token is also stored encrypted with AES-256-GCM (`TICKET_ENCRYPTION_KEY`), with the owner's user ID as associated data. Only the signed-in owner's request decrypts it, server-side, and the QR is rendered locally (no third-party QR services, no tokens in URLs). Download, print and resend reuse the same ticket; no duplicates are issued.
+- **Not readable by clients.** Column-level grants hide `token_hash` / `token_ciphertext` from the `authenticated` role, even on the student's own row.
+- **Human reference.** `BSL-XXXX-XXXX` is random Crockford base32 (not sequential), for staff lookup only.
+- **Revocation** takes effect immediately: approval re-reads the ticket status inside the same locked transaction.
+- **Logging.** Raw tokens are never logged; the logger redacts token-like strings, emails, JWTs and sensitive keys.
+- **Known limitation.** A static QR can be screenshotted and shared. Staff should confirm the displayed name, and each ticket admits once. Rotating the QR is not implemented. Changing `APP_HMAC_SECRET` invalidates all QR codes.
+
+## Authorization model
+
+| Role | Can |
+| --- | --- |
+| Student (default) | Read own profile/registration/ticket (RLS); update allowed profile fields (column grants) |
+| Staff | Look up tickets and approve admission (minimum data: name, reference, school year, status) |
+| Admin | Everything staff can, plus event settings, ticket status, CSV export, roles, audit log |
+
+- Every page, action and route handler re-checks the user and role server-side; the proxy only refreshes sessions.
+- Privileged DB functions are `SECURITY DEFINER` with `search_path = ''`, executable **only by `service_role`**. They **re-verify the actor's role** in `user_roles` (defence in depth).
+- Students can't assign roles, change ticket status, alter capacity or write check-ins (verified in `tests/db/rls.test.ts`).
+- CSRF: Server Actions get Next.js origin checks; JSON route handlers require a same-origin `Origin`/`Sec-Fetch-Site` header and a JSON content type. Cookies are SameSite=Lax.
+- Rate limits (Postgres-backed, shared across serverless instances; keys are HMAC-pseudonymised) cover sign-in by email and IP, code verification, registration, resend, profile updates, scan/approve/manual lookups, admin actions and export.
+- CSV export escapes formula injection (`=`, `+`, `-`, `@`, tab, CR).
+
+---
+
+## Testing
+
+```bash
+npm run lint
+```
+
+```bash
+npm run typecheck
+```
+
+```bash
+npm run test:unit
+```
+
+The DB tests need a local PostgreSQL. They create a throwaway `bousla_test` database, apply a small Supabase shim (`tests/db/supabase-shim.sql`) and all migrations:
+
+```bash
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/bousla_test npm run test:db
+```
+
+E2E (starts `next dev` without Supabase; uses Chromium's fake camera with a generated QR video):
+
+```bash
+npm run test:e2e
+```
+
+```bash
+npm run build
+```
+
+### Latest results (this repository state)
+
+| Check | Result |
+| --- | --- |
+| ESLint | pass |
+| TypeScript (strict) | pass |
+| Unit tests (Vitest) | 30 passed |
+| DB tests (Vitest + PostgreSQL 16) | 44 passed |
+| E2E (Playwright, Chromium) | 46 passed |
+| Production build | pass; `/dev/*` harness routes return 404 in production; no server secrets in client bundles |
+
+What these cover:
+- **Registration:** success, duplicates, a 12-way race for the last seat (exactly one wins), same-student double submit, closed/sold-out states, reference collisions.
+- **Check-in:** scanning doesn't check in; explicit approval records one admission; 8 concurrent approvals produce one check-in; revocation between scan and approval; role re-checked at approval; check-in window; manual lookup.
+- **Isolation:** RLS isolation and forbidden writes/functions for students and anon users.
+- **Admin:** capacity guard, reactivation respecting capacity, roles and self-demotion guard, audit immutability.
+- **Email outbox:** cooldowns, SKIP LOCKED claiming, retries with backoff, failure without touching tickets, idempotency key.
+- **Scanner UI:** real QR decoding from a camera stream; approved, already-checked-in, cancelled, revoked, invalid, wrong-event, offline and server-error states; camera denied/unavailable; tracks stopped.
+- **Site:** Arabic RTL, no overflow at 360/390/768/1024/1440px, mobile menu by keyboard, ticket PNG export (1080×1620) and print/PDF layout.
+
+---
+
+## Not yet verified / required before launch
+
+- **Live Supabase round-trip.** The build environment had no network access to Supabase (and no Docker for the Supabase CLI). The schema, RLS and functions are tested on real PostgreSQL with an auth shim. The supabase-js → PostgREST/Auth calls (magic link, code verification, RPCs, admin pages against real data) have **not** run against a live project. Run a full manual pass on a staging project: register → email → dashboard → scan → approve → admin.
+- **Resend delivery.** Not exercised with a real API key. Unit tests mock the HTTP call.
+- **Physical devices.** The scanner was verified only in headless Chromium with a fake camera. Test on real **iOS Safari** and **Android Chrome** (permissions, rear camera, switching, lighting, screen glare on QR screenshots), and print a ticket on a real printer.
+- **Brand assets.** An official logo vector should replace the traced version. Confirm the brand colours, the event time, the map URL and contact details.
+- **Reference website.** byf.obmeducation.com was unreachable from the build environment, so it was not inspected directly.

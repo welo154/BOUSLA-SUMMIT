@@ -1,0 +1,126 @@
+import "server-only";
+import QRCode from "qrcode";
+import type { SchoolYear, TicketStatus } from "@/lib/constants";
+import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
+import { log } from "@/lib/log";
+import { ticketKeys } from "@/lib/security/keys";
+import { decryptToken, toQrPayload } from "@/lib/security/tickets";
+import { adminClient } from "@/lib/supabase/admin";
+import { createUserClient } from "@/lib/supabase/server";
+
+export interface StudentProfile {
+  full_name: string;
+  email: string;
+  school_name: string;
+  school_year: SchoolYear;
+  governorate: string;
+  phone: string | null;
+  preferred_locale: "en" | "ar";
+  marketing_opt_in: boolean;
+}
+
+export interface StudentTicket {
+  id: string;
+  reference: string;
+  status: TicketStatus;
+  created_at: string;
+  checked_in_at: string | null;
+}
+
+export interface StudentDashboardData {
+  profile: StudentProfile | null;
+  ticket: StudentTicket | null;
+}
+
+/** Reads the signed-in student's own data through RLS (user-scoped client). */
+export async function getStudentDashboard(userId: string, eventId: string): Promise<StudentDashboardData> {
+  const supabase = await createUserClient();
+  const [profileRes, ticketRes] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name, email, school_name, school_year, governorate, phone, preferred_locale, marketing_opt_in")
+      .eq("id", userId)
+      .maybeSingle(),
+    supabase
+      .from("tickets")
+      .select("id, reference, status, created_at")
+      .eq("user_id", userId)
+      .eq("event_id", eventId)
+      .maybeSingle(),
+  ]);
+  if (profileRes.error) log.error("dashboard.profile_failed", { error: profileRes.error.message });
+  if (ticketRes.error) log.error("dashboard.ticket_failed", { error: ticketRes.error.message });
+
+  let ticket: StudentTicket | null = null;
+  if (ticketRes.data) {
+    const { data: checkIn } = await supabase
+      .from("check_ins")
+      .select("checked_in_at")
+      .eq("ticket_id", ticketRes.data.id)
+      .maybeSingle();
+    ticket = { ...(ticketRes.data as Omit<StudentTicket, "checked_in_at">), checked_in_at: checkIn?.checked_in_at ?? null };
+  }
+  return { profile: (profileRes.data as StudentProfile | null) ?? null, ticket };
+}
+
+export interface TicketQr {
+  svg: string;
+  pngDataUrl: string;
+}
+
+/**
+ * Decrypts the owner's admission token and renders the QR locally (no
+ * third-party QR services). Caller MUST have verified `userId` is the
+ * signed-in owner; the query also filters by owner.
+ */
+export async function getOwnerTicketQr(userId: string, ticketId: string): Promise<TicketQr | null> {
+  const { data, error } = await adminClient()
+    .from("tickets")
+    .select("token_ciphertext, status")
+    .eq("id", ticketId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error || !data) {
+    if (error) log.error("ticket.qr_load_failed", { error: error.message });
+    return null;
+  }
+  if (data.status !== "active") return null;
+  try {
+    const payload = toQrPayload(decryptToken(data.token_ciphertext as string, userId, ticketKeys()));
+    const opts = { errorCorrectionLevel: "M" as const, margin: 2, color: { dark: "#1a0066", light: "#ffffff" } };
+    const [svg, pngDataUrl] = await Promise.all([
+      QRCode.toString(payload, { ...opts, type: "svg" }),
+      QRCode.toDataURL(payload, { ...opts, width: 720 }),
+    ]);
+    return { svg, pngDataUrl };
+  } catch (err) {
+    log.error("ticket.qr_decrypt_failed", { error: err instanceof Error ? err.message : "unknown" });
+    return null;
+  }
+}
+
+export type ResendOutcome =
+  | { outcome: "queued"; outboxId: string }
+  | { outcome: "cooldown"; retryAfterSeconds: number }
+  | { outcome: "no_ticket" | "forbidden" | "error" };
+
+export async function enqueueTicketEmail(
+  actorId: string,
+  ticketId: string,
+  cooldownSeconds = RESEND_COOLDOWN_SECONDS,
+): Promise<ResendOutcome> {
+  const { data, error } = await adminClient().rpc("enqueue_ticket_email", {
+    p_actor_id: actorId,
+    p_ticket_id: ticketId,
+    p_cooldown_seconds: cooldownSeconds,
+  });
+  if (error) {
+    log.error("ticket.resend_failed", { error: error.message });
+    return { outcome: "error" };
+  }
+  const r = data as { outcome: string; outbox_id?: string; retry_after_seconds?: number };
+  if (r.outcome === "queued" && r.outbox_id) return { outcome: "queued", outboxId: r.outbox_id };
+  if (r.outcome === "cooldown") return { outcome: "cooldown", retryAfterSeconds: r.retry_after_seconds ?? cooldownSeconds };
+  if (r.outcome === "no_ticket" || r.outcome === "forbidden") return { outcome: r.outcome };
+  return { outcome: "error" };
+}

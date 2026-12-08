@@ -1,0 +1,95 @@
+import { BouslaLogo } from "@/components/brand/logo";
+import { Badge } from "@/components/ui/card";
+import type { TicketStatus } from "@/lib/constants";
+import type { Dictionary } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+
+export interface TicketCardProps {
+  t: Dictionary;
+  holderName: string;
+  reference: string;
+  status: TicketStatus;
+  qrSvg: string | null;
+  eventTitle: string;
+  dateText: string;
+  venueText: string;
+  checkedInText?: string | null;
+}
+
+/** The student's admission ticket. Also the print layout (.print-ticket). */
+export function TicketCard({ t, holderName, reference, status, qrSvg, eventTitle, dateText, venueText, checkedInText }: TicketCardProps) {
+  const tone = status;
+  return (
+    <article
+      aria-label={t.dashboard.yourTicket}
+      data-reveal="tilt"
+      className="print-ticket relative mx-auto w-full max-w-md overflow-visible rounded-[var(--radius-ticket)] border-brand bg-white shadow-brutal-lg"
+    >
+      <header className="flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-ticket)-3px)] border-b-[3px] border-ink bg-poster px-5 py-4 [print-color-adjust:exact]">
+        <BouslaLogo className="h-12 w-auto text-blush" />
+        <div className="text-end">
+          <p className="font-display text-xs uppercase tracking-[0.2em] text-blush-50">{t.ticketArt.studentPass}</p>
+          <p className="font-display text-lg font-bold uppercase text-blush">{eventTitle}</p>
+        </div>
+      </header>
+
+      <div className="px-5 pb-5 pt-5 sm:px-7">
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-display text-sm uppercase tracking-widest text-plum">{t.dashboard.status}</p>
+          <Badge tone={tone} className="text-sm">
+            {t.ticketStatus[status]}
+          </Badge>
+        </div>
+
+        <div
+          className={cn(
+            "relative mx-auto mt-4 aspect-square w-full max-w-[300px] rounded-2xl border-brand bg-white p-2",
+            !qrSvg && "flex items-center justify-center bg-blush-50",
+          )}
+        >
+          {qrSvg ? (
+            <div
+              role="img"
+              aria-label={t.dashboard.qrAlt}
+              className="[&_svg]:block [&_svg]:h-full [&_svg]:w-full"
+              data-testid="ticket-qr"
+              dangerouslySetInnerHTML={{ __html: qrSvg }}
+            />
+          ) : (
+            <p className="px-4 text-center font-display text-lg uppercase text-ink/70">{t.ticketStatus[`${status}Body`]}</p>
+          )}
+        </div>
+
+        <dl className="mt-5 space-y-3 text-center">
+          <div>
+            <dt className="sr-only">{t.dashboard.holder}</dt>
+            <dd className="font-display text-3xl font-bold uppercase leading-tight [overflow-wrap:anywhere]" dir="auto">
+              {holderName}
+            </dd>
+          </div>
+          <div>
+            <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.dashboard.reference}</dt>
+            <dd className="ltr-iso font-mono text-2xl font-bold tracking-[0.12em]" data-testid="ticket-reference">
+              {reference}
+            </dd>
+          </div>
+          {checkedInText ? <dd className="text-sm font-semibold text-violet">{checkedInText}</dd> : null}
+        </dl>
+      </div>
+
+      <div className="ticket-notch border-t-[3px] border-dashed border-ink [--notch-bg:var(--color-paper)] print:[--notch-bg:#fff]" />
+
+      <dl className="grid grid-cols-2 gap-4 px-5 py-5 sm:px-7">
+        <div className="min-w-0">
+          <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.date}</dt>
+          <dd className="font-display text-base font-semibold leading-snug">{dateText}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.heading}</dt>
+          <dd className="font-display text-base font-semibold leading-snug">{venueText}</dd>
+        </div>
+      </dl>
+      <p className="print-only border-t-2 border-dashed border-ink px-6 py-3 text-center text-xs">{t.dashboard.screenshotNote}</p>
+    </article>
+  );
+}

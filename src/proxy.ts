@@ -1,0 +1,43 @@
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
+
+/**
+ * Refreshes the Supabase session cookie on navigation. This is NOT the
+ * authorization layer: every protected page, action and route re-checks the
+ * user and role on the server.
+ */
+export async function proxy(request: NextRequest) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  // Lets server layouts send users back to the exact page after sign-in
+  // (value is only ever used through safeNextPath).
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-bousla-path", `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  const next = () => NextResponse.next({ request: { headers: requestHeaders } });
+  let response = next();
+  if (!url || !key) return response;
+
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        for (const { name, value } of cookiesToSet) request.cookies.set(name, value);
+        requestHeaders.set("cookie", request.cookies.toString());
+        response = next();
+        for (const { name, value, options } of cookiesToSet) response.cookies.set(name, value, options);
+      },
+    },
+  });
+  // Validates and refreshes the token if needed.
+  await supabase.auth.getUser();
+  return response;
+}
+
+export const config = {
+  matcher: [
+    // Skip static assets, images and the cron/worker endpoint.
+    "/((?!_next/static|_next/image|favicon.ico|brand/|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?|ttf|otf)$).*)",
+  ],
+};

@@ -1,0 +1,253 @@
+import "server-only";
+import { toCsv } from "@/lib/csv";
+import { GOVERNORATES, SCHOOL_YEAR_LABELS, type Governorate, type SchoolYear, type TicketStatus } from "@/lib/constants";
+import { log } from "@/lib/log";
+import { adminClient } from "@/lib/supabase/admin";
+import type { EventSettings, StudentFilters } from "@/lib/validation";
+
+/*
+ * Every function here assumes the caller has ALREADY been authorized as an
+ * admin by the server action / route (services/auth.authorize("admin")).
+ * Privileged mutations additionally re-check the role inside Postgres.
+ */
+
+export const PAGE_SIZE = 25;
+
+export interface StudentRow {
+  registration_id: string;
+  ticket_id: string;
+  full_name: string;
+  email: string;
+  school_name: string;
+  school_year: SchoolYear;
+  governorate: Governorate;
+  reference: string;
+  ticket_status: TicketStatus;
+  registered_at: string;
+  checked_in_at: string | null;
+}
+
+const LIST_COLUMNS =
+  "registration_id, ticket_id, full_name, email, school_name, school_year, governorate, reference, ticket_status, registered_at, checked_in_at";
+
+/** Escapes a value for a PostgREST `or=(...)` filter (quoted ilike pattern). */
+export function ilikeOrFilter(columns: string[], term: string): string {
+  const safe = term.replace(/["\\%_*]/g, " ").replace(/\s+/g, " ").trim();
+  return columns.map((c) => `${c}.ilike."%${safe}%"`).join(",");
+}
+
+function applyFilters<T extends { eq: (c: string, v: string) => T; or: (f: string) => T; is: (c: string, v: null) => T; not: (c: string, op: string, v: null) => T }>(
+  query: T,
+  f: StudentFilters,
+): T {
+  let q = query;
+  if (f.q) q = q.or(ilikeOrFilter(["full_name", "email", "school_name", "reference"], f.q));
+  if (f.status) q = q.eq("ticket_status", f.status);
+  if (f.year) q = q.eq("school_year", f.year);
+  if (f.gov) q = q.eq("governorate", f.gov);
+  if (f.checkin === "yes") q = q.not("checked_in_at", "is", null);
+  if (f.checkin === "no") q = q.is("checked_in_at", null);
+  return q;
+}
+
+export async function listStudents(eventId: string, filters: StudentFilters) {
+  const from = (filters.page - 1) * PAGE_SIZE;
+  const base = adminClient().from("admin_students").select(LIST_COLUMNS, { count: "exact" }).eq("event_id", eventId);
+  const { data, error, count } = await applyFilters(base, filters)
+    .order("registered_at", { ascending: false })
+    .range(from, from + PAGE_SIZE - 1);
+  if (error) {
+    log.error("admin.list_failed", { error: error.message });
+    throw new Error("Could not load students");
+  }
+  return { rows: (data ?? []) as StudentRow[], total: count ?? 0, pages: Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE)) };
+}
+
+export interface StudentDetail extends StudentRow {
+  user_id: string;
+  phone: string | null;
+  marketing_opt_in: boolean;
+  preferred_locale: string;
+  status_reason: string | null;
+  status_changed_at: string | null;
+  checkin_method: string | null;
+  checked_in_by: string | null;
+}
+
+export async function getStudentDetail(eventId: string, registrationId: string) {
+  const { data, error } = await adminClient()
+    .from("admin_students")
+    .select(
+      `${LIST_COLUMNS}, user_id, phone, marketing_opt_in, preferred_locale, status_reason, status_changed_at, checkin_method, checked_in_by`,
+    )
+    .eq("event_id", eventId)
+    .eq("registration_id", registrationId)
+    .maybeSingle();
+  if (error) {
+    log.error("admin.detail_failed", { error: error.message });
+    throw new Error("Could not load student");
+  }
+  if (!data) return null;
+  const detail = data as StudentDetail;
+  const [audit, emails] = await Promise.all([
+    adminClient()
+      .from("audit_logs")
+      .select("id, actor_id, action, details, created_at")
+      .eq("target_type", "ticket")
+      .eq("target_id", detail.ticket_id)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    adminClient()
+      .from("email_outbox")
+      .select("id, kind, status, attempts, created_at, sent_at, last_error")
+      .eq("ticket_id", detail.ticket_id)
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ]);
+  const actorEmails = await resolveUserEmails((audit.data ?? []).map((a) => a.actor_id as string | null));
+  return {
+    detail,
+    audit: (audit.data ?? []).map((a) => ({ ...a, actor_email: a.actor_id ? (actorEmails.get(a.actor_id) ?? null) : null })),
+    emails: emails.data ?? [],
+  };
+}
+
+/** Looks up account emails for a small set of user ids (staff/admin actors). */
+export async function resolveUserEmails(ids: (string | null)[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids.filter((v): v is string => Boolean(v)))];
+  const map = new Map<string, string>();
+  await Promise.all(
+    unique.map(async (id) => {
+      const { data } = await adminClient().auth.admin.getUserById(id);
+      if (data.user?.email) map.set(id, data.user.email);
+    }),
+  );
+  return map;
+}
+
+export type AdminOutcome = { outcome: string; allocated?: number; ticket_status?: string };
+
+export async function setTicketStatus(
+  adminId: string,
+  ticketId: string,
+  action: "revoke" | "cancel" | "reactivate",
+  reason: string | undefined,
+): Promise<AdminOutcome> {
+  const { data, error } = await adminClient().rpc("set_ticket_status", {
+    p_admin_id: adminId,
+    p_ticket_id: ticketId,
+    p_action: action,
+    p_reason: reason ?? null,
+  });
+  if (error) {
+    log.error("admin.ticket_status_failed", { error: error.message });
+    return { outcome: "error" };
+  }
+  return data as AdminOutcome;
+}
+
+export async function updateEventSettings(adminId: string, eventId: string, settings: EventSettings): Promise<AdminOutcome> {
+  const { data, error } = await adminClient().rpc("update_event_settings", {
+    p_admin_id: adminId,
+    p_event_id: eventId,
+    p_settings: settings,
+  });
+  if (error) {
+    log.error("admin.settings_failed", { error: error.message });
+    return { outcome: "error" };
+  }
+  return data as AdminOutcome;
+}
+
+export async function setUserRole(adminId: string, email: string, role: "staff" | "admin", grant: boolean): Promise<AdminOutcome> {
+  const { data, error } = await adminClient().rpc("set_user_role", {
+    p_admin_id: adminId,
+    p_email: email,
+    p_role: role,
+    p_grant: grant,
+  });
+  if (error) {
+    log.error("admin.role_failed", { error: error.message });
+    return { outcome: "error" };
+  }
+  return data as AdminOutcome;
+}
+
+export async function listStaff() {
+  const { data, error } = await adminClient()
+    .from("user_roles")
+    .select("user_id, role, created_at")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error("Could not load staff");
+  const emails = await resolveUserEmails((data ?? []).map((r) => r.user_id as string));
+  return (data ?? []).map((r) => ({
+    userId: r.user_id as string,
+    role: r.role as "staff" | "admin",
+    createdAt: r.created_at as string,
+    email: emails.get(r.user_id as string) ?? "—",
+  }));
+}
+
+export async function listAudit(limit = 100) {
+  const { data, error } = await adminClient()
+    .from("audit_logs")
+    .select("id, actor_id, action, target_type, target_id, details, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw new Error("Could not load audit log");
+  const emails = await resolveUserEmails((data ?? []).map((r) => r.actor_id as string | null));
+  return (data ?? []).map((r) => ({ ...r, actor_email: r.actor_id ? (emails.get(r.actor_id) ?? null) : null }));
+}
+
+export async function writeAudit(actorId: string, action: string, details: Record<string, unknown> = {}) {
+  const { error } = await adminClient().from("audit_logs").insert({ actor_id: actorId, action, details });
+  if (error) log.error("admin.audit_write_failed", { error: error.message, action });
+}
+
+/** Full CSV export (admin only). Values are formula-injection escaped. */
+export async function exportStudentsCsv(eventId: string, filters: StudentFilters): Promise<{ csv: string; count: number }> {
+  const headers = [
+    "Reference",
+    "Full name",
+    "Email",
+    "Phone",
+    "School",
+    "School year",
+    "Governorate",
+    "Ticket status",
+    "Registered at (UTC)",
+    "Checked in at (UTC)",
+    "Marketing opt-in",
+  ];
+  const rows: unknown[][] = [];
+  const batch = 1000;
+  for (let from = 0; ; from += batch) {
+    const base = adminClient()
+      .from("admin_students")
+      .select(
+        "reference, full_name, email, phone, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at, marketing_opt_in",
+      )
+      .eq("event_id", eventId);
+    const { data, error } = await applyFilters(base, { ...filters, page: 1 })
+      .order("registered_at", { ascending: true })
+      .range(from, from + batch - 1);
+    if (error) throw new Error("Could not export students");
+    for (const r of data ?? []) {
+      rows.push([
+        r.reference,
+        r.full_name,
+        r.email,
+        r.phone,
+        r.school_name,
+        SCHOOL_YEAR_LABELS[r.school_year as SchoolYear]?.en ?? r.school_year,
+        GOVERNORATES[r.governorate as Governorate]?.en ?? r.governorate,
+        r.ticket_status,
+        r.registered_at,
+        r.checked_in_at,
+        r.marketing_opt_in ? "yes" : "no",
+      ]);
+    }
+    if (!data || data.length < batch) break;
+  }
+  return { csv: toCsv(headers, rows), count: rows.length };
+}

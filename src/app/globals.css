@@ -1,0 +1,446 @@
+@import "tailwindcss";
+
+/*
+ * Bousla design tokens
+ * Colours sampled from the supplied Bousla poster and speaker cards
+ * (docs/brand). Fonts: Oswald (Latin) + KO Banzeen (Arabic), loaded locally
+ * in src/app/fonts.ts. Change brand values here only.
+ */
+@theme {
+  /* Primary — poster gradient (magenta → violet → indigo) */
+  --color-ink: #1a0066;
+  --color-indigo: #270099;
+  --color-indigo-600: #39009b;
+  --color-violet: #5b069f;
+  --color-plum: #4e0884;
+  --color-orchid: #ae41ce;
+  --color-magenta: #ff7eff;
+  --color-blush: #ffbcff;
+  --color-blush-200: #ffd9ff;
+  --color-blush-50: #fff3ff;
+  --color-paper: #fff8ff;
+  --color-lavender: #cacbfb;
+
+  /* Secondary — speaker cards (amber → tangerine, rust → maroon) */
+  --color-amber: #fcbc02;
+  --color-tangerine: #ff6400;
+  --color-rust: #a42a03;
+  --color-maroon: #8b0101;
+
+  /* Feedback (used with icons + text, never colour alone) */
+  --color-success: #0b6e45;
+  --color-success-bg: #d6f5e6;
+  --color-warning: #7a4a00;
+  --color-warning-bg: #fff0c2;
+  --color-danger: #9b0019;
+  --color-danger-bg: #ffe0e6;
+
+  --font-display: var(--font-oswald), var(--font-banzeen), "Arial Narrow", "Arial", sans-serif;
+  --font-arabic: var(--font-banzeen), var(--font-oswald), "Tahoma", sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Tahoma", Arial,
+    sans-serif;
+
+  --radius-card: 1.25rem;
+  --radius-ticket: 1.5rem;
+
+  --text-mega: clamp(3.25rem, 11vw, 9.5rem);
+  --text-mega--line-height: 0.88;
+  --text-giant: clamp(2.5rem, 7vw, 5.75rem);
+  --text-giant--line-height: 0.92;
+
+  --animate-marquee: marquee 28s linear infinite;
+  --animate-float: float 6s ease-in-out infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(0);
+    }
+    to {
+      transform: translateX(calc(var(--dir) * -50%));
+    }
+  }
+  @keyframes float {
+    0%,
+    100% {
+      transform: translateY(0) rotate(var(--r, 0deg));
+    }
+    50% {
+      transform: translateY(-8px) rotate(var(--r, 0deg));
+    }
+  }
+}
+
+:root {
+  --dir: 1;
+  --border-brand: 3px;
+}
+[dir="rtl"] {
+  --dir: -1;
+}
+
+/* Crisp offset shadows; mirrored in RTL. */
+@utility shadow-brutal-sm {
+  box-shadow: calc(var(--dir) * 3px) 3px 0 0 var(--color-ink);
+}
+@utility shadow-brutal {
+  box-shadow: calc(var(--dir) * 6px) 6px 0 0 var(--color-ink);
+}
+@utility shadow-brutal-lg {
+  box-shadow: calc(var(--dir) * 10px) 10px 0 0 var(--color-ink);
+}
+@utility border-brand {
+  border-width: var(--border-brand);
+  border-color: var(--color-ink);
+}
+
+/* Holographic sticker fill, after the poster's iridescent stickers. */
+@utility bg-holo {
+  background-image: linear-gradient(
+    125deg,
+    #d8d6ff 0%,
+    #c8f3ef 22%,
+    #ffd3f3 45%,
+    #fff2c9 65%,
+    #cfd2ff 85%,
+    #f6d2ff 100%
+  );
+}
+
+/* Subtle print-like texture (dot grid). */
+@utility bg-dots {
+  background-image: radial-gradient(color-mix(in srgb, var(--color-ink) 9%, transparent) 1px, transparent 1.4px);
+  background-size: 18px 18px;
+}
+@utility bg-dots-light {
+  background-image: radial-gradient(rgb(255 255 255 / 0.14) 1px, transparent 1.4px);
+  background-size: 18px 18px;
+}
+@utility bg-poster {
+  background-image: linear-gradient(180deg, #ff7eff 0%, #ae41ce 26%, #5b069f 55%, #39009b 80%, #270099 100%);
+}
+@utility bg-sunset {
+  background-image: linear-gradient(180deg, #fcbc02 0%, #f59500 50%, #ff6400 100%);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 5.5rem;
+  }
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+  /* Arabic: KO Banzeen for display, readable system Arabic for body. */
+  :lang(ar) .font-display {
+    font-family: var(--font-arabic);
+    letter-spacing: 0 !important;
+    text-transform: none;
+  }
+  /* KO Banzeen glyphs are wider/taller than Oswald: scale display sizes down. */
+  :lang(ar) .text-mega {
+    font-size: clamp(2.75rem, 8vw, 7rem);
+    line-height: 1.05;
+  }
+  :lang(ar) .text-giant {
+    font-size: clamp(2.25rem, 5.5vw, 4.5rem);
+    line-height: 1.1;
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-tangerine);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  ::selection {
+    background: var(--color-blush);
+    color: var(--color-ink);
+  }
+  /* Keep emails, codes and URLs left-to-right inside Arabic text. */
+  .ltr-iso {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+}
+
+/* Ticket perforation: semicircle notches on both sides of a dashed tear line. */
+.ticket-notch {
+  position: relative;
+}
+.ticket-notch::before,
+.ticket-notch::after {
+  content: "";
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--notch-bg, var(--color-paper));
+  border: var(--border-brand) solid var(--color-ink);
+  top: 50%;
+  translate: 0 -50%;
+}
+.ticket-notch::before {
+  inset-inline-start: -17px;
+  clip-path: inset(0 0 0 50%);
+}
+.ticket-notch::after {
+  inset-inline-end: -17px;
+  clip-path: inset(0 50% 0 0);
+}
+[dir="rtl"] .ticket-notch::before {
+  clip-path: inset(0 50% 0 0);
+}
+[dir="rtl"] .ticket-notch::after {
+  clip-path: inset(0 0 0 50%);
+}
+
+/* ==========================================================================
+   Motion system
+   - Load choreography (.anim-*), scroll reveals ([data-reveal] + .is-in, set
+     by <MotionProvider>), hover/press micro-interactions, parallax (--sy).
+   - Hidden-before-reveal states apply only when html.motion-ready is set by
+     JS AND the user hasn't asked for reduced motion, so content is always
+     visible without JS or with reduced motion.
+   ========================================================================== */
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes line-up {
+  from { transform: translateY(105%); }
+  to { transform: translateY(0); }
+}
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ticket-drop {
+  0% { opacity: 0; transform: translateY(-140px) rotate(calc(var(--dir) * -22deg)) scale(0.9); }
+  60% { opacity: 1; transform: translateY(14px) rotate(calc(var(--dir) * 3deg)) scale(1.02); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes sticker-pop {
+  from { opacity: 0; transform: scale(0) rotate(calc(var(--r, 0deg) - 45deg)); }
+  to { opacity: 1; transform: scale(1) rotate(var(--r, 0deg)); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(var(--r, 0deg)); }
+  25% { transform: rotate(calc(var(--r, 0deg) - 12deg)) scale(1.06); }
+  60% { transform: rotate(calc(var(--r, 0deg) + 9deg)) scale(1.06); }
+}
+@keyframes stamp {
+  0% { opacity: 0; transform: scale(2.4) rotate(-14deg); }
+  70% { opacity: 1; transform: scale(0.94) rotate(2deg); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes pop-in {
+  0% { opacity: 0; transform: scale(0.92) translateY(10px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes check-bounce {
+  0% { transform: scale(0) rotate(-30deg); }
+  60% { transform: scale(1.25) rotate(8deg); }
+  100% { transform: none; }
+}
+@keyframes scan-line {
+  0% { top: 4%; opacity: 0; }
+  10%, 90% { opacity: 1; }
+  100% { top: 92%; opacity: 0; }
+}
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgb(252 188 2 / 0.7); }
+  100% { box-shadow: 0 0 0 12px rgb(252 188 2 / 0); }
+}
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* --- Load choreography ------------------------------------------------- */
+  .anim-line {
+    display: block;
+    overflow: hidden;
+    padding-block-end: 0.06em;
+    margin-block-end: -0.06em;
+  }
+  .anim-line > span {
+    display: block;
+    animation: line-up 0.95s var(--ease-out) var(--d, 0ms) both;
+  }
+  .anim-fade-up {
+    animation: fade-up 0.8s var(--ease-out) var(--d, 0ms) both;
+  }
+  .anim-ticket-drop {
+    animation: ticket-drop 1.1s var(--ease-out) var(--d, 350ms) both;
+  }
+  .anim-page {
+    animation: page-in 0.5s var(--ease-out) both;
+  }
+  .anim-pop {
+    animation: pop-in 0.45s var(--ease-spring) both;
+  }
+  .anim-check {
+    animation: check-bounce 0.6s var(--ease-spring) 0.1s both;
+  }
+
+  /* Stickers: pop in, then float forever; wiggle on hover of their group. */
+  .sticker-float {
+    animation:
+      sticker-pop 0.7s var(--ease-spring) var(--pd, 0ms) both,
+      float 6s ease-in-out calc(var(--pd, 0ms) + 0.7s) infinite;
+  }
+  .group:hover .sticker-wiggle,
+  .sticker-wiggle:hover {
+    animation: wiggle 0.7s var(--ease-spring);
+  }
+
+  /* Parallax: elements opt in with --px (scroll factor). Uses the independent
+     `translate` property so it composes with animations/transforms. */
+  .parallax {
+    translate: 0 calc(var(--sy, 0) * var(--px, 0) * 1px);
+    will-change: translate;
+  }
+
+  /* Pointer tilt (set by <Tilt>). */
+  .tilt {
+    transform: perspective(1100px) rotateX(var(--tilt-y, 0deg)) rotateY(var(--tilt-x, 0deg));
+    transition: transform 0.45s var(--ease-out);
+    transform-style: preserve-3d;
+  }
+
+  /* --- Scroll reveals ---------------------------------------------------- */
+  html.motion-ready [data-reveal] {
+    opacity: 0;
+    transition:
+      opacity 0.7s var(--ease-out) var(--d, 0ms),
+      transform 0.9s var(--ease-spring) var(--d, 0ms);
+  }
+  html.motion-ready [data-reveal="up"] { transform: translateY(44px); }
+  html.motion-ready [data-reveal="pop"] { transform: scale(0.82) rotate(calc(var(--dir) * -4deg)); }
+  html.motion-ready [data-reveal="start"] { transform: translateX(calc(var(--dir) * -64px)); }
+  html.motion-ready [data-reveal="end"] { transform: translateX(calc(var(--dir) * 64px)); }
+  html.motion-ready [data-reveal="tilt"] { transform: translateY(70px) rotate(calc(var(--dir) * -7deg)); }
+  html.motion-ready [data-reveal="zoom"] { transform: scale(0.94); }
+  html.motion-ready [data-reveal].is-in {
+    opacity: 1;
+    transform: none;
+  }
+  /* Children that animate once their revealed parent comes in. */
+  html.motion-ready .is-in .stamp {
+    animation: stamp 0.7s var(--ease-spring) var(--sd, 350ms) both;
+  }
+
+  /* --- Micro-interactions ------------------------------------------------- */
+  .card-hover {
+    transition:
+      translate 0.3s var(--ease-spring),
+      box-shadow 0.3s var(--ease-spring);
+  }
+  .card-hover:hover {
+    translate: calc(var(--dir) * -4px) -4px;
+    box-shadow: calc(var(--dir) * 10px) 10px 0 0 var(--color-ink);
+  }
+  .link-underline {
+    background: linear-gradient(currentColor, currentColor) no-repeat;
+    background-size: 0% 3px;
+    background-position: var(--underline-from, left) 92%;
+    transition: background-size 0.35s var(--ease-out);
+  }
+  [dir="rtl"] .link-underline {
+    --underline-from: right;
+  }
+  .link-underline:hover,
+  .link-underline[aria-current="page"] {
+    background-size: 100% 3px;
+  }
+  .marquee:hover .animate-marquee {
+    animation-play-state: paused;
+  }
+  .pulse-ring {
+    animation: pulse-ring 1.8s ease-out infinite;
+  }
+  .shimmer {
+    background-image: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.55) 50%, transparent 70%);
+    background-size: 200% 100%;
+    animation: shimmer 3.5s ease-in-out infinite;
+  }
+  .scan-line {
+    animation: scan-line 2.2s ease-in-out infinite;
+  }
+
+  /* FAQ: smooth open/close where supported (progressive enhancement). */
+  @supports (interpolate-size: allow-keywords) {
+    :root {
+      interpolate-size: allow-keywords;
+    }
+    details.faq::details-content {
+      block-size: 0;
+      overflow: hidden;
+      transition:
+        block-size 0.4s var(--ease-out),
+        content-visibility 0.4s allow-discrete;
+    }
+    details.faq[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+
+/* Scroll progress bar (header). */
+.scroll-progress {
+  transform: scaleX(var(--sp, 0));
+  transform-origin: var(--progress-origin, left);
+}
+[dir="rtl"] .scroll-progress {
+  --progress-origin: right;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Print: only the ticket. */
+@media print {
+  @page {
+    size: A5 portrait;
+    margin: 10mm;
+  }
+  body {
+    background: #fff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  [data-reveal],
+  .anim-page,
+  .anim-pop {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+  .print-ticket {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
+.print-only {
+  display: none;
+}

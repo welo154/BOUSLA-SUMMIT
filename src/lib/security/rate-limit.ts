@@ -1,0 +1,47 @@
+import "server-only";
+import { log } from "@/lib/log";
+import { adminClient } from "@/lib/supabase/admin";
+import { pseudonymize } from "./keys";
+
+/**
+ * Shared, persistent rate limiting backed by Postgres (works across
+ * serverless instances). Identifiers are HMAC-pseudonymised before storage.
+ */
+export const LIMITS = {
+  authEmail: { limit: 5, windowSeconds: 15 * 60 }, // per email
+  authIp: { limit: 30, windowSeconds: 15 * 60 }, // per IP
+  otpVerify: { limit: 10, windowSeconds: 15 * 60 },
+  register: { limit: 10, windowSeconds: 60 * 60 },
+  resend: { limit: 5, windowSeconds: 60 * 60 },
+  profile: { limit: 30, windowSeconds: 60 * 60 },
+  staffLookup: { limit: 240, windowSeconds: 60 }, // per staff member
+  staffApprove: { limit: 120, windowSeconds: 60 },
+  staffManual: { limit: 30, windowSeconds: 60 },
+  adminAction: { limit: 120, windowSeconds: 60 },
+  export: { limit: 10, windowSeconds: 60 * 60 },
+} as const;
+
+export type LimitName = keyof typeof LIMITS;
+
+export interface RateLimitResult {
+  allowed: boolean;
+  remaining: number;
+}
+
+export async function rateLimit(name: LimitName, identifier: string): Promise<RateLimitResult> {
+  const { limit, windowSeconds } = LIMITS[name];
+  const key = `${name}:${pseudonymize("rl", identifier)}`;
+  const { data, error } = await adminClient().rpc("rate_limit_hit", {
+    p_key: key,
+    p_window_seconds: windowSeconds,
+    p_max: limit,
+  });
+  if (error || !data) {
+    // Fail open so an infrastructure hiccup cannot block event-day entry,
+    // but make it visible in logs.
+    log.error("rate_limit.unavailable", { name, error: error?.message });
+    return { allowed: true, remaining: 0 };
+  }
+  const result = data as { allowed: boolean; remaining: number };
+  return { allowed: result.allowed, remaining: result.remaining };
+}

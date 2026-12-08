@@ -7,6 +7,8 @@ export interface TicketEmailData {
   eventTitle: string;
   dateText: string | null;
   venueText: string | null;
+  /** Pickup point summary or "own transport"; null/undefined = not shown. */
+  transportText?: string | null;
   dashboardUrl: string;
   kind: "registration_confirmation" | "ticket_resend";
 }
@@ -24,6 +26,8 @@ const copy = {
     reference: "Ticket reference",
     date: "Date",
     venue: "Venue",
+    transport: "Transportation",
+    ownTransport: "Own transport",
     tba: "To be announced",
     cta: "Sign in to view your QR ticket",
     why: "For your security, the QR code is shown only after you sign in with this email address.",
@@ -45,6 +49,8 @@ const copy = {
     reference: "رقم التذكرة",
     date: "التاريخ",
     venue: "المكان",
+    transport: "المواصلات",
+    ownTransport: "مواصلات خاصة",
     tba: "سيُعلن لاحقًا",
     cta: "سجّل الدخول لعرض تذكرتك",
     why: "حفاظًا على أمانك، يظهر كود QR فقط بعد تسجيل الدخول بهذا البريد.",
@@ -65,6 +71,9 @@ const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (
  * Branded confirmation email. Deliberately contains NO QR image or token:
  * the QR is only displayed after authenticated sign-in.
  */
+/** Localised "own transport" label for callers building transportText. */
+export const ownTransportLabel = (locale: Locale) => copy[locale].ownTransport;
+
 export function renderTicketEmail(d: TicketEmailData): { subject: string; html: string; text: string } {
   const c = copy[d.locale];
   const dir = d.locale === "ar" ? "rtl" : "ltr";
@@ -99,7 +108,14 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
 <div style="font-weight:bold;">${esc(date)}</div>
 <div style="height:8px;"></div>
 <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#5b069f;">${esc(c.venue)}</div>
-<div style="font-weight:bold;">${esc(venue)}</div>
+<div style="font-weight:bold;">${esc(venue)}</div>${
+    d.transportText
+      ? `
+<div style="height:8px;"></div>
+<div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#5b069f;">${esc(c.transport)}</div>
+<div style="font-weight:bold;">${esc(d.transportText)}</div>`
+      : ""
+  }
 </td></tr></table>
 <p style="margin:24px 0 8px;text-align:center;">
 <a href="${esc(d.dashboardUrl)}" style="display:inline-block;background:#ffbcff;color:#1a0066;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(c.cta)}</a>
@@ -121,6 +137,7 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
     `${c.reference}: ${d.reference}`,
     `${c.date}: ${date}`,
     `${c.venue}: ${venue}`,
+    ...(d.transportText ? [`${c.transport}: ${d.transportText}`] : []),
     "",
     `${c.cta}: ${d.dashboardUrl}`,
     c.why,

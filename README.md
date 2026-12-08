@@ -104,6 +104,7 @@ See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTIO
 
 1. **Create a project** and copy the URL, publishable key and secret (service_role) key into the env.
 2. **Apply the schema**: paste `supabase/setup.sql` (all migrations combined, one transaction) into **SQL Editor → New query → Run**. Alternatively `supabase link` + `supabase db push` with `supabase/migrations/`.
+   - **Already set up before transportation was added?** Run only `supabase/migrations/20261208000100_transport.sql` in the SQL Editor (it adds the pickup points table, the transport answer on registrations and the 8 pickup points).
 3. **Auth → Providers → Email**: enabled, "Confirm email" on. Disable password sign-ups if you only want links/codes.
 4. **Auth → URL Configuration**: Site URL = `NEXT_PUBLIC_SITE_URL`. Add `https://<your-domain>/auth/callback` (and preview URLs) to Redirect URLs.
 5. **Auth → Email Templates**: paste `supabase/templates/magic-link.html` into **Magic Link** and **Confirm signup**. It uses `token_hash` (works across devices) plus the 6-digit `{{ .Token }}` code.

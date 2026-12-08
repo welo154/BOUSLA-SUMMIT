@@ -2,12 +2,15 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TicketControls } from "@/components/admin/ticket-controls";
+import { TransportPanel } from "@/components/student/transport-panel";
+import { adminSetTransportAction } from "@/app/actions/admin";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { GOVERNORATES, SCHOOL_YEAR_LABELS } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
 import { getStudentDetail } from "@/lib/services/admin";
 import { getCurrentEvent } from "@/lib/services/events";
+import { listTransportPoints } from "@/lib/services/transport";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,6 +23,9 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
   const data = await getStudentDetail(event.id, id);
   if (!data) notFound();
   const { detail: s, audit, emails } = data;
+  const allPoints = await listTransportPoints(event.id, true);
+  const activePoints = allPoints.filter((p) => p.is_active);
+  const currentPoint = allPoints.find((p) => p.id === s.transport_point_id) ?? null;
   const d = t.admin.detail;
   const c = t.admin.columns;
 
@@ -70,6 +76,22 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
           </div>
         </Card>
       </div>
+
+      {allPoints.length > 0 || s.needs_transport !== null ? (
+        <Card className="p-5 shadow-brutal-sm">
+          <h3 className="mb-3 font-display text-xl font-bold uppercase">{d.transport}</h3>
+          <TransportPanel
+            t={t}
+            locale={locale}
+            points={activePoints}
+            needsTransport={s.needs_transport}
+            currentPoint={currentPoint}
+            locked={false}
+            save={adminSetTransportAction.bind(null, s.registration_id)}
+            variant="plain"
+          />
+        </Card>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5 shadow-brutal-sm">

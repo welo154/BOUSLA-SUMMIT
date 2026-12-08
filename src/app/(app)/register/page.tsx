@@ -11,6 +11,7 @@ import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentUser } from "@/lib/services/auth";
 import { getPublicEvent } from "@/lib/services/events";
+import { listTransportPoints } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Register", robots: { index: false } };
@@ -74,7 +75,7 @@ export default async function RegisterPage() {
       intro={fmt(t.register.intro, { email: "⁨" + (user.email ?? "") + "⁩" })}
       sticker="pencil"
     >
-      <RegistrationForm t={t} locale={locale} />
+      <RegistrationForm t={t} locale={locale} points={await listTransportPoints(event.id)} />
     </AuthPanel>
   );
 }

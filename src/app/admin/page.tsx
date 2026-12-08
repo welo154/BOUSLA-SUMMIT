@@ -1,16 +1,17 @@
-import { Download, Mail, Ticket, UserCheck, Users, XCircle, Armchair, MailX } from "lucide-react";
+import { Download, Mail, Ticket, UserCheck, Users, XCircle, Armchair, MailX, Bus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { isEmailConfigured } from "@/lib/env";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentEvent, getEventStats } from "@/lib/services/events";
+import { getTransportSummary } from "@/lib/services/transport";
 
 export default async function AdminOverviewPage() {
   const { t } = await getI18n();
   const event = await getCurrentEvent();
   if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
-  const stats = await getEventStats(event.id);
+  const [stats, transport] = await Promise.all([getEventStats(event.id), getTransportSummary(event.id)]);
   if (!stats) return <Alert tone="danger">{t.common.genericError}</Alert>;
 
   const cards = [
@@ -20,6 +21,7 @@ export default async function AdminOverviewPage() {
     { label: t.admin.stats.remaining, value: `${stats.remaining} / ${stats.capacity}`, icon: Armchair },
     { label: t.admin.stats.cancelledRevoked, value: `${stats.cancelled} / ${stats.revoked}`, icon: XCircle },
     { label: t.admin.stats.emailFailed, value: stats.email_failed, icon: MailX },
+    { label: t.admin.transportYes, value: transport?.needs_transport ?? 0, icon: Bus },
   ];
 
   return (
@@ -52,6 +54,12 @@ export default async function AdminOverviewPage() {
       <div className="flex flex-wrap gap-3">
         <Button asChild variant="dark">
           <Link href="/admin/students">{t.admin.students}</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link href="/admin/transport">
+            <Bus aria-hidden />
+            {t.admin.transport}
+          </Link>
         </Button>
         <Button asChild variant="outline">
           <a href="/admin/export">

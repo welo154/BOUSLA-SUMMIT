@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Sticker } from "@/components/brand/stickers";
 import { DashboardTicketSection } from "@/components/student/dashboard-view";
 import { ProfileForm } from "@/components/student/profile-form";
+import { TransportPanel } from "@/components/student/transport-panel";
+import { updateTransportAction } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { formatDateTime, formatEventDate } from "@/lib/format";
@@ -11,6 +13,8 @@ import { getI18n } from "@/lib/i18n/server";
 import { requireViewer } from "@/lib/services/auth";
 import { getCurrentEvent } from "@/lib/services/events";
 import { getOwnerTicketQr, getStudentDashboard } from "@/lib/services/tickets";
+import { getTransportChoice, listTransportPoints } from "@/lib/services/transport";
+import { isTransportLocked, ticketTransportText } from "@/lib/transport";
 
 export const metadata: Metadata = { title: "My ticket", robots: { index: false } };
 
@@ -30,7 +34,11 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
     );
   }
 
-  const { profile, ticket } = await getStudentDashboard(viewer.user.id, event.id);
+  const [{ profile, ticket }, transport, points] = await Promise.all([
+    getStudentDashboard(viewer.user.id, event.id),
+    getTransportChoice(viewer.user.id, event.id),
+    listTransportPoints(event.id),
+  ]);
   const ar = locale === "ar";
   const name = profile?.full_name ?? viewer.email;
 
@@ -73,6 +81,22 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           venueText={(ar ? event.venue_name_ar : event.venue_name_en) ?? t.common.tba}
           checkedInText={ticket.checked_in_at ? fmt(t.dashboard.checkedInAt, { time: formatDateTime(ticket.checked_in_at, locale) }) : null}
           canResend={ticket.status === "active" || ticket.status === "checked_in"}
+          transportText={
+            transport ? ticketTransportText(transport.needsTransport, transport.point, locale, t.transport.ownTransport) : null
+          }
+          transportPanel={
+            transport && (points.length > 0 || transport.needsTransport !== null) ? (
+              <TransportPanel
+                t={t}
+                locale={locale}
+                points={points}
+                needsTransport={transport.needsTransport}
+                currentPoint={transport.point}
+                locked={isTransportLocked(event, ticket.status)}
+                save={updateTransportAction}
+              />
+            ) : null
+          }
         />
       )}
 

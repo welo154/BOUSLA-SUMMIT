@@ -4,7 +4,8 @@ import { isEmailConfigured, serverEnv } from "@/lib/env";
 import { formatEventDate } from "@/lib/format";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
-import { renderTicketEmail } from "./templates";
+import { ticketTransportText, type PickupPointLabel } from "@/lib/transport";
+import { ownTransportLabel, renderTicketEmail } from "./templates";
 
 interface OutboxRow {
   id: string;
@@ -69,7 +70,7 @@ async function buildMessage(row: OutboxRow) {
   const db = adminClient();
   const { data: ticket } = await db
     .from("tickets")
-    .select("reference, status, event_id, user_id")
+    .select("reference, status, event_id, user_id, registrations (needs_transport, transport_points (name_en, name_ar, details_en, details_ar, pickup_time))")
     .eq("id", row.ticket_id)
     .maybeSingle();
   if (!ticket) return null;
@@ -85,6 +86,13 @@ async function buildMessage(row: OutboxRow) {
   const ar = row.locale === "ar";
   const venueName = ar ? event.venue_name_ar : event.venue_name_en;
   const venueAddr = ar ? event.venue_address_ar : event.venue_address_en;
+  const reg = ticket.registrations as unknown as {
+    needs_transport: boolean | null;
+    transport_points: PickupPointLabel | null;
+  } | null;
+  const transportText = reg
+    ? ticketTransportText(reg.needs_transport, reg.transport_points, row.locale, ownTransportLabel(row.locale))
+    : null;
   const site = serverEnv().NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
   return renderTicketEmail({
     locale: row.locale,
@@ -94,6 +102,7 @@ async function buildMessage(row: OutboxRow) {
     eventTitle: ar ? event.title_ar : event.title_en,
     dateText: formatEventDate(event.starts_at, row.locale, event.time_confirmed),
     venueText: [venueName, venueAddr].filter(Boolean).join(" — ") || null,
+    transportText,
     // No secrets in links: the student signs in to see the QR.
     dashboardUrl: `${site}/sign-in?next=%2Fdashboard`,
   });

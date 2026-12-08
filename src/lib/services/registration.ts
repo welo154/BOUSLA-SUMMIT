@@ -10,11 +10,11 @@ import {
   toByteaHex,
 } from "@/lib/security/tickets";
 import { adminClient } from "@/lib/supabase/admin";
-import type { RegistrationData } from "@/lib/validation";
+import { toTransportChoice, type RegistrationData } from "@/lib/validation";
 
 export type RegisterOutcome =
   | { outcome: "registered" | "already_registered"; ticketId: string; reference: string }
-  | { outcome: "closed" | "sold_out" | "event_not_found" | "error" };
+  | { outcome: "closed" | "sold_out" | "event_not_found" | "transport_required" | "invalid_transport" | "error" };
 
 /**
  * Registers a verified student. The admission token is generated here and
@@ -28,6 +28,7 @@ export async function registerStudent(
   locale: Locale,
 ): Promise<RegisterOutcome> {
   const keys = ticketKeys();
+  const transport = toTransportChoice(data);
   for (let attempt = 0; attempt < 3; attempt++) {
     const token = generateAdmissionToken();
     const { data: result, error } = await adminClient().rpc("register_for_event", {
@@ -45,6 +46,8 @@ export async function registerStudent(
       p_reference: generateReference(),
       p_token_hash: toByteaHex(hashToken(token, keys)),
       p_token_ciphertext: encryptToken(token, user.id, keys),
+      p_needs_transport: transport.needsTransport,
+      p_transport_point_id: transport.transportPointId,
     });
     if (error) {
       log.error("registration.rpc_failed", { error: error.message, code: error.code });
@@ -55,7 +58,13 @@ export async function registerStudent(
     if ((r.outcome === "registered" || r.outcome === "already_registered") && r.ticket_id && r.reference) {
       return { outcome: r.outcome, ticketId: r.ticket_id, reference: r.reference };
     }
-    if (r.outcome === "closed" || r.outcome === "sold_out" || r.outcome === "event_not_found") {
+    if (
+      r.outcome === "closed" ||
+      r.outcome === "sold_out" ||
+      r.outcome === "event_not_found" ||
+      r.outcome === "transport_required" ||
+      r.outcome === "invalid_transport"
+    ) {
       return { outcome: r.outcome };
     }
     log.error("registration.unexpected_outcome", { outcome: r.outcome });

@@ -14,10 +14,23 @@ export interface TicketCardProps {
   dateText: string;
   venueText: string;
   checkedInText?: string | null;
+  /** Pickup point summary or "Own transport"; null hides the row. */
+  transportText?: string | null;
 }
 
 /** The student's admission ticket. Also the print layout (.print-ticket). */
-export function TicketCard({ t, holderName, reference, status, qrSvg, eventTitle, dateText, venueText, checkedInText }: TicketCardProps) {
+export function TicketCard({
+  t,
+  holderName,
+  reference,
+  status,
+  qrSvg,
+  eventTitle,
+  dateText,
+  venueText,
+  checkedInText,
+  transportText,
+}: TicketCardProps) {
   const tone = status;
   return (
     <article
@@ -88,6 +101,14 @@ export function TicketCard({ t, holderName, reference, status, qrSvg, eventTitle
           <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.heading}</dt>
           <dd className="font-display text-base font-semibold leading-snug">{venueText}</dd>
         </div>
+        {transportText ? (
+          <div className="col-span-2 min-w-0" data-testid="ticket-transport">
+            <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.transport.onTicket}</dt>
+            <dd className="font-display text-base font-semibold leading-snug" dir="auto">
+              {transportText}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       <p className="print-only border-t-2 border-dashed border-ink px-6 py-3 text-center text-xs">{t.dashboard.screenshotNote}</p>
     </article>

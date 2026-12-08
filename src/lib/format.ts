@@ -32,6 +32,25 @@ export function formatEventTime(iso: string | null, locale: Locale): string | nu
   }).format(new Date(iso));
 }
 
+/** "2:00 PM – 10:00 PM" (Cairo), or just the start when there's no end. */
+export function formatEventTimeRange(startIso: string | null, endIso: string | null, locale: Locale): string | null {
+  const start = formatEventTime(startIso, locale);
+  if (!start) return null;
+  const end = formatEventTime(endIso, locale);
+  return end ? `${start} – ${end}` : start;
+}
+
+/** Long weekday + date in Cairo, e.g. "Saturday, 30 January 2027". */
+export function formatLongDate(iso: string, locale: Locale): string {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    timeZone: EVENT_TIME_ZONE,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(new Date(iso));
+}
+
 export function formatDateTime(iso: string | null, locale: Locale): string {
   if (!iso) return "—";
   return new Intl.DateTimeFormat(intlLocale(locale), {

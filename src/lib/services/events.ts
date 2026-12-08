@@ -100,6 +100,7 @@ export interface PublicEvent {
     | "title_en"
     | "title_ar"
     | "starts_at"
+    | "ends_at"
     | "time_confirmed"
     | "venue_name_en"
     | "venue_name_ar"

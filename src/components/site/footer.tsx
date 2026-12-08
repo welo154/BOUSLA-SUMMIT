@@ -1,13 +1,14 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { BouslaLogo } from "@/components/brand/logo";
+import { organisers } from "@/content/site";
 import { publicEnv } from "@/lib/env-public";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getPublicEvent } from "@/lib/services/events";
 
 export async function SiteFooter() {
-  const { t } = await getI18n();
+  const { locale, t } = await getI18n();
   const { display } = await getPublicEvent();
   // Public, shareable QR → ONLY the public registration page (never a ticket).
   const registrationUrl = `${publicEnv.siteUrl}/register`;
@@ -24,6 +25,11 @@ export async function SiteFooter() {
         <div>
           <BouslaLogo className="h-20 w-auto text-blush" />
           <p className="mt-4 font-display text-2xl uppercase tracking-wide">{t.common.tagline}</p>
+          <p className="mt-4 text-sm text-blush/90">
+            {fmt(t.footer.poweredBy, { name: organisers.poweredBy[locale] })}
+            <br />
+            {fmt(t.footer.sponsoredBy, { name: organisers.sponsor[locale] })}
+          </p>
           <p className="mt-3 max-w-md text-sm text-blush/80">{t.footer.privacy}</p>
         </div>
         <div>
@@ -44,6 +50,16 @@ export async function SiteFooter() {
               </li>
             ) : null}
             {!display.contact_email && !display.contact_phone ? <li className="text-blush/70">{t.common.tba}</li> : null}
+            <li>
+              <a
+                className="ltr-iso underline underline-offset-4"
+                href={`https://www.instagram.com/${organisers.instagram}/`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t.footer.instagram}: @{organisers.instagram}
+              </a>
+            </li>
             <li>
               <Link className="underline underline-offset-4" href="/#faq">
                 {t.nav.faq}

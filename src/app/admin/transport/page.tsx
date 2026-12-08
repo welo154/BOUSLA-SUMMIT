@@ -3,12 +3,13 @@ import { TransportManager } from "@/components/admin/transport-manager";
 import { Alert, Card } from "@/components/ui/card";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentEvent } from "@/lib/services/events";
-import { getTransportSummary, listTransportPoints } from "@/lib/services/transport";
+import { getTransportSummary, listTransportPoints, transportSchemaReady } from "@/lib/services/transport";
 
 export default async function TransportPage() {
   const { locale, t } = await getI18n();
   const event = await getCurrentEvent();
   if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
+  if (!(await transportSchemaReady())) return <Alert tone="warning">{t.admin.transportPage.schemaMissing}</Alert>;
   const [points, summary] = await Promise.all([listTransportPoints(event.id, true), getTransportSummary(event.id)]);
 
   const cards = [

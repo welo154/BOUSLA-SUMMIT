@@ -6,12 +6,16 @@ import { log } from "@/lib/log";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { clientIp, safeNextPath } from "@/lib/security/request";
 import { createUserClient } from "@/lib/supabase/server";
+import { describeProviderLimit, type SendLimitReason } from "@/lib/auth-limits";
 import { otpSchema, signInSchema } from "@/lib/validation";
+
 
 export type SignInState =
   | { status: "idle" }
-  | { status: "sent"; email: string; next: string }
-  | { status: "error"; error: "invalid_email" | "rate_limited" | "not_configured" | "generic"; email?: string }
+  | { status: "sent"; email: string; next: string; sentAt: number }
+  /** No new email was sent, but the student may still use a code they already have. */
+  | { status: "limited"; email: string; next: string; reason: SendLimitReason; retryAfterSeconds: number }
+  | { status: "error"; error: "invalid_email" | "not_configured" | "generic"; email?: string }
   | { status: "code_error"; error: "invalid_code" | "rate_limited"; email: string; next: string };
 
 /**
@@ -32,7 +36,11 @@ export async function requestSignInAction(_prev: SignInState, formData: FormData
 
   const ip = await clientIp();
   const [byIp, byEmail] = await Promise.all([rateLimit("authIp", ip), rateLimit("authEmail", email)]);
-  if (!byIp.allowed || !byEmail.allowed) return { status: "error", error: "rate_limited", email };
+  if (!byIp.allowed || !byEmail.allowed) {
+    const wait = Math.max(byIp.allowed ? 0 : byIp.retryAfterSeconds, byEmail.allowed ? 0 : byEmail.retryAfterSeconds);
+    log.warn("auth.otp_app_limited", { byIp: !byIp.allowed, byEmail: !byEmail.allowed });
+    return { status: "limited", email, next, reason: "too_many", retryAfterSeconds: wait || 15 * 60 };
+  }
 
   const supabase = await createUserClient();
   const site = serverEnv().NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
@@ -44,12 +52,17 @@ export async function requestSignInAction(_prev: SignInState, formData: FormData
     },
   });
   if (error) {
-    // Supabase's own throttling is surfaced honestly; other errors are logged
-    // and the generic "check your email" response is shown.
-    if (error.status === 429) return { status: "error", error: "rate_limited", email };
+    // Supabase's own throttling is surfaced honestly (with the code screen
+    // still available); other errors are logged and the generic "check your
+    // email" response is shown.
+    if (error.status === 429) {
+      const limited = describeProviderLimit(error.code, error.message);
+      log.warn("auth.otp_provider_limited", { code: error.code, reason: limited.reason });
+      return { status: "limited", email, next, ...limited };
+    }
     log.warn("auth.otp_send_failed", { status: error.status, code: error.code });
   }
-  return { status: "sent", email, next };
+  return { status: "sent", email, next, sentAt: Date.now() };
 }
 
 /** Verifies the 6-digit code (useful when the link is opened on another device). */

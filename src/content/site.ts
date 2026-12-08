@@ -1,22 +1,22 @@
 /**
  * Editable public-site content that is not managed in the admin dashboard.
  *
- * Keep this honest: only list confirmed activities. Items here come from the
- * supplied Bousla poster and speaker cards (7 zones; speakers and
- * instructors). Leave `speakers` empty until people are confirmed — the
- * section is hidden when empty.
+ * Source: "BUOSLA SUMMIT 2027 Portfolio" (final readability update, Dec 2026)
+ * plus the original Bousla poster. Keep this honest: only list confirmed
+ * people, partners and activities.
  */
 /**
  * Shown only when the backend is not configured (e.g. local preview).
- * Mirrors the seeded event row, which comes from the supplied poster
- * (Friday 5 Feb 2027, Seven Pillars International School). Once Supabase is
- * configured, the database row (editable in /admin/settings) is used instead.
+ * Mirrors the seeded event row: Friday 5 Feb 2027, 2:00–10:00 PM at Seven
+ * Pillars International School. Once Supabase is configured, the database
+ * row (editable in /admin/settings) is used instead.
  */
 export const fallbackEvent = {
   title_en: "Bousla Summit",
   title_ar: "قمة بوصلة",
-  starts_at: "2027-02-04T22:00:00.000Z", // 5 Feb 2027, 00:00 Africa/Cairo
-  time_confirmed: false,
+  starts_at: "2027-02-05T12:00:00.000Z", // 5 Feb 2027, 2:00 PM Africa/Cairo
+  ends_at: "2027-02-05T20:00:00.000Z", // 10:00 PM Africa/Cairo
+  time_confirmed: true,
   venue_name_en: "Seven Pillars International School",
   venue_name_ar: "مدرسة سفن بيلارز الدولية",
   venue_address_en: "New Administrative Capital, Egypt",
@@ -26,41 +26,152 @@ export const fallbackEvent = {
   contact_phone: null,
 };
 
-export interface Highlight {
-  icon: "compass" | "mic" | "pencil" | "handshake" | "arrow" | "bolt";
+type Bilingual = { en: string; ar: string };
+
+/** Organisers, as named in the portfolio. */
+export const organisers = {
+  poweredBy: { en: "Tajan Azharian Language School", ar: "مدرسة تاجان الأزهرية للغات" } satisfies Bilingual,
+  sponsor: { en: "TAJAN GROUP", ar: "مجموعة تاجان" } satisfies Bilingual,
+  instagram: "bousla_educational_summit",
+};
+
+export interface Zone {
+  icon: "compass" | "mic" | "pencil" | "handshake" | "arrow" | "bolt" | "smile" | "exclaim" | "ticket";
   en: { title: string; body: string };
   ar: { title: string; body: string };
 }
 
-export const highlights: Highlight[] = [
+/** "Seven ways to explore" — the 7 zones of the summit day. */
+export const zones: Zone[] = [
   {
     icon: "compass",
-    en: { title: "7 zones to explore", body: "Move between themed zones and find the path that fits you." },
-    ar: { title: "٧ مناطق للاستكشاف", body: "تنقّل بين مناطق متنوعة واكتشف الطريق الذي يناسبك." },
-  },
-  {
-    icon: "mic",
-    en: { title: "Talks from speakers", body: "Hear first-hand from people who have walked different paths." },
-    ar: { title: "كلمات من متحدثين", body: "استمع مباشرة لأشخاص سلكوا مسارات مختلفة." },
-  },
-  {
-    icon: "pencil",
-    en: { title: "Hands-on sessions", body: "Instructor-led sessions to try ideas out, not just hear about them." },
-    ar: { title: "جلسات تطبيقية", body: "جلسات مع مدربين لتجربة الأفكار عمليًا، لا الاستماع عنها فقط." },
+    en: { title: "Discover your path", body: "Explore your interests, strengths and possible future directions." },
+    ar: { title: "اكتشف طريقك", body: "استكشف اهتماماتك ونقاط قوتك والاتجاهات الممكنة لمستقبلك." },
   },
   {
     icon: "handshake",
-    en: { title: "Real conversations", body: "Ask about universities, majors and careers — and get straight answers." },
-    ar: { title: "حوارات حقيقية", body: "اسأل عن الجامعات والتخصصات والمهن واحصل على إجابات واضحة." },
+    en: { title: "Universities", body: "Meet universities and discover academic programmes and study options." },
+    ar: { title: "الجامعات", body: "قابل الجامعات واكتشف البرامج الأكاديمية وخيارات الدراسة." },
+  },
+  {
+    icon: "pencil",
+    en: { title: "College Lab", body: "Get a closer look at college life, faculties and learning experiences." },
+    ar: { title: "معمل الكليات", body: "نظرة أقرب على الحياة الجامعية والكليات وتجارب التعلّم." },
+  },
+  {
+    icon: "exclaim",
+    en: { title: "Academic consultations", body: "Get guidance and answers to your academic pathway questions." },
+    ar: { title: "استشارات أكاديمية", body: "احصل على توجيه وإجابات لأسئلتك عن مسارك الأكاديمي." },
+  },
+  {
+    icon: "arrow",
+    en: { title: "Scholarships & opportunities", body: "Learn about scholarships, funding options and opportunities." },
+    ar: { title: "المنح والفرص", body: "تعرّف على المنح وخيارات التمويل والفرص المتاحة." },
+  },
+  {
+    icon: "smile",
+    en: { title: "Activities, food & market", body: "Enjoy interactive activities, food and the market." },
+    ar: { title: "أنشطة وطعام وسوق", body: "استمتع بالأنشطة التفاعلية والطعام والسوق." },
+  },
+  {
+    icon: "mic",
+    en: { title: "Experience Square — main stage", body: "Join the main-stage programme of talks and panel discussions." },
+    ar: { title: "ساحة التجربة — المسرح الرئيسي", body: "شارك في برنامج المسرح الرئيسي من كلمات وحلقات نقاش." },
+  },
+];
+
+/** Headline numbers for the programme strip. */
+export const programmeStats: { value: string; label: Bilingual }[] = [
+  { value: "2", label: { en: "Days", ar: "يومان" } },
+  { value: "7", label: { en: "Zones", ar: "مناطق" } },
+  { value: "7–8", label: { en: "Expected talks", ar: "كلمات متوقعة" } },
+  { value: "2", label: { en: "Panel discussions", ar: "حلقات نقاش" } },
+];
+
+export interface ProgrammeDay {
+  label: Bilingual;
+  /** ISO date (Cairo) used for localised formatting. */
+  date: string;
+  venue: Bilingual;
+  title: Bilingual;
+  body: Bilingual;
+  /** Shown as-is (already localised); null = not announced. */
+  time: Bilingual | null;
+}
+
+/** "Two days. One direction." */
+export const programmeDays: ProgrammeDay[] = [
+  {
+    label: { en: "Day 01", ar: "اليوم الأول" },
+    date: "2027-01-30T10:00:00.000Z",
+    venue: { en: "University of Hertfordshire (UH)", ar: "جامعة هيرتفوردشاير (UH)" },
+    title: { en: "Workshops & College Lab", ar: "ورش العمل ومعمل الكليات" },
+    body: {
+      en: "A dedicated day for hands-on workshops and college exploration, hosted at the University of Hertfordshire.",
+      ar: "يوم مخصص لورش عمل تطبيقية واستكشاف الكليات، تستضيفه جامعة هيرتفوردشاير.",
+    },
+    time: null,
+  },
+  {
+    label: { en: "Day 02", ar: "اليوم الثاني" },
+    date: "2027-02-05T12:00:00.000Z",
+    venue: { en: "Seven Pillars International School", ar: "مدرسة سفن بيلارز الدولية" },
+    title: { en: "The Bousla Summit", ar: "قمة بوصلة" },
+    body: {
+      en: "The main event, bringing together students, universities, professionals, speakers and interactive experiences.",
+      ar: "الفعالية الرئيسية، تجمع الطلاب والجامعات والمتخصصين والمتحدثين وتجارب تفاعلية.",
+    },
+    time: { en: "2:00 PM – 10:00 PM", ar: "2:00 م – 10:00 م" },
   },
 ];
 
 export interface Speaker {
-  nameEn: string;
-  nameAr: string;
-  role: "speaker" | "instructor";
+  name: Bilingual;
+  role: Bilingual;
   photo: string; // path under /public
 }
 
-/** Add confirmed speakers here (with photo permission). Hidden when empty. */
-export const speakers: Speaker[] = [];
+/** Confirmed speakers & guests (portfolio p.7). Hidden when empty. */
+export const speakers: Speaker[] = [
+  {
+    name: { en: "Abdallah Abu-Sheikh", ar: "عبد الله أبو الشيخ" },
+    role: { en: "Entrepreneur · Founder of MAL", ar: "رائد أعمال · مؤسس «مال»" },
+    photo: "/speakers/abdallah-abu-sheikh.jpg",
+  },
+  {
+    name: { en: "Dr. Abdelrahman Abdelmonem", ar: "د. عبد الرحمن عبد المنعم" },
+    role: { en: "Content creator · Podcast host", ar: "صانع محتوى · مقدّم بودكاست" },
+    photo: "/speakers/abdelrahman-abdelmonem.jpg",
+  },
+  {
+    name: { en: "Raghda Moataz", ar: "رغدة معتز" },
+    role: { en: "Founder & Design Director · Mutlaq Studio", ar: "مؤسسة ومديرة التصميم · استوديو مطلق" },
+    photo: "/speakers/raghda-moataz.jpg",
+  },
+  {
+    name: { en: "Ahmed Shahin", ar: "أحمد شاهين" },
+    role: { en: "Business, Agile & Career Coach · Leadership Performance", ar: "مدرب أعمال وأجايل ومسار مهني · أداء القيادة" },
+    photo: "/speakers/ahmed-shahin.jpg",
+  },
+  {
+    name: { en: "Mohamed Baseet", ar: "محمد بسيط" },
+    role: { en: "Senior Brand Designer · Founder of Brandat Camp", ar: "مصمم هويات أول · مؤسس براندات كامب" },
+    photo: "/speakers/mohamed-baseet.jpg",
+  },
+];
+
+export interface Partner {
+  name: string;
+  role: Bilingual;
+  /** Logo under /public, or null to show the name as a wordmark. */
+  logo: string | null;
+}
+
+/** Partners & university (portfolio p.7). */
+export const partners: Partner[] = [
+  { name: "MAL", role: { en: "Financial platform", ar: "منصة مالية" }, logo: "/partners/mal.png" },
+  { name: "DGtizers", role: { en: "Digital creativity", ar: "إبداع رقمي" }, logo: "/partners/dgtizers.png" },
+  { name: "Studio Nazar", role: { en: "Creative design", ar: "تصميم إبداعي" }, logo: "/partners/studio-nazar.png" },
+  { name: "Integration", role: { en: "Delivery partner", ar: "شريك التوصيل" }, logo: "/partners/integration.png" },
+  { name: "University of Hertfordshire", role: { en: "University partner", ar: "الشريك الجامعي" }, logo: null },
+];

@@ -35,6 +35,8 @@ export const en = {
   },
   nav: {
     about: "About",
+    programme: "Programme",
+    speakers: "Speakers",
     tickets: "Tickets",
     venue: "Venue",
     faq: "FAQ",
@@ -43,11 +45,11 @@ export const en = {
     mainNav: "Main navigation",
   },
   hero: {
-    eyebrow: "High-school students · New Administrative Capital",
+    eyebrow: "Grades 9–12 · 30 Jan & 5 Feb 2027",
     titleA: "Find ur path.",
     titleB: "Shape ur future.",
     description:
-      "Bousla — Arabic for “compass” — is a free summit that helps high-school students explore universities, majors and careers, so the next step feels less like a guess.",
+      "Bousla — Arabic for “compass” — is a free, student-led summit that helps students explore universities, majors and careers, and connect their interests with real opportunities.",
     ctaPrimary: "Register free",
     ctaSecondary: "See the venue",
     daysToGo: "{days} days to go",
@@ -63,18 +65,19 @@ export const en = {
     zones: "Zones",
   },
   about: {
-    heading: "Your compass for what comes after school",
-    lead: "Choosing a university, a major and eventually a career is a big decision — and most students make it with very little real information.",
-    body: "Bousla brings that information into one place for a day. Explore the options, ask the questions you actually have, and leave with a clearer sense of direction. It’s free for every registered student.",
+    heading: "A direction for every future",
+    lead: "Bousla is a student-led initiative by Al-Azhar students, sponsored by TAJAN GROUP — an educational and interactive event that helps students explore academic futures and career possibilities, and connect their interests with real opportunities.",
+    body: "Our vision: empower young people to discover their potential and make informed academic and professional decisions. Our mission: an engaging experience that connects students with universities, industry professionals, inspiring speakers and real-world opportunities. A pathway, not a pit stop.",
     pillars: [
-      { title: "Explore", body: "See what different universities and majors involve." },
-      { title: "Ask", body: "Get honest answers to the questions you really have." },
-      { title: "Decide", body: "Leave with a clearer next step for your future." },
+      { title: "Education", body: "Understand the pathways in front of you." },
+      { title: "Exploration", body: "Discover possibilities you hadn’t considered." },
+      { title: "Connection", body: "Meet people and real opportunities." },
     ],
+    audience: "For Grades 9–12 (Third Preparatory to Third Secondary) in Al-Azhar, IG, American and Egyptian National Education.",
   },
   expect: {
-    heading: "What to expect",
-    note: "Programme details will be announced closer to the day.",
+    heading: "Seven ways to explore",
+    note: "Speakers, topics and session times are being finalised. The detailed agenda will be shared once confirmed.",
   },
   tickets: {
     heading: "Free admission",
@@ -117,7 +120,7 @@ export const en = {
       { q: "Is Bousla really free?", a: "Yes. Admission is free (0 EGP) for every registered student. There are no paid tiers." },
       {
         q: "Who can attend?",
-        a: "Bousla is designed for high-school students exploring universities, majors and careers. Each student registers individually with their own email.",
+        a: "Students from Grade 9 (Third Preparatory) to Grade 12 (Third Secondary) in Al-Azhar, IG, American and Egyptian National Education. Each student registers individually with their own email.",
       },
       {
         q: "Do I need to print my ticket?",
@@ -147,6 +150,17 @@ export const en = {
     contact: "Contact",
     publicQr: "Share registration",
     publicQrHint: "This QR only opens the public registration page — it is not a ticket.",
+    poweredBy: "Powered by {name}",
+    sponsoredBy: "Sponsored by {name}",
+    instagram: "Instagram",
+  },
+  programme: {
+    heading: "Two days. One direction.",
+    intro: "A connected experience that starts with exploration and leads to the main summit.",
+    timeTba: "Time to be announced",
+    speakersHeading: "Speakers & guests",
+    partnersHeading: "Partners & university",
+    tagline: "The programme is designed to inspire exploration — not prescribe one path.",
   },
   auth: {
     signInTitle: "Sign in",
@@ -169,6 +183,15 @@ export const en = {
     expiredBody: "Sign-in links work once and expire after a short time. Request a fresh one below.",
     requestNew: "Request a new link",
     signedOut: "You’ve been signed out.",
+    haveCode: "Already have a code?",
+    haveCodeNeedsEmail: "Type your email first, then tap “Already have a code?”.",
+    limitedTitle: "Use the code you already have",
+    limitedCooldown: "We just sent a code to {email}. Check your inbox, or request a new one in {seconds} seconds.",
+    limitedTooMany: "You’ve asked for several codes. Use the newest code sent to {email}, or request a new one in about {minutes} minutes.",
+    limitedQuota: "We can’t send more emails right now. If a code reached {email} in the last hour, enter it below. Otherwise, try again in about {minutes} minutes.",
+    checkSpam: "Can’t find it? Check your spam or promotions folder. Only the newest code works.",
+    resendCode: "Send a new code",
+    resendIn: "Send a new code in {seconds}s",
   },
   register: {
     title: "Complete your registration",
@@ -472,6 +495,7 @@ export const en = {
       viewStudents: "Students",
       manifest: "Rider list (CSV)",
       empty: "No pickup points yet.",
+      schemaMissing: "Database update needed: run supabase/migrations/20261208000100_transport.sql in the Supabase SQL Editor. Until then the transport question is hidden and registration works without it.",
     },
     auditPage: {
       empty: "No privileged actions recorded yet.",

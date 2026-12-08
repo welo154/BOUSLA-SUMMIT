@@ -1780,7 +1780,25 @@ cross join (values
 where e.slug = 'bousla-summit'
   and not exists (select 1 from public.transport_points tp where tp.event_id = e.id);
 
+
+-- ---------------------------------------------------------------------------
+-- 20261208000200_event_time.sql
+-- ---------------------------------------------------------------------------
+
+-- Bousla Summit — confirmed summit time (portfolio, Dec 2026)
+--
+-- Friday 5 February 2027, 2:00 PM – 10:00 PM (Africa/Cairo) at Seven Pillars
+-- International School. Only updates the seeded row while its time is still
+-- unconfirmed, so a time an admin already set in /admin/settings is kept.
+
+update public.events
+   set starts_at      = '2027-02-05 14:00:00+02',
+       ends_at        = '2027-02-05 22:00:00+02',
+       time_confirmed = true
+ where slug = 'bousla-summit'
+   and time_confirmed = false;
+
 commit;
 
--- Verify: should list the bousla-summit event (capacity 0, registration closed).
+-- Verify: should list the bousla-summit event (5 Feb 2027 2 PM Cairo, capacity 0, registration closed).
 select slug, title_en, starts_at, capacity, registration_open from public.events;

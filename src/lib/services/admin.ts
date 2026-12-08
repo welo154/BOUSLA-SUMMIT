@@ -32,8 +32,32 @@ export interface StudentRow {
   transport_pickup_time: string | null;
 }
 
-const LIST_COLUMNS =
-  "registration_id, ticket_id, full_name, email, school_name, school_year, governorate, reference, ticket_status, registered_at, checked_in_at, needs_transport, transport_point_id, transport_name_en, transport_name_ar, transport_pickup_time";
+const BASE_LIST_COLUMNS =
+  "registration_id, ticket_id, full_name, email, school_name, school_year, governorate, reference, ticket_status, registered_at, checked_in_at";
+const TRANSPORT_COLUMNS = "needs_transport, transport_point_id, transport_name_en, transport_name_ar, transport_pickup_time";
+const LIST_COLUMNS = `${BASE_LIST_COLUMNS}, ${TRANSPORT_COLUMNS}`;
+
+/**
+ * True when a query failed because the transport migration hasn't been run
+ * yet (unknown column / relation). Callers then retry without transport data
+ * so the admin dashboard keeps working during the upgrade.
+ */
+export function isMissingTransportSchema(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return error.code === "42703" || error.code === "42P01" || error.code === "PGRST204" || error.code === "PGRST205" ||
+    /transport/i.test(error.message ?? "");
+}
+
+type Loose<T> = { data: T | null; error: { code?: string; message: string } | null; count?: number | null };
+type Row = Record<string, unknown>;
+
+const NO_TRANSPORT = {
+  needs_transport: null,
+  transport_point_id: null,
+  transport_name_en: null,
+  transport_name_ar: null,
+  transport_pickup_time: null,
+} as const;
 
 /** Escapes a value for a PostgREST `or=(...)` filter (quoted ilike pattern). */
 export function ilikeOrFilter(columns: string[], term: string): string {
@@ -61,15 +85,21 @@ function applyFilters<T extends { eq: (c: string, v: string) => T; or: (f: strin
 
 export async function listStudents(eventId: string, filters: StudentFilters) {
   const from = (filters.page - 1) * PAGE_SIZE;
-  const base = adminClient().from("admin_students").select(LIST_COLUMNS, { count: "exact" }).eq("event_id", eventId);
-  const { data, error, count } = await applyFilters(base, filters)
-    .order("registered_at", { ascending: false })
-    .range(from, from + PAGE_SIZE - 1);
+  const run = async (columns: string, f: StudentFilters) =>
+    (await applyFilters(adminClient().from("admin_students").select(columns as "*", { count: "exact" }).eq("event_id", eventId), f)
+      .order("registered_at", { ascending: false })
+      .range(from, from + PAGE_SIZE - 1)) as unknown as Loose<Row[]>;
+  let { data, error, count } = await run(LIST_COLUMNS, filters);
+  if (isMissingTransportSchema(error)) {
+    log.warn("admin.transport_schema_missing");
+    ({ data, error, count } = await run(BASE_LIST_COLUMNS, { ...filters, transport: undefined }));
+    data = (data ?? []).map((r) => ({ ...r, ...NO_TRANSPORT }));
+  }
   if (error) {
     log.error("admin.list_failed", { error: error.message });
     throw new Error("Could not load students");
   }
-  return { rows: (data ?? []) as StudentRow[], total: count ?? 0, pages: Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE)) };
+  return { rows: (data ?? []) as unknown as StudentRow[], total: count ?? 0, pages: Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE)) };
 }
 
 export interface StudentDetail extends StudentRow {
@@ -84,20 +114,25 @@ export interface StudentDetail extends StudentRow {
 }
 
 export async function getStudentDetail(eventId: string, registrationId: string) {
-  const { data, error } = await adminClient()
-    .from("admin_students")
-    .select(
-      `${LIST_COLUMNS}, user_id, phone, marketing_opt_in, preferred_locale, status_reason, status_changed_at, checkin_method, checked_in_by`,
-    )
-    .eq("event_id", eventId)
-    .eq("registration_id", registrationId)
-    .maybeSingle();
+  const DETAIL = "user_id, phone, marketing_opt_in, preferred_locale, status_reason, status_changed_at, checkin_method, checked_in_by";
+  const run = async (columns: string) =>
+    (await adminClient()
+      .from("admin_students")
+      .select(`${columns}, ${DETAIL}` as "*")
+      .eq("event_id", eventId)
+      .eq("registration_id", registrationId)
+      .maybeSingle()) as unknown as Loose<Row>;
+  let { data, error } = await run(LIST_COLUMNS);
+  if (isMissingTransportSchema(error)) {
+    ({ data, error } = await run(BASE_LIST_COLUMNS));
+    if (data) data = { ...data, ...NO_TRANSPORT };
+  }
   if (error) {
     log.error("admin.detail_failed", { error: error.message });
     throw new Error("Could not load student");
   }
   if (!data) return null;
-  const detail = data as StudentDetail;
+  const detail = data as unknown as StudentDetail;
   const [audit, emails] = await Promise.all([
     adminClient()
       .from("audit_logs")
@@ -234,18 +269,27 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
   ];
   const rows: unknown[][] = [];
   const batch = 1000;
+  const base = "reference, full_name, email, phone, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at, marketing_opt_in";
+  let withTransport = true;
   for (let from = 0; ; from += batch) {
-    const base = adminClient()
-      .from("admin_students")
-      .select(
-        "reference, full_name, email, phone, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at, marketing_opt_in, needs_transport, transport_name_en, transport_name_ar, transport_pickup_time",
+    const run = async () =>
+      (await applyFilters(
+        adminClient()
+          .from("admin_students")
+          .select((withTransport ? `${base}, needs_transport, transport_name_en, transport_name_ar, transport_pickup_time` : base) as "*")
+          .eq("event_id", eventId),
+        { ...filters, page: 1, transport: withTransport ? filters.transport : undefined },
       )
-      .eq("event_id", eventId);
-    const { data, error } = await applyFilters(base, { ...filters, page: 1 })
-      .order("registered_at", { ascending: true })
-      .range(from, from + batch - 1);
+        .order("registered_at", { ascending: true })
+        .range(from, from + batch - 1)) as unknown as Loose<Row[]>;
+    let { data, error } = await run();
+    if (withTransport && isMissingTransportSchema(error)) {
+      withTransport = false;
+      ({ data, error } = await run());
+    }
     if (error) throw new Error("Could not export students");
-    for (const r of data ?? []) {
+    for (const row of data ?? []) {
+      const r: Row = { ...NO_TRANSPORT, ...row };
       rows.push([
         r.reference,
         r.full_name,

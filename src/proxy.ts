@@ -54,6 +54,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Skip static assets, images and the cron/worker endpoint.
-    "/((?!_next/static|_next/image|favicon.ico|brand/|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?|ttf|otf)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sw.js|brand/|api/cron|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?|ttf|otf)$).*)",
   ],
 };

@@ -123,3 +123,14 @@ export function formatClockTime(time: string | null, locale: Locale): string | n
 export function toTimeInput(time: string | null): string {
   return time ? time.slice(0, 5) : "";
 }
+
+/** "11 Dec" for a YYYY-MM-DD calendar day (no time-zone shift). */
+export function formatShortDay(day: string, locale: Locale, withWeekday = false): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(intlLocale(locale), {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    ...(withWeekday ? { weekday: "short" as const } : {}),
+  }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+}

@@ -1,6 +1,7 @@
 import "server-only";
 import { toCsv } from "@/lib/csv";
 import { GOVERNORATES, SCHOOL_YEAR_LABELS, type Governorate, type SchoolYear, type TicketStatus } from "@/lib/constants";
+import { buildInsights, type DashboardInsights, type InsightRow } from "@/lib/insights";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import type { EventSettings, StudentFilters } from "@/lib/validation";
@@ -311,4 +312,32 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
     if (!data || data.length < batch) break;
   }
   return { csv: toCsv(headers, rows), count: rows.length };
+}
+
+const INSIGHT_COLUMNS = "registration_id, full_name, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at";
+const INSIGHT_PAGE = 1000;
+const INSIGHT_MAX_ROWS = 20_000;
+
+/**
+ * Light per-registration rows for the overview charts. Pages through the view
+ * because PostgREST caps a single response (1000 rows by default).
+ * Returns null if the query fails so the overview can still render its KPIs.
+ */
+export async function getDashboardInsights(eventId: string, now = new Date()): Promise<DashboardInsights | null> {
+  const rows: InsightRow[] = [];
+  for (let from = 0; from < INSIGHT_MAX_ROWS; from += INSIGHT_PAGE) {
+    const { data, error } = await adminClient()
+      .from("admin_students")
+      .select(INSIGHT_COLUMNS)
+      .eq("event_id", eventId)
+      .order("registered_at", { ascending: false })
+      .range(from, from + INSIGHT_PAGE - 1);
+    if (error) {
+      log.error("admin.insights_failed", { error: error.message });
+      return null;
+    }
+    rows.push(...((data ?? []) as unknown as InsightRow[]));
+    if (!data || data.length < INSIGHT_PAGE) break;
+  }
+  return buildInsights(rows, now);
 }

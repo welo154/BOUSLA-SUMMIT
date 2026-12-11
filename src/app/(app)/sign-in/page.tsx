@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { AuthPanel } from "@/components/site/page-shell";
@@ -17,6 +18,11 @@ export default async function SignInPage(props: PageProps<"/sign-in">) {
   return (
     <AuthPanel title={t.auth.signInTitle} intro={t.auth.signInBody} sticker="compass">
       <SignInForm t={t} next={nextPath} />
+      <p className="mt-6 border-t-2 border-ink/10 pt-4 text-sm">
+        <Link href={`/admin-login?next=${encodeURIComponent(nextPath.startsWith("/admin") || nextPath.startsWith("/staff") ? nextPath : "/admin")}`} className="font-semibold underline underline-offset-4">
+          {t.auth.staffPasswordLink}
+        </Link>
+      </p>
     </AuthPanel>
   );
 }

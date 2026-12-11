@@ -11,6 +11,9 @@ export const LIMITS = {
   authEmail: { limit: 5, windowSeconds: 15 * 60 }, // per email
   authIp: { limit: 30, windowSeconds: 15 * 60 }, // per IP
   otpVerify: { limit: 10, windowSeconds: 15 * 60 },
+  passwordEmail: { limit: 8, windowSeconds: 15 * 60 }, // password sign-in, per email
+  passwordIp: { limit: 20, windowSeconds: 15 * 60 }, // password sign-in, per IP
+  passwordChange: { limit: 10, windowSeconds: 60 * 60 },
   register: { limit: 10, windowSeconds: 60 * 60 },
   resend: { limit: 5, windowSeconds: 60 * 60 },
   profile: { limit: 30, windowSeconds: 60 * 60 },

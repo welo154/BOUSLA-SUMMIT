@@ -51,7 +51,10 @@ export async function requireViewer(fallbackPath: string): Promise<Viewer> {
   if (!viewer) {
     const requested = (await headers()).get("x-bousla-path");
     const target = requested?.startsWith(fallbackPath) ? safeNextPath(requested, fallbackPath) : fallbackPath;
-    redirect(`/sign-in?next=${encodeURIComponent(target)}`);
+    // Organiser and staff areas go to the password sign-in, which links to
+    // the email-link flow for anyone without a password yet.
+    const signIn = fallbackPath.startsWith("/admin") || fallbackPath.startsWith("/staff") ? "/admin-login" : "/sign-in";
+    redirect(`${signIn}?next=${encodeURIComponent(target)}`);
   }
   return viewer;
 }

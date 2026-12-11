@@ -23,6 +23,20 @@ export const signInSchema = z.object({
   next: z.string().max(200).optional(),
 });
 
+export const passwordSignInSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, "required").max(200, "too_long"),
+  next: z.string().max(200).optional(),
+});
+
+/** Staff/admin password. Supabase caps bcrypt input at 72 bytes. */
+export const newPasswordSchema = z
+  .object({
+    password: z.string().min(10, "password_too_short").max(72, "too_long"),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "password_mismatch" });
+
 export const otpSchema = z.object({
   email: emailSchema,
   code: z

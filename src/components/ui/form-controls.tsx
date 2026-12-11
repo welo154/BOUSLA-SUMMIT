@@ -42,8 +42,7 @@ export function Checkbox({ className, ...props }: Omit<ComponentProps<"input">, 
     <input
       type="checkbox"
       className={cn(
-        "mt-0.5 size-6 shrink-0 cursor-pointer appearance-none rounded-md border-brand bg-white shadow-brutal-sm checked:bg-ink",
-        "bg-center bg-no-repeat checked:bg-[url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffbcff' stroke-width='3'%3E%3Cpath d='m4 10 4 4 8-8'/%3E%3C/svg%3E\")]",
+        "checkbox-brand mt-0.5 size-6 shrink-0 cursor-pointer appearance-none rounded-md border-brand bg-white shadow-brutal-sm",
         "focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-tangerine/50 aria-[invalid=true]:border-danger",
         className,
       )}

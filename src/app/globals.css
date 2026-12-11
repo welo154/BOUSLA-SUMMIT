@@ -414,6 +414,15 @@
   }
 }
 
+/* Brand checkbox tick. Plain CSS (not utilities) so tailwind-merge can't drop
+   the checked colour and the data-URI needs no arbitrary-value escaping. */
+.checkbox-brand:checked {
+  background-color: var(--color-ink);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23ffbcff' stroke-width='3'%3E%3Cpath d='m4 10 4 4 8-8'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
 /* Print: only the ticket. */
 @media print {
   @page {

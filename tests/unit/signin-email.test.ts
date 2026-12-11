@@ -16,3 +16,28 @@ describe("Resend sign-in email", () => {
     expect(m.html).toContain("تسجيل الدخول");
   });
 });
+
+import { renderTicketEmail } from "@/lib/services/email/templates";
+
+describe("ticket email QR", () => {
+  const base = {
+    locale: "en" as const,
+    name: "Sara",
+    reference: "BSL-ABCD-EFGH",
+    eventTitle: "Bousla Summit",
+    dateText: null,
+    venueText: null,
+    dashboardUrl: "https://bousla-summit.com/sign-in?next=%2Fdashboard",
+    kind: "registration_confirmation" as const,
+  };
+  it("embeds the inline QR by content id when given", () => {
+    const m = renderTicketEmail({ ...base, qrCid: "bousla-ticket-qr" });
+    expect(m.html).toContain('src="cid:bousla-ticket-qr"');
+    expect(m.html).toContain("Show this QR code at the entrance");
+    expect(m.html).toContain(base.dashboardUrl.replace(/&/g, "&amp;"));
+  });
+  it("has no image without a QR", () => {
+    expect(renderTicketEmail(base).html).not.toContain("cid:");
+    expect(renderTicketEmail({ ...base, locale: "ar", qrCid: "q" }).html).toContain("اعرض هذا الكود");
+  });
+});

@@ -1,5 +1,7 @@
 import { SiteFooter } from "@/components/site/footer";
 import { SiteHeader } from "@/components/site/header";
+import { RegisterNudgeSlot } from "@/components/site/register-nudge-slot";
+import { Suspense } from "react";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
@@ -9,6 +11,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <div className="anim-page">{children}</div>
       </main>
       <SiteFooter />
+      <Suspense fallback={null}>
+        <RegisterNudgeSlot />
+      </Suspense>
     </>
   );
 }

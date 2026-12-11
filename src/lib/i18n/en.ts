@@ -96,6 +96,16 @@ export const en = {
     opensAt: "Registration opens {date}",
     seatsLeft: "Limited places — register early",
   },
+  nudge: {
+    label: "Free ticket reminder",
+    title: "Free tickets are limited",
+    seats: "{remaining} of {capacity} free seats left",
+    fewSeats: "Only {remaining} free seats left",
+    noCount: "Places are limited — grab yours before they’re gone",
+    takes: "Takes about two minutes",
+    cta: "Get my free ticket",
+    dismiss: "Hide this reminder",
+  },
   steps: {
     heading: "Three simple steps",
     items: [

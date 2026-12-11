@@ -123,3 +123,8 @@ export function formatClockTime(time: string | null, locale: Locale): string | n
 export function toTimeInput(time: string | null): string {
   return time ? time.slice(0, 5) : "";
 }
+
+/** Whole number with grouping, Latin digits in both locales (matches the rest of the site). */
+export function formatCount(n: number, locale: Locale): string {
+  return new Intl.NumberFormat(intlLocale(locale), { maximumFractionDigits: 0 }).format(n);
+}

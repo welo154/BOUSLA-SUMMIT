@@ -1,7 +1,9 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { isBackendConfigured, serverEnv } from "@/lib/env";
+import { isBackendConfigured, isEmailConfigured, serverEnv } from "@/lib/env";
+import { getLocale } from "@/lib/i18n/server";
+import { sendSignInEmail } from "@/lib/services/email/auth-email";
 import { log } from "@/lib/log";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { clientIp, safeNextPath } from "@/lib/security/request";
@@ -42,6 +44,13 @@ export async function requestSignInAction(_prev: SignInState, formData: FormData
     const wait = Math.max(byIp.allowed ? 0 : byIp.retryAfterSeconds, byEmail.allowed ? 0 : byEmail.retryAfterSeconds);
     log.warn("auth.otp_app_limited", { byIp: !byIp.allowed, byEmail: !byEmail.allowed });
     return { status: "limited", email, next, reason: "too_many", retryAfterSeconds: wait || 15 * 60 };
+  }
+
+  // Preferred: our own branded email through Resend (from @bousla-summit.com).
+  // Falls back to Supabase's mailer only if Resend isn't configured or fails.
+  if (isEmailConfigured()) {
+    const sent = await sendSignInEmail(email, next, await getLocale());
+    if (sent.ok) return { status: "sent", email, next, sentAt: Date.now() };
   }
 
   const supabase = await createUserClient();

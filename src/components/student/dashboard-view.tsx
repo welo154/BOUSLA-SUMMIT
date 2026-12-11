@@ -1,13 +1,16 @@
-import { CheckCircle2, Info, ScanLine } from "lucide-react";
+import { CheckCircle2, ExternalLink, Info, MapPin, Navigation, ScanLine } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import type { Locale, TicketStatus } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
+import { venueDirectionsUrl, venueLocation, venueMapUrl } from "@/lib/venue";
 import { TicketActions, type TicketImageData } from "./ticket-actions";
 import { TicketCard } from "./ticket-card";
 
 /** Presentational dashboard body shared by /dashboard and the dev preview. */
 export function DashboardTicketSection({
   t,
+  locale,
   holderName,
   reference,
   status,
@@ -19,6 +22,7 @@ export function DashboardTicketSection({
   canResend,
   transportText = null,
   transportPanel = null,
+  mapUrl = null,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -34,6 +38,8 @@ export function DashboardTicketSection({
   transportText?: string | null;
   /** Optional "change transport" card shown in the side column. */
   transportPanel?: React.ReactNode;
+  /** Organiser-set Google Maps link (admin settings); falls back to the school's place page. */
+  mapUrl?: string | null;
 }) {
   const image: TicketImageData | null = qr
     ? {
@@ -85,6 +91,31 @@ export function DashboardTicketSection({
           </div>
         </Card>
         {transportPanel}
+        <Card className="p-6" data-reveal="end" style={{ "--d": "225ms" } as React.CSSProperties} data-testid="getting-there">
+          <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase">
+            <MapPin aria-hidden className="size-6" />
+            {t.venue.gettingThere}
+          </h2>
+          <p className="mt-2 text-ink/80">{t.venue.gettingThereBody}</p>
+          <p className="mt-3 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm">
+            <span className="block font-semibold">{venueText}</span>
+            <span className="block">{venueLocation.fullAddress[locale]}</span>
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button asChild variant="sunset" size="sm">
+              <a href={venueDirectionsUrl()} target="_blank" rel="noopener noreferrer">
+                <Navigation aria-hidden />
+                {t.venue.directions}
+              </a>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <a href={venueMapUrl(mapUrl)} target="_blank" rel="noopener noreferrer">
+                <ExternalLink aria-hidden />
+                {t.venue.openMap}
+              </a>
+            </Button>
+          </div>
+        </Card>
         <Card className="p-6" data-reveal="end" style={{ "--d": "300ms" } as React.CSSProperties}>
           <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase">
             <ScanLine aria-hidden className="size-6" />

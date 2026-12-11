@@ -5,6 +5,7 @@ import { formatEventDate } from "@/lib/format";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import { ticketTransportText, type PickupPointLabel } from "@/lib/transport";
+import { venueDirectionsUrl } from "@/lib/venue";
 import { ownTransportLabel, renderTicketEmail } from "./templates";
 
 interface OutboxRow {
@@ -103,6 +104,7 @@ async function buildMessage(row: OutboxRow) {
     dateText: formatEventDate(event.starts_at, row.locale, event.time_confirmed),
     venueText: [venueName, venueAddr].filter(Boolean).join(" — ") || null,
     transportText,
+    directionsUrl: venueDirectionsUrl(),
     // No secrets in links: the student signs in to see the QR.
     dashboardUrl: `${site}/sign-in?next=%2Fdashboard`,
   });

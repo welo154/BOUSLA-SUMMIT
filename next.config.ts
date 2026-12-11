@@ -13,6 +13,8 @@ const csp = [
   `connect-src 'self'${supabaseUrl ? ` ${supabaseUrl}` : ""}${isDev ? " ws:" : ""}`,
   "media-src 'self' blob:",
   "worker-src 'self' blob:",
+  // Venue map on the home page (keyless Google Maps embed).
+  "frame-src https://www.google.com https://maps.google.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

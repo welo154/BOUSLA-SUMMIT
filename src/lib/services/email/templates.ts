@@ -9,6 +9,8 @@ export interface TicketEmailData {
   venueText: string | null;
   /** Pickup point summary or "own transport"; null/undefined = not shown. */
   transportText?: string | null;
+  /** Google Maps directions to the venue; omitted = no link. */
+  directionsUrl?: string | null;
   dashboardUrl: string;
   kind: "registration_confirmation" | "ticket_resend";
 }
@@ -28,6 +30,7 @@ const copy = {
     venue: "Venue",
     transport: "Transportation",
     ownTransport: "Own transport",
+    directions: "Get directions on Google Maps",
     tba: "To be announced",
     cta: "Sign in to view your QR ticket",
     why: "For your security, the QR code is shown only after you sign in with this email address.",
@@ -51,6 +54,7 @@ const copy = {
     venue: "المكان",
     transport: "المواصلات",
     ownTransport: "مواصلات خاصة",
+    directions: "الاتجاهات على خرائط جوجل",
     tba: "سيُعلن لاحقًا",
     cta: "سجّل الدخول لعرض تذكرتك",
     why: "حفاظًا على أمانك، يظهر كود QR فقط بعد تسجيل الدخول بهذا البريد.",
@@ -109,6 +113,11 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
 <div style="height:8px;"></div>
 <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;color:#5b069f;">${esc(c.venue)}</div>
 <div style="font-weight:bold;">${esc(venue)}</div>${
+    d.directionsUrl
+      ? `
+<div style="margin-top:4px;"><a href="${esc(d.directionsUrl)}" style="color:#5b069f;font-weight:bold;text-decoration:underline;">&#128205; ${esc(c.directions)}</a></div>`
+      : ""
+  }${
     d.transportText
       ? `
 <div style="height:8px;"></div>
@@ -137,6 +146,7 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
     `${c.reference}: ${d.reference}`,
     `${c.date}: ${date}`,
     `${c.venue}: ${venue}`,
+    ...(d.directionsUrl ? [`${c.directions}: ${d.directionsUrl}`] : []),
     ...(d.transportText ? [`${c.transport}: ${d.transportText}`] : []),
     "",
     `${c.cta}: ${d.dashboardUrl}`,

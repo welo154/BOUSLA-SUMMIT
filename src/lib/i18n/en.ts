@@ -107,7 +107,12 @@ export const en = {
   venue: {
     heading: "Venue",
     city: "New Administrative Capital, Egypt",
-    openMap: "Open in Maps",
+    openMap: "Open in Google Maps",
+    directions: "Get directions",
+    mapTitle: "Map showing Seven Pillars International School",
+    gettingThere: "Getting there",
+    gettingThereBody: "The main summit day is at Seven Pillars International School. Tap below for directions from where you are.",
+    pickupNote: "You’re on the bus from {point}. Be at the checkpoint on time.",
     mapTba: "Exact location details will be shared here.",
     date: "Date",
     time: "Time",

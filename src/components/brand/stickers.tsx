@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/utils";
+import { LOGO_PATH, LOGO_SYMBOL_ID, LOGO_VIEWBOX } from "./logo";
 
 /**
  * Holographic sticker accents, drawn in the style of the Bousla poster
@@ -146,6 +147,9 @@ export function BrandSvgDefs() {
           <stop offset="0.72" stopColor="#fff2c9" />
           <stop offset="1" stopColor="#cfd2ff" />
         </linearGradient>
+        <symbol id={LOGO_SYMBOL_ID} viewBox={LOGO_VIEWBOX}>
+          <path fillRule="evenodd" d={LOGO_PATH} />
+        </symbol>
       </defs>
     </svg>
   );

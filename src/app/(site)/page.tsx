@@ -1,4 +1,4 @@
-import { CalendarDays, Clock, GraduationCap, Mail, MapPin, Phone, Plus } from "lucide-react";
+import { CalendarDays, Clock, ExternalLink, GraduationCap, Mail, MapPin, Navigation, Phone, Plus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Sticker } from "@/components/brand/stickers";
@@ -13,6 +13,7 @@ import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getPublicEvent } from "@/lib/services/events";
 import { cn } from "@/lib/utils";
+import { venueDirectionsUrl, venueEmbedUrl, venueLocation, venueMapUrl } from "@/lib/venue";
 
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
@@ -383,7 +384,7 @@ export default async function HomePage(props: PageProps<"/">) {
 
       {/* VENUE */}
       <section id="venue" aria-labelledby="venue-title" className="border-y-[3px] border-ink bg-sunset">
-        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:py-24">
+        <div className="mx-auto grid max-w-7xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-2 lg:items-end lg:py-24">
           <div>
             <h2 id="venue-title" data-reveal="start" className="font-display text-giant font-bold uppercase text-maroon">
               {t.venue.heading}
@@ -391,10 +392,30 @@ export default async function HomePage(props: PageProps<"/">) {
             <p data-reveal="start" style={d(120)} className="mt-3 font-display text-2xl uppercase tracking-wide text-maroon">
               {t.venue.city}
             </p>
+            <div
+              data-reveal="up"
+              style={d(220)}
+              className="mt-8 overflow-hidden rounded-[var(--radius-card)] border-brand bg-white shadow-brutal"
+              data-testid="venue-map"
+            >
+              <iframe
+                src={venueEmbedUrl(locale)}
+                title={t.venue.mapTitle}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="block aspect-[4/3] w-full sm:aspect-[16/10]"
+              />
+            </div>
           </div>
           <div data-reveal="end" style={d(150)} className="card-hover rounded-[var(--radius-card)] border-brand bg-white p-6 shadow-brutal sm:p-8">
             <p className="font-display text-4xl font-bold uppercase leading-tight text-maroon sm:text-5xl">{venueName ?? t.common.tba}</p>
-            {venueAddress ? <p className="mt-2 text-lg">{venueAddress}</p> : null}
+            <p className="mt-3 flex items-start gap-2 text-lg">
+              <MapPin aria-hidden className="mt-1 size-5 shrink-0 text-rust" />
+              <span>
+                <span className="block font-semibold">{venueLocation.plot[locale]}</span>
+                {venueAddress ? <span className="block">{venueAddress}</span> : null}
+              </span>
+            </p>
             <dl className="mt-6 grid gap-4 border-t-[3px] border-dashed border-ink pt-6 sm:grid-cols-2">
               <div className="flex gap-3">
                 <CalendarDays aria-hidden className="mt-1 size-6 text-rust" />
@@ -411,17 +432,19 @@ export default async function HomePage(props: PageProps<"/">) {
                 </div>
               </div>
             </dl>
-            <div className="mt-6">
-              {display.map_url ? (
-                <Button asChild variant="sunset">
-                  <a href={display.map_url} target="_blank" rel="noopener noreferrer">
-                    <MapPin aria-hidden />
-                    {t.venue.openMap}
-                  </a>
-                </Button>
-              ) : (
-                <p className="rounded-xl border-2 border-dashed border-ink bg-warning-bg/60 p-4 text-sm">{t.venue.mapTba}</p>
-              )}
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Button asChild variant="sunset">
+                <a href={venueDirectionsUrl()} target="_blank" rel="noopener noreferrer">
+                  <Navigation aria-hidden />
+                  {t.venue.directions}
+                </a>
+              </Button>
+              <Button asChild variant="outline">
+                <a href={venueMapUrl(display.map_url)} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink aria-hidden />
+                  {t.venue.openMap}
+                </a>
+              </Button>
             </div>
             {display.contact_email || display.contact_phone ? (
               <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-sm">

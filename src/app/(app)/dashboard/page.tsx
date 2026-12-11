@@ -81,6 +81,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           venueText={(ar ? event.venue_name_ar : event.venue_name_en) ?? t.common.tba}
           checkedInText={ticket.checked_in_at ? fmt(t.dashboard.checkedInAt, { time: formatDateTime(ticket.checked_in_at, locale) }) : null}
           canResend={ticket.status === "active" || ticket.status === "checked_in"}
+          mapUrl={event.map_url}
           transportText={
             transport ? ticketTransportText(transport.needsTransport, transport.point, locale, t.transport.ownTransport) : null
           }

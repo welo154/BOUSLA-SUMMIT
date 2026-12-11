@@ -12,6 +12,8 @@ export interface TicketEmailData {
   /** Google Maps directions to the venue; omitted = no link. */
   directionsUrl?: string | null;
   dashboardUrl: string;
+  /** Content-ID of the inline QR PNG attachment; omitted = no QR in the email. */
+  qrCid?: string | null;
   kind: "registration_confirmation" | "ticket_resend";
 }
 
@@ -33,6 +35,10 @@ const copy = {
     directions: "Get directions on Google Maps",
     tba: "To be announced",
     cta: "Sign in to view your QR ticket",
+    ctaWithQr: "Open your ticket online",
+    qrCaption: "Show this QR code at the entrance",
+    qrAlt: "Your Bousla Summit entry QR code",
+    whyWithQr: "This QR code is your entry ticket. Keep it private: each code works once. You can also open it any time on the website.",
     why: "For your security, the QR code is shown only after you sign in with this email address.",
     stepsTitle: "At the entrance",
     steps: [
@@ -57,6 +63,10 @@ const copy = {
     directions: "الاتجاهات على خرائط جوجل",
     tba: "سيُعلن لاحقًا",
     cta: "سجّل الدخول لعرض تذكرتك",
+    ctaWithQr: "افتح تذكرتك على الموقع",
+    qrCaption: "اعرض هذا الكود عند المدخل",
+    qrAlt: "كود QR لدخول قمة بوصلة",
+    whyWithQr: "هذا الكود هو تذكرة دخولك. احتفظ به لنفسك، فكل كود يعمل مرة واحدة. يمكنك أيضًا فتحه في أي وقت من الموقع.",
     why: "حفاظًا على أمانك، يظهر كود QR فقط بعد تسجيل الدخول بهذا البريد.",
     stepsTitle: "عند المدخل",
     steps: [
@@ -72,8 +82,8 @@ const copy = {
 const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => v[k] ?? "");
 
 /**
- * Branded confirmation email. Deliberately contains NO QR image or token:
- * the QR is only displayed after authenticated sign-in.
+ * Branded confirmation email. When `qrCid` is set, the entry QR is shown
+ * as an inline (CID) PNG attachment, which Gmail and Outlook display.
  */
 /** Localised "own transport" label for callers building transportText. */
 export const ownTransportLabel = (locale: Locale) => copy[locale].ownTransport;
@@ -88,6 +98,16 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
   const date = d.dateText ?? c.tba;
   const venue = d.venueText ?? c.tba;
   const font = "'Oswald','Arial Narrow',Arial,sans-serif";
+  const cta = d.qrCid ? c.ctaWithQr : c.cta;
+  const why = d.qrCid ? c.whyWithQr : c.why;
+  const qrBlock = d.qrCid
+    ? `
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;">
+<tr><td align="center">
+<img src="cid:${esc(d.qrCid)}" width="240" height="240" alt="${esc(c.qrAlt)}" style="display:block;width:240px;height:240px;border:3px solid #1a0066;border-radius:14px;background:#ffffff;">
+<div style="font-family:${font};font-size:16px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#1a0066;margin-top:10px;">${esc(c.qrCaption)}</div>
+</td></tr></table>`
+    : "";
 
   const html = `<!doctype html>
 <html lang="${d.locale}" dir="${dir}">
@@ -125,11 +145,11 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
 <div style="font-weight:bold;">${esc(d.transportText)}</div>`
       : ""
   }
-</td></tr></table>
+</td></tr></table>${qrBlock}
 <p style="margin:24px 0 8px;text-align:center;">
-<a href="${esc(d.dashboardUrl)}" style="display:inline-block;background:#ffbcff;color:#1a0066;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(c.cta)}</a>
+<a href="${esc(d.dashboardUrl)}" style="display:inline-block;background:#ffbcff;color:#1a0066;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(cta)}</a>
 </p>
-<p style="margin:0 0 20px;font-size:13px;color:#4e2a85;text-align:center;">${esc(c.why)}</p>
+<p style="margin:0 0 20px;font-size:13px;color:#4e2a85;text-align:center;">${esc(why)}</p>
 <p style="margin:0 0 6px;font-weight:bold;">${esc(c.stepsTitle)}</p>
 <ol style="margin:0 0 20px;padding-${d.locale === "ar" ? "right" : "left"}:20px;">${c.steps.map((s) => `<li style="margin-bottom:4px;">${esc(s)}</li>`).join("")}</ol>
 <p style="margin:0;font-size:12px;color:#6b5a8e;">${esc(c.ignore)}</p>
@@ -149,8 +169,8 @@ export function renderTicketEmail(d: TicketEmailData): { subject: string; html: 
     ...(d.directionsUrl ? [`${c.directions}: ${d.directionsUrl}`] : []),
     ...(d.transportText ? [`${c.transport}: ${d.transportText}`] : []),
     "",
-    `${c.cta}: ${d.dashboardUrl}`,
-    c.why,
+    `${cta}: ${d.dashboardUrl}`,
+    why,
     "",
     `${c.stepsTitle}:`,
     ...c.steps.map((s, i) => `${i + 1}. ${s}`),

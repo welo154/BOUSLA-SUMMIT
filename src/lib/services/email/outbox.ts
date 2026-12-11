@@ -6,7 +6,10 @@ import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import { ticketTransportText, type PickupPointLabel } from "@/lib/transport";
 import { venueDirectionsUrl } from "@/lib/venue";
+import { getOwnerTicketQr } from "@/lib/services/tickets";
 import { ownTransportLabel, renderTicketEmail } from "./templates";
+
+const QR_CID = "bousla-ticket-qr";
 
 interface OutboxRow {
   id: string;
@@ -30,8 +33,16 @@ export interface SendResult {
  * Sends one email through the Resend REST API. The outbox id is used as the
  * Idempotency-Key so a retry after a crash never sends a duplicate.
  */
+export interface InlineAttachment {
+  filename: string;
+  /** Base64 file content. */
+  content: string;
+  /** Referenced from the HTML as cid:<contentId>. */
+  contentId: string;
+}
+
 export async function sendViaResend(
-  message: { to: string; subject: string; html: string; text: string },
+  message: { to: string; subject: string; html: string; text: string; attachments?: InlineAttachment[] },
   idempotencyKey: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<SendResult> {
@@ -51,6 +62,15 @@ export async function sendViaResend(
         subject: message.subject,
         html: message.html,
         text: message.text,
+        ...(message.attachments?.length
+          ? {
+              attachments: message.attachments.map((a) => ({
+                filename: a.filename,
+                content: a.content,
+                content_id: a.contentId,
+              })),
+            }
+          : {}),
         ...(env.EMAIL_REPLY_TO ? { reply_to: env.EMAIL_REPLY_TO } : {}),
       }),
       signal: AbortSignal.timeout(10_000),
@@ -95,7 +115,10 @@ async function buildMessage(row: OutboxRow) {
     ? ticketTransportText(reg.needs_transport, reg.transport_points, row.locale, ownTransportLabel(row.locale))
     : null;
   const site = serverEnv().NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
-  return renderTicketEmail({
+  // Entry QR as an inline PNG (only for active tickets; null = email without QR).
+  const qr = row.ticket_id ? await getOwnerTicketQr(ticket.user_id as string, row.ticket_id).catch(() => null) : null;
+  const qrBase64 = qr?.pngDataUrl.split(",")[1] ?? null;
+  const rendered = renderTicketEmail({
     locale: row.locale,
     kind: row.kind,
     name: profile.full_name,
@@ -107,7 +130,12 @@ async function buildMessage(row: OutboxRow) {
     directionsUrl: venueDirectionsUrl(),
     // No secrets in links: the student signs in to see the QR.
     dashboardUrl: `${site}/sign-in?next=%2Fdashboard`,
+    qrCid: qrBase64 ? QR_CID : null,
   });
+  return {
+    ...rendered,
+    attachments: qrBase64 ? [{ filename: `bousla-ticket-${ticket.reference}.png`, content: qrBase64, contentId: QR_CID }] : undefined,
+  };
 }
 
 export interface WorkerReport {

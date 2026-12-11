@@ -4,7 +4,14 @@ import type { SchoolYear, TicketStatus } from "@/lib/constants";
 import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { ticketKeys } from "@/lib/security/keys";
-import { decryptToken, toQrPayload } from "@/lib/security/tickets";
+import {
+  decryptToken,
+  encryptToken,
+  generateAdmissionToken,
+  hashToken,
+  toByteaHex,
+  toQrPayload,
+} from "@/lib/security/tickets";
 import { adminClient } from "@/lib/supabase/admin";
 import { createUserClient } from "@/lib/supabase/server";
 
@@ -85,8 +92,21 @@ export async function getOwnerTicketQr(userId: string, ticketId: string): Promis
     return null;
   }
   if (data.status !== "active") return null;
+  let token: string;
   try {
-    const payload = toQrPayload(decryptToken(data.token_ciphertext as string, userId, ticketKeys()));
+    token = decryptToken(data.token_ciphertext as string, userId, ticketKeys());
+  } catch (err) {
+    // The ticket was encrypted with a different TICKET_ENCRYPTION_KEY (e.g.
+    // issued from a local .env or before a key rotation), so its QR can never
+    // be shown again. Give the owner a fresh admission token instead; the old
+    // one is unreadable anyway, so nothing valid is lost.
+    log.warn("ticket.qr_decrypt_failed", { error: err instanceof Error ? err.message : "unknown" });
+    const reissued = await reissueOwnerToken(userId, ticketId);
+    if (!reissued) return null;
+    token = reissued;
+  }
+  try {
+    const payload = toQrPayload(token);
     const opts = { errorCorrectionLevel: "M" as const, margin: 2, color: { dark: "#1a0066", light: "#ffffff" } };
     const [svg, pngDataUrl] = await Promise.all([
       QRCode.toString(payload, { ...opts, type: "svg" }),
@@ -94,9 +114,49 @@ export async function getOwnerTicketQr(userId: string, ticketId: string): Promis
     ]);
     return { svg, pngDataUrl };
   } catch (err) {
-    log.error("ticket.qr_decrypt_failed", { error: err instanceof Error ? err.message : "unknown" });
+    log.error("ticket.qr_render_failed", { error: err instanceof Error ? err.message : "unknown" });
     return null;
   }
+}
+
+/** Replaces an active ticket's admission token (owner-scoped). Returns the new token. */
+async function reissueOwnerToken(userId: string, ticketId: string): Promise<string | null> {
+  const keys = ticketKeys();
+  const db = adminClient();
+  const { data: current } = await db
+    .from("tickets")
+    .select("token_version")
+    .eq("id", ticketId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .maybeSingle();
+  if (!current) return null;
+  const token = generateAdmissionToken();
+  const { data, error } = await db
+    .from("tickets")
+    .update({
+      token_hash: toByteaHex(hashToken(token, keys)),
+      token_ciphertext: encryptToken(token, userId, keys),
+      token_version: (current.token_version as number) + 1,
+    })
+    .eq("id", ticketId)
+    .eq("user_id", userId)
+    .eq("status", "active")
+    .select("id")
+    .maybeSingle();
+  if (error || !data) {
+    log.error("ticket.reissue_failed", { error: error?.message ?? "not_updated" });
+    return null;
+  }
+  await db.from("audit_logs").insert({
+    actor_id: null,
+    action: "ticket.token_reissued",
+    target_type: "ticket",
+    target_id: ticketId,
+    details: { reason: "undecryptable_token" },
+  });
+  log.info("ticket.token_reissued", {});
+  return token;
 }
 
 export type ResendOutcome =

@@ -44,7 +44,7 @@ export function ProfileForm({ t, locale, initial }: { t: Dictionary; locale: Loc
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-5">
-      <ProfileFields t={t} locale={locale} register={register} errors={errors} errorText={errorText} />
+      <ProfileFields t={t} locale={locale} register={register} errors={errors} errorText={errorText} certificate />
       <label className="flex cursor-pointer gap-3">
         <Checkbox {...register("marketingOptIn")} />
         <span className="text-sm leading-relaxed">{t.register.marketing}</span>

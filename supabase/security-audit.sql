@@ -17,9 +17,10 @@ findings as (
   select 'anon can write', relname from tables
   where has_table_privilege('anon', oid, 'INSERT,UPDATE,DELETE,TRUNCATE')
   union all
-  -- 3. Anonymous visitors may read anything except published events and pickup points (both RLS-filtered).
+  -- 3. Anonymous visitors may read anything except published events, pickup points, workshop
+  --    faculties and the price list (all RLS-filtered, public by design).
   select 'anon can read', relname from tables
-  where relname not in ('events', 'transport_points') and has_table_privilege('anon', oid, 'SELECT')
+  where relname not in ('events', 'transport_points', 'faculties', 'ticket_packages') and has_table_privilege('anon', oid, 'SELECT')
   union all
   -- 4. Signed-in users may insert/delete/truncate (only column UPDATE on profiles is intended).
   select 'authenticated can insert/delete', relname from tables

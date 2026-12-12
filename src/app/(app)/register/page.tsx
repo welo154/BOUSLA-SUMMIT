@@ -2,25 +2,27 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SignInForm } from "@/components/auth/sign-in-form";
-import { RegistrationForm } from "@/components/student/registration-form";
 import { AuthPanel } from "@/components/site/page-shell";
+import { BookingForm } from "@/components/student/booking-form";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatEventDate, formatEventTimeRange } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentUser } from "@/lib/services/auth";
+import { bookingSchemaReady, getOpenOrder, getPaymentSettings } from "@/lib/services/booking";
+import { getBookingContext } from "@/lib/services/booking-context";
 import { getPublicEvent } from "@/lib/services/events";
-import { listTransportPoints } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "Register", robots: { index: false } };
+export const metadata: Metadata = { title: "Get tickets", robots: { index: false } };
 
 export default async function RegisterPage() {
   const { locale, t } = await getI18n();
-  const { configured, event, registration } = await getPublicEvent();
+  const { configured, event } = await getPublicEvent();
+  const ar = locale === "ar";
 
-  if (!configured || !event) {
+  if (!configured || !event || !(await bookingSchemaReady())) {
     return (
       <AuthPanel title={t.auth.registerTitle}>
         <Alert tone="warning" live>
@@ -42,40 +44,125 @@ export default async function RegisterPage() {
     );
   }
 
-  // Already registered → the dashboard holds the (single) ticket.
-  const supabase = await createUserClient();
-  const { data: existing } = await supabase
-    .from("registrations")
-    .select("id")
-    .eq("user_id", user.id)
-    .eq("event_id", event.id)
-    .maybeSingle();
-  if (existing) redirect("/dashboard");
+  // A booking waiting for payment is finished on the dashboard first.
+  if (await getOpenOrder(user.id)) redirect("/dashboard");
 
-  if (registration.kind !== "open") {
+  const [ctx, settings] = await Promise.all([getBookingContext(user.id), getPaymentSettings()]);
+  const anyHeld = ctx.days.some((d) => d.held);
+  const anyBookable = ctx.days.some((d) => d.bookable);
+  // Everything is booked already → the dashboard holds the ticket.
+  if (anyHeld && !anyBookable && ctx.days.every((d) => d.held)) redirect("/dashboard");
+
+  if (!anyBookable) {
+    const first = ctx.days.find((d) => !d.held);
+    const state = first?.state;
     const message =
-      registration.kind === "sold_out"
+      state?.kind === "sold_out"
         ? t.register.soldOut
-        : registration.kind === "not_yet"
-          ? fmt(t.tickets.opensAt, { date: formatDateTime(registration.opensAt, locale) })
-          : t.register.closed;
+        : state?.kind === "not_yet"
+          ? fmt(t.tickets.opensAt, { date: formatDateTime(state.opensAt, locale) })
+          : t.booking.noDays;
     return (
       <AuthPanel title={t.auth.registerTitle}>
-        <Alert tone={registration.kind === "sold_out" ? "danger" : "warning"} live>
+        <Alert tone={state?.kind === "sold_out" ? "danger" : "warning"} live>
           {message}
         </Alert>
+        {anyHeld ? (
+          <Button asChild className="mt-6">
+            <Link href="/dashboard">{t.booking.goToTicket}</Link>
+          </Button>
+        ) : null}
       </AuthPanel>
     );
   }
 
+  // Prefill from an existing profile (students adding the other day).
+  const { data: profile } = await (await createUserClient())
+    .from("profiles")
+    .select("full_name, school_name, school_year, governorate, phone, marketing_opt_in, certificate_type")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const days = ctx.days.map((d) => {
+    const time = d.event.time_confirmed ? formatEventTimeRange(d.event.starts_at, d.event.ends_at, locale) : null;
+    const date = formatEventDate(d.event.starts_at, locale, false) ?? t.common.tba;
+    const unavailable = d.held
+      ? d.held.status === "pending_payment"
+        ? { kind: "pending" as const, text: t.booking.awaitingPayment }
+        : { kind: "held" as const, text: t.booking.alreadyHave }
+      : d.state.kind === "open"
+        ? null
+        : {
+            kind: "closed" as const,
+            text:
+              d.state.kind === "sold_out"
+                ? t.booking.unavailableSoldOut
+                : d.state.kind === "not_yet"
+                  ? fmt(t.booking.unavailableNotYet, { date: formatDateTime(d.state.opensAt, locale) })
+                  : t.booking.unavailableClosed,
+          };
+    return {
+      day: d.day,
+      title: t.days[d.day],
+      dateText: time ? `${date} · ${time}` : date,
+      venueText: (ar ? d.event.venue_name_ar : d.event.venue_name_en) ?? t.common.tba,
+      bookable: d.bookable,
+      unavailable,
+      points: d.points.map((p) => ({
+        id: p.id,
+        name_en: p.name_en,
+        name_ar: p.name_ar,
+        details_en: p.details_en,
+        details_ar: p.details_ar,
+        pickup_time: p.pickup_time,
+      })),
+    };
+  });
+
+  const faculties = ctx.faculties.map((f) => {
+    const spec = (ar ? f.specialisations_ar : f.specialisations_en) ?? "";
+    return {
+      id: f.id,
+      name: ar ? f.name_ar : f.name_en,
+      description: (ar ? f.description_ar : f.description_en) ?? null,
+      specialisations: spec
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      seatsLeft: f.capacity === null ? null : Math.max(f.capacity - f.taken, 0),
+    };
+  });
+
   return (
     <AuthPanel
       wide
-      title={t.register.title}
-      intro={fmt(t.register.intro, { email: "⁨" + (user.email ?? "") + "⁩" })}
+      title={anyHeld ? t.booking.addTitle : t.booking.title}
+      intro={anyHeld ? t.booking.addIntro : fmt(t.booking.intro, { email: "⁨" + (user.email ?? "") + "⁩" })}
       sticker="pencil"
     >
-      <RegistrationForm t={t} locale={locale} points={await listTransportPoints(event.id)} />
+      <BookingForm
+        t={t}
+        locale={locale}
+        days={days}
+        faculties={faculties}
+        packages={ctx.packages}
+        held={ctx.heldSelection}
+        options={ctx.options}
+        holdHours={settings.hold_hours}
+        initial={
+          profile
+            ? {
+                fullName: profile.full_name as string,
+                schoolName: profile.school_name as string,
+                schoolYear: profile.school_year as string,
+                governorate: profile.governorate as string,
+                phone: (profile.phone as string | null) ?? "",
+                marketingOptIn: profile.marketing_opt_in as boolean,
+                certificateType: (profile.certificate_type as string | null) ?? "",
+              }
+            : undefined
+        }
+      />
     </AuthPanel>
   );
 }

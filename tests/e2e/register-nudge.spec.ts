@@ -17,9 +17,9 @@ test.describe("register now reminder", () => {
     await expect(nudge).toHaveAttribute("data-state", "closed");
     await page.mouse.wheel(0, 1200);
     await expect(nudge).toHaveAttribute("data-state", "open");
-    await expect(page.getByRole("complementary", { name: "Free ticket reminder" })).toBeVisible();
-    await expect(page.getByTestId("register-nudge-seats")).toHaveText("137 of 600 free seats left");
-    await expect(nudge.getByRole("link", { name: "Get my free ticket" })).toHaveAttribute("href", "/register");
+    await expect(page.getByRole("complementary", { name: "Ticket reminder" })).toBeVisible();
+    await expect(page.getByTestId("register-nudge-seats")).toHaveText("137 of 600 seats left");
+    await expect(nudge.getByRole("link", { name: "Book my seat" })).toHaveAttribute("href", "/register");
   });
 
   test("dismissal is remembered across reloads", async ({ page }) => {
@@ -39,7 +39,7 @@ test.describe("register now reminder", () => {
     await page.goto("/dev/register-nudge-preview?remaining=12&capacity=600");
     await page.mouse.wheel(0, 1200);
     await expect(page.getByTestId("register-nudge")).toHaveAttribute("data-state", "open");
-    await expect(page.getByTestId("register-nudge-seats")).toHaveText("تبقّى 12 فقط من المقاعد المجانية");
+    await expect(page.getByTestId("register-nudge-seats")).toHaveText("تبقّى 12 فقط من المقاعد");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
   });

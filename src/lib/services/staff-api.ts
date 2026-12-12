@@ -6,7 +6,7 @@ import { BodyTooLargeError, isJsonRequest, readJsonLimited, verifySameOrigin } f
 import { scanRequestSchema, type ScanRequest } from "@/lib/validation";
 import { authorize, type Viewer } from "./auth";
 import type { ScanResult } from "./checkin";
-import { getCurrentEvent } from "./events";
+import { getCurrentEvent, getEventForDay } from "./events";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -40,8 +40,9 @@ export async function handleStaffScan(
   const limit = await rateLimit("reference" in parsed.data ? "staffManual" : limitName, viewer.user.id);
   if (!limit.allowed) return json({ error: "rate_limited" }, 429);
 
-  const event = await getCurrentEvent();
-  if (!event) return json({ error: "server_error" }, 503);
+  // Only configured events can be scanned for: the day maps to an event server-side.
+  const event = parsed.data.day ? await getEventForDay(parsed.data.day) : await getCurrentEvent();
+  if (!event) return json({ error: parsed.data.day ? "bad_request" : "server_error" }, parsed.data.day ? 400 : 503);
 
   try {
     const result = await run(viewer, event.id, parsed.data);

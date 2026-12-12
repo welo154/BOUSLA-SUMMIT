@@ -125,8 +125,9 @@ describe("set_transport_choice", () => {
     const reg = await registrationOf(user.id);
     expect((await setChoice(user.id, reg.id, true, b)).outcome).toBe("updated");
     expect(await registrationOf(user.id)).toMatchObject({ transport_point_id: b });
-    expect((await setChoice(user.id, reg.id, false, null)).outcome).toBe("updated");
-    expect(await registrationOf(user.id)).toMatchObject({ needs_transport: false, transport_point_id: null });
+    // The bus is part of the paid package: students can't drop or add it themselves.
+    expect((await setChoice(user.id, reg.id, false, null)).outcome).toBe("bus_locked");
+    expect(await registrationOf(user.id)).toMatchObject({ needs_transport: true, transport_point_id: b });
   });
 
   it("forbids other students and allows admins (audited)", async () => {

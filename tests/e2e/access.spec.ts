@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("access control without a session", () => {
-  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/staff/scan"]) {
+  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/admin/payments", "/admin/faculties", "/staff/scan"]) {
     test(`${path} redirects to sign-in with a safe return path`, async ({ page }) => {
       await page.goto(path);
       const url = new URL(page.url());
@@ -36,6 +36,21 @@ test.describe("access control without a session", () => {
       });
       expect(formPost.status()).toBe(403);
     }
+  });
+
+  test("receipt upload and receipt viewing need a signed-in owner / admin", async ({ request }) => {
+    const upload = await request.post("/api/receipts", {
+      multipart: { file: { name: "r.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a", "hex") } },
+      headers: { Origin: "http://localhost:3100" },
+    });
+    expect(upload.status()).toBe(401);
+    const crossSite = await request.post("/api/receipts", {
+      multipart: { file: { name: "r.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a", "hex") } },
+      headers: { Origin: "https://evil.example" },
+    });
+    expect(crossSite.status()).toBe(403);
+    const view = await request.get("/api/admin/receipts/0b9f3d1c-6a3e-4b4e-9b8e-2f3c4d5e6f70");
+    expect(view.status()).toBe(403);
   });
 
   test("cron worker requires the secret", async ({ request }) => {

@@ -56,6 +56,7 @@ const badgeTones = {
   checked_in: "bg-lavender text-ink",
   cancelled: "bg-warning-bg text-warning",
   revoked: "bg-danger-bg text-danger",
+  pending_payment: "bg-amber/40 text-ink",
   neutral: "bg-blush-50 text-ink",
 } as const;
 

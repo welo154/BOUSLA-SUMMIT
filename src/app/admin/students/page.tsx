@@ -3,12 +3,14 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/form-controls";
-import { GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, TICKET_STATUSES } from "@/lib/constants";
+import { CERTIFICATE_LABELS, GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, TICKET_STATUSES } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { listStudents } from "@/lib/services/admin";
-import { getCurrentEvent } from "@/lib/services/events";
+import { DayTabs } from "@/components/admin/day-tabs";
+import { formatEgp } from "@/lib/pricing";
+import { resolveAdminDay } from "@/lib/services/admin-day";
 import { listTransportPoints } from "@/lib/services/transport";
 import { pointName } from "@/lib/transport";
 import { studentFilterSchema } from "@/lib/validation";
@@ -22,12 +24,13 @@ function qs(params: Record<string, string | number | undefined>) {
 
 export default async function StudentsPage(props: PageProps<"/admin/students">) {
   const { locale, t } = await getI18n();
-  const event = await getCurrentEvent();
-  if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
-
   const filters = studentFilterSchema.parse(await props.searchParams);
+  const sel = await resolveAdminDay(filters.day);
+  if (!sel) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
+  const { event, day } = sel;
   const [{ rows, total, pages }, points] = await Promise.all([listStudents(event.id, filters), listTransportPoints(event.id, true)]);
   const base = {
+    day: sel.available.length > 1 ? day : undefined,
     q: filters.q,
     status: filters.status,
     year: filters.year,
@@ -41,12 +44,17 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
       : r.needs_transport
         ? (locale === "ar" ? r.transport_name_ar : r.transport_name_en) ?? "—"
         : t.admin.transportNo;
-  const hasFilters = Object.values(base).some(Boolean);
+  const hasFilters = Object.entries(base).some(([k, v]) => k !== "day" && Boolean(v));
+  const isWorkshop = day === "workshop";
+  const paymentLabel = (r: (typeof rows)[number]) =>
+    r.order_status ? `${t.payment.statuses[r.order_status]}${r.amount_egp ? ` · ${formatEgp(r.amount_egp, locale)}` : ""}` : "—";
   const c = t.admin.columns;
 
   return (
     <div className="space-y-6">
+      <DayTabs t={t} path="/admin/students" current={day} available={sel.available} />
       <form method="get" className="rounded-[var(--radius-card)] border-2 border-ink bg-white p-4" role="search">
+        {base.day ? <input type="hidden" name="day" value={base.day} /> : null}
         <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(5,1fr)]">
           <label className="relative block">
             <span className="sr-only">{t.admin.search}</span>
@@ -104,7 +112,7 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
           </Button>
           {hasFilters ? (
             <Button asChild size="sm" variant="ghost">
-              <Link href="/admin/students">{t.admin.reset}</Link>
+              <Link href={`/admin/students${qs({ day: base.day })}`}>{t.admin.reset}</Link>
             </Button>
           ) : null}
           <span className="ms-auto text-sm text-ink/70" aria-live="polite">
@@ -127,10 +135,10 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
         <>
           {/* Desktop: table inside a controlled scroll region */}
           <div className="hidden overflow-x-auto rounded-[var(--radius-card)] border-2 border-ink bg-white md:block" tabIndex={0} aria-label={t.admin.students}>
-            <table className="w-full min-w-[1020px] text-sm">
+            <table className="w-full min-w-[1180px] text-sm">
               <thead className="bg-blush-50 text-start font-display uppercase tracking-wide">
                 <tr>
-                  {[c.name, c.school, c.year, c.governorate, c.transport, c.reference, c.status, c.registered].map((h) => (
+                  {[c.name, c.school, c.year, ...(isWorkshop ? [c.faculty] : [c.governorate]), c.transport, c.payment, c.reference, c.status, c.registered].map((h) => (
                     <th key={h} scope="col" className="border-b-2 border-ink px-4 py-3 text-start font-medium">
                       {h}
                     </th>
@@ -149,11 +157,21 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                     <td className="px-4 py-3" dir="auto">
                       {r.school_name}
                     </td>
-                    <td className="px-4 py-3">{SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}</td>
-                    <td className="px-4 py-3">{GOVERNORATES[r.governorate]?.[locale] ?? r.governorate}</td>
+                    <td className="px-4 py-3">
+                      {SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}
+                      {r.certificate_type ? <div className="text-xs text-ink/60">{CERTIFICATE_LABELS[r.certificate_type]?.[locale]}</div> : null}
+                    </td>
+                    {isWorkshop ? (
+                      <td className="px-4 py-3" dir="auto">
+                        {(locale === "ar" ? r.faculty_name_ar : r.faculty_name_en) ?? "—"}
+                      </td>
+                    ) : (
+                      <td className="px-4 py-3">{GOVERNORATES[r.governorate]?.[locale] ?? r.governorate}</td>
+                    )}
                     <td className="px-4 py-3" dir="auto">
                       {transportLabel(r)}
                     </td>
+                    <td className="px-4 py-3">{paymentLabel(r)}</td>
                     <td className="ltr-iso px-4 py-3 font-mono">{r.reference}</td>
                     <td className="px-4 py-3">
                       <Badge tone={r.ticket_status}>{t.ticketStatus[r.ticket_status]}</Badge>
@@ -180,6 +198,16 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                   <p className="mt-2 text-sm" dir="auto">
                     {r.school_name} · {SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}
                   </p>
+                  {isWorkshop && r.faculty_name_en ? (
+                    <p className="mt-1 text-sm" dir="auto">
+                      {c.faculty}: {locale === "ar" ? r.faculty_name_ar : r.faculty_name_en}
+                    </p>
+                  ) : null}
+                  {r.order_status ? (
+                    <p className="mt-1 text-sm">
+                      {c.payment}: {paymentLabel(r)}
+                    </p>
+                  ) : null}
                   {r.needs_transport !== null ? (
                     <p className="mt-1 text-sm" dir="auto">
                       {c.transport}: {transportLabel(r)}

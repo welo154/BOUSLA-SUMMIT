@@ -1,6 +1,6 @@
 import "server-only";
 import QRCode from "qrcode";
-import type { SchoolYear, TicketStatus } from "@/lib/constants";
+import type { CertificateType, SchoolYear, TicketStatus } from "@/lib/constants";
 import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { ticketKeys } from "@/lib/security/keys";
@@ -24,6 +24,7 @@ export interface StudentProfile {
   phone: string | null;
   preferred_locale: "en" | "ar";
   marketing_opt_in: boolean;
+  certificate_type?: CertificateType | null;
 }
 
 export interface StudentTicket {
@@ -42,12 +43,15 @@ export interface StudentDashboardData {
 /** Reads the signed-in student's own data through RLS (user-scoped client). */
 export async function getStudentDashboard(userId: string, eventId: string): Promise<StudentDashboardData> {
   const supabase = await createUserClient();
+  const PROFILE = "full_name, email, school_name, school_year, governorate, phone, preferred_locale, marketing_opt_in";
+  const loadProfile = async () => {
+    const res = await supabase.from("profiles").select(`${PROFILE}, certificate_type`).eq("id", userId).maybeSingle();
+    // Before the workshop migration there is no certificate_type column.
+    if (res.error?.code === "42703") return supabase.from("profiles").select(PROFILE).eq("id", userId).maybeSingle();
+    return res;
+  };
   const [profileRes, ticketRes] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("full_name, email, school_name, school_year, governorate, phone, preferred_locale, marketing_opt_in")
-      .eq("id", userId)
-      .maybeSingle(),
+    loadProfile(),
     supabase
       .from("tickets")
       .select("id, reference, status, created_at")

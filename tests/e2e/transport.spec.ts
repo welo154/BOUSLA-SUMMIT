@@ -1,35 +1,38 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("transport question (registration dev preview)", () => {
-  test("is required, and asks for a pickup point only after 'yes'", async ({ page }) => {
+test.describe("bus question (booking dev preview)", () => {
+  test("is asked per booked day, and asks for a meeting point only after 'yes'", async ({ page }) => {
     await page.goto("/dev/register-preview");
-    const transport = page.getByTestId("transport-fields");
-    await expect(transport).toContainText("Do you need transportation");
-    await expect(page.getByLabel("Pickup point")).toHaveCount(0);
+    await expect(page.getByTestId("bus-summit")).toHaveCount(0);
+    await page.getByTestId("day-summit").click();
+    const bus = page.getByTestId("bus-summit");
+    await expect(bus).toContainText("Bus from a meeting point on Bousla Summit?");
+    await expect(page.getByLabel("Meeting point", { exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: /get my free ticket/i }).click();
-    await expect(transport).toContainText("Please tell us whether you need transportation.");
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    await expect(bus).toContainText("Please tell us whether you need transportation.");
 
-    await page.getByText("Yes, I need transportation").click();
-    const select = page.getByLabel("Pickup point");
+    await bus.getByText("Yes, take the bus").click();
+    const select = page.getByLabel("Meeting point", { exact: true });
     await expect(select).toBeVisible();
-    await page.getByRole("button", { name: /get my free ticket/i }).click();
-    await expect(transport).toContainText("Choose your pickup point.");
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    await expect(bus).toContainText("Choose your pickup point.");
 
-    await select.selectOption({ label: "Nasr City" });
-    await expect(transport).toContainText("In front of City Stars, Gate 1");
-    await expect(transport).toContainText(/Pickup at 7:30/);
+    await select.selectOption({ label: "Nasr City · 7:30 am" });
+    await expect(bus).toContainText("In front of City Stars, Gate 1");
+    await expect(bus).toContainText(/Pickup at 7:30/);
 
-    await page.getByText("No, I’ll get there myself").click();
-    await expect(page.getByLabel("Pickup point")).toHaveCount(0);
+    await bus.getByText("No, I’ll get there myself").click();
+    await expect(page.getByLabel("Meeting point", { exact: true })).toHaveCount(0);
   });
 
-  test("shows Arabic checkpoint names right-to-left", async ({ page, context }) => {
+  test("shows Arabic meeting points right-to-left", async ({ page, context }) => {
     await context.addCookies([{ name: "bousla_locale", value: "ar", url: "http://localhost:3100" }]);
     await page.goto("/dev/register-preview");
     await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
-    await page.getByText("نعم، أحتاج إلى مواصلات").click();
-    const select = page.getByLabel("نقطة التجمع");
+    await page.getByTestId("day-workshop").click();
+    await page.getByTestId("bus-workshop").getByText("نعم، سأركب الباص").click();
+    const select = page.getByLabel("نقطة التجمّع");
     await expect(select.locator("option")).toContainText(["التجمع الأول", "مدينتي", "المعادي"]);
   });
 

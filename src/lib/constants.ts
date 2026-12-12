@@ -7,6 +7,31 @@ export const EVENT_TIME_ZONE = "Africa/Cairo";
 export const SCHOOL_YEARS = ["grade_9", "grade_10", "grade_11", "grade_12", "other"] as const;
 export type SchoolYear = (typeof SCHOOL_YEARS)[number];
 
+/** Grades students can pick when booking (both days are for grades 10–12). */
+export const BOOKING_SCHOOL_YEARS = ["grade_10", "grade_11", "grade_12"] as const satisfies readonly SchoolYear[];
+
+export const CERTIFICATE_TYPES = ["american", "igcse", "ib", "thanaweya_amma", "azhar"] as const;
+export type CertificateType = (typeof CERTIFICATE_TYPES)[number];
+
+export const CERTIFICATE_LABELS: Record<CertificateType, { en: string; ar: string }> = {
+  american: { en: "American Diploma", ar: "الدبلومة الأمريكية" },
+  igcse: { en: "IGCSE / British", ar: "IGCSE / البريطانية" },
+  ib: { en: "IB", ar: "البكالوريا الدولية (IB)" },
+  thanaweya_amma: { en: "Thanaweya Amma", ar: "الثانوية العامة" },
+  azhar: { en: "Azhar", ar: "الأزهرية" },
+};
+
+/** The two days. "summit" is the main event (EVENT_SLUG), "workshop" the faculty day. */
+export const DAYS = ["workshop", "summit"] as const;
+export type Day = (typeof DAYS)[number];
+
+export const ORDER_STATUSES = ["awaiting_payment", "in_review", "paid", "expired", "cancelled"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/** Receipt screenshots: accepted types and the largest upload the server takes. */
+export const RECEIPT_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export const RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
+
 export const SCHOOL_YEAR_LABELS: Record<SchoolYear, { en: string; ar: string }> = {
   grade_9: { en: "Grade 9 (Prep 3)", ar: "الصف الثالث الإعدادي" },
   grade_10: { en: "Grade 10 (Secondary 1)", ar: "الصف الأول الثانوي" },
@@ -49,7 +74,7 @@ export const GOVERNORATES = {
 export type Governorate = keyof typeof GOVERNORATES;
 export const GOVERNORATE_CODES = Object.keys(GOVERNORATES) as [Governorate, ...Governorate[]];
 
-export const TICKET_STATUSES = ["active", "checked_in", "cancelled", "revoked"] as const;
+export const TICKET_STATUSES = ["active", "checked_in", "cancelled", "revoked", "pending_payment"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
 /** Seconds a student must wait between confirmation email resends. */

@@ -11,6 +11,8 @@ import { partners, programmeDays, programmeStats, speakers, zones } from "@/cont
 import { daysUntil, formatEventDate, formatEventTimeRange, formatLongDate } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
+import { formatEgp } from "@/lib/pricing";
+import { getPublicPrices } from "@/lib/services/booking";
 import { getPublicEvent } from "@/lib/services/events";
 import { cn } from "@/lib/utils";
 import { venueDirectionsUrl, venueEmbedUrl, venueLocation, venueMapUrl } from "@/lib/venue";
@@ -19,7 +21,11 @@ const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
 export default async function HomePage(props: PageProps<"/">) {
   const { locale, t } = await getI18n();
-  const { display, registration } = await getPublicEvent();
+  const [{ display, registration }, prices] = await Promise.all([getPublicEvent(), getPublicPrices()]);
+  const priceRows = ["summit", "summit_bus", "workshop", "workshop_bus", "both", "both_buses"].flatMap((code) =>
+    prices.filter((p) => p.code === code),
+  );
+  const fromPrice = prices.length > 0 ? Math.min(...prices.map((p) => p.price_egp)) : null;
   const search = await props.searchParams;
   const ar = locale === "ar";
 
@@ -356,12 +362,31 @@ export default async function HomePage(props: PageProps<"/">) {
             <div className="rounded-[var(--radius-ticket)] border-brand bg-white shadow-[calc(var(--dir)*10px)_10px_0_0_var(--color-blush)]">
               <div className="p-7 pb-6">
                 <p className="font-display text-lg uppercase tracking-[0.2em] text-plum">{t.tickets.label}</p>
-                <p className="stamp mt-2 font-display text-[clamp(4.5rem,18vw,7.5rem)] font-bold uppercase leading-[0.85]" style={{ "--sd": "650ms" } as React.CSSProperties}>
-                  {t.common.free}
-                </p>
-                <p className="mt-2 inline-block rounded-lg bg-ink px-3 py-1 font-display text-2xl font-semibold text-blush">
-                  {t.tickets.price}
-                </p>
+                {fromPrice !== null ? (
+                  <>
+                    <p className="mt-2 font-display text-xl uppercase tracking-wide text-plum">{t.tickets.from}</p>
+                    <p className="stamp font-display text-[clamp(4.5rem,18vw,7.5rem)] font-bold uppercase leading-[0.85]" style={{ "--sd": "650ms" } as React.CSSProperties}>
+                      <span className="ltr-iso">{fromPrice}</span>
+                    </p>
+                    <p className="mt-2 inline-block rounded-lg bg-ink px-3 py-1 font-display text-2xl font-semibold text-blush">
+                      {t.tickets.price}
+                    </p>
+                  </>
+                ) : (
+                  <p className="stamp mt-2 font-display text-[clamp(3.5rem,14vw,6rem)] font-bold uppercase leading-[0.85]" style={{ "--sd": "650ms" } as React.CSSProperties}>
+                    {t.ticketArt.twoDays}
+                  </p>
+                )}
+                {priceRows.length > 0 ? (
+                  <dl className="mt-5 grid gap-1.5 text-sm" data-testid="price-list" aria-label={t.tickets.priceList}>
+                    {priceRows.map((p) => (
+                      <div key={p.code} className="flex items-baseline justify-between gap-3 border-b border-dashed border-ink/30 pb-1">
+                        <dt>{(t.admin.paymentsPage.packages as Record<string, string>)[p.code] ?? p.code}</dt>
+                        <dd className="ltr-iso font-display text-base font-semibold tabular-nums">{formatEgp(p.price_egp, locale)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : null}
               </div>
               <div className="ticket-notch border-t-[3px] border-dashed border-ink [--notch-bg:var(--color-indigo)]" />
               <div className="p-7 pt-6">
@@ -504,7 +529,7 @@ export default async function HomePage(props: PageProps<"/">) {
             <div key={k} className="flex shrink-0 items-center gap-8 pe-8 font-display text-2xl font-bold uppercase tracking-wide sm:text-3xl">
               {Array.from({ length: 4 }, (_, i) => (
                 <span key={i} className="flex items-center gap-8">
-                  <span>{t.common.free} · 0 EGP</span>
+                  <span>{t.ticketArt.twoDays} · {t.days.workshopShort} + {t.days.summitShort}</span>
                   <Sticker icon="ticket" className="size-10" rotate={-10} />
                   <span>{t.ticketArt.admitOne}</span>
                   <Sticker icon="bolt" className="size-9" rotate={10} />

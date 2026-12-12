@@ -1798,7 +1798,1604 @@ update public.events
  where slug = 'bousla-summit'
    and time_confirmed = false;
 
+
+-- ---------------------------------------------------------------------------
+-- 20261212000100_workshop_and_payments.sql
+-- ---------------------------------------------------------------------------
+
+-- Bousla Summit — workshop day, paid tickets and InstaPay payments
+--
+-- * A second event row (kind 'workshop', 30 Jan 2027 at UH-GAF) next to the
+--   summit (kind 'summit', 5 Feb 2027). Each day keeps its own capacity,
+--   windows, pickup points, check-ins and stats.
+-- * One QR for both days: a student's tickets for the two days share the same
+--   reference and admission token. Uniqueness is now per event, and the
+--   scanner resolves a token within the day being scanned.
+-- * faculties: the 7 workshop faculties; each workshop student picks one.
+-- * ticket_packages: the price list (8 combinations of days and buses).
+-- * orders: one booking = one order. Paid orders start "awaiting_payment"
+--   with a seat hold (48 h by default); the student uploads an InstaPay
+--   receipt ("in_review"); an admin approves ("paid", tickets become active)
+--   or rejects (back to awaiting payment with a fresh hold). Unpaid holds
+--   expire and release their seats.
+-- * Tickets waiting for payment have status 'pending_payment': they hold a
+--   seat but can't be scanned and show no QR.
+-- * Same security model as the earlier migrations: SECURITY DEFINER, empty
+--   search_path, service_role only, roles re-checked in the database.
+
+-- ---------------------------------------------------------------------------
+-- events: kind + allowed school years
+-- ---------------------------------------------------------------------------
+alter table public.events
+  add column kind text not null default 'summit' check (kind in ('summit', 'workshop')),
+  add column allowed_school_years text[];
+
+-- ---------------------------------------------------------------------------
+-- profiles: certificate type (nullable for profiles created before this)
+-- ---------------------------------------------------------------------------
+alter table public.profiles
+  add column certificate_type text
+    check (certificate_type is null or certificate_type in ('american', 'igcse', 'ib', 'thanaweya_amma', 'azhar'));
+
+grant update (certificate_type) on public.profiles to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- tickets: pending_payment status, per-event uniqueness of reference/token
+-- ---------------------------------------------------------------------------
+alter table public.tickets drop constraint tickets_status_check;
+alter table public.tickets add constraint tickets_status_check
+  check (status in ('active', 'checked_in', 'cancelled', 'revoked', 'pending_payment'));
+
+alter table public.tickets drop constraint tickets_reference_key;
+alter table public.tickets add constraint tickets_event_reference_unique unique (event_id, reference);
+alter table public.tickets drop constraint tickets_token_hash_unique;
+alter table public.tickets add constraint tickets_event_token_hash_unique unique (event_id, token_hash);
+create index tickets_reference_idx on public.tickets (reference);
+create index tickets_token_hash_idx on public.tickets (token_hash);
+
+-- Seats held: active, checked in, or waiting for payment.
+create or replace function private.allocated_seats(p_event_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)::integer from public.tickets t
+  where t.event_id = p_event_id and t.status in ('active', 'checked_in', 'pending_payment');
+$$;
+revoke all on function private.allocated_seats(uuid) from public;
+
+-- ---------------------------------------------------------------------------
+-- email_outbox: payment emails
+-- ---------------------------------------------------------------------------
+alter table public.email_outbox drop constraint email_outbox_kind_check;
+alter table public.email_outbox add constraint email_outbox_kind_check
+  check (kind in ('registration_confirmation', 'ticket_resend', 'payment_pending', 'payment_rejected'));
+
+-- ---------------------------------------------------------------------------
+-- faculties (workshop day)
+-- ---------------------------------------------------------------------------
+create table public.faculties (
+  id                 uuid primary key default gen_random_uuid(),
+  event_id           uuid not null references public.events (id) on delete cascade,
+  name_en            text not null check (char_length(btrim(name_en)) between 2 and 120),
+  name_ar            text not null check (char_length(btrim(name_ar)) between 2 and 120),
+  description_en     text check (description_en is null or char_length(description_en) <= 400),
+  description_ar     text check (description_ar is null or char_length(description_ar) <= 400),
+  -- One specialisation per line.
+  specialisations_en text check (specialisations_en is null or char_length(specialisations_en) <= 1000),
+  specialisations_ar text check (specialisations_ar is null or char_length(specialisations_ar) <= 1000),
+  -- Seat limit; null = no limit beyond the event capacity.
+  capacity           integer check (capacity is null or capacity between 0 and 100000),
+  sort_order         integer not null default 0 check (sort_order between 0 and 10000),
+  is_active          boolean not null default true,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  constraint faculties_id_event_unique unique (id, event_id)
+);
+
+create index faculties_event_idx on public.faculties (event_id, is_active, sort_order);
+create trigger faculties_touch before update on public.faculties
+  for each row execute function private.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- ticket_packages (price list)
+-- ---------------------------------------------------------------------------
+create table public.ticket_packages (
+  code               text primary key check (code ~ '^[a-z_]{3,40}$'),
+  includes_summit    boolean not null,
+  summit_bus         boolean not null,
+  includes_workshop  boolean not null,
+  workshop_bus       boolean not null,
+  price_egp          integer not null check (price_egp between 0 and 100000),
+  updated_at         timestamptz not null default now(),
+  constraint ticket_packages_combo_unique unique (includes_summit, summit_bus, includes_workshop, workshop_bus),
+  constraint ticket_packages_consistent check (
+    (includes_summit or includes_workshop)
+    and (includes_summit or not summit_bus)
+    and (includes_workshop or not workshop_bus)
+  )
+);
+create trigger ticket_packages_touch before update on public.ticket_packages
+  for each row execute function private.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- payment_settings (singleton): where students send InstaPay transfers
+-- ---------------------------------------------------------------------------
+create table public.payment_settings (
+  id                 boolean primary key default true check (id),
+  instapay_address   text check (instapay_address is null or char_length(instapay_address) <= 120),
+  account_name       text check (account_name is null or char_length(account_name) <= 120),
+  phone              text check (phone is null or phone ~ '^\+?[0-9 ]{6,20}$'),
+  notes_en           text check (notes_en is null or char_length(notes_en) <= 500),
+  notes_ar           text check (notes_ar is null or char_length(notes_ar) <= 500),
+  hold_hours         integer not null default 48 check (hold_hours between 1 and 336),
+  updated_at         timestamptz not null default now()
+);
+create trigger payment_settings_touch before update on public.payment_settings
+  for each row execute function private.touch_updated_at();
+insert into public.payment_settings (id) values (true) on conflict do nothing;
+
+-- ---------------------------------------------------------------------------
+-- orders
+-- ---------------------------------------------------------------------------
+create table public.orders (
+  id                   uuid primary key default gen_random_uuid(),
+  user_id              uuid not null references auth.users (id) on delete cascade,
+  -- What this order adds (a later order can add the other day).
+  includes_summit      boolean not null,
+  summit_bus           boolean not null,
+  includes_workshop    boolean not null,
+  workshop_bus         boolean not null,
+  amount_egp           integer not null check (amount_egp between 0 and 100000),
+  status               text not null check (status in ('awaiting_payment', 'in_review', 'paid', 'expired', 'cancelled')),
+  hold_expires_at      timestamptz,
+  receipt_path         text check (receipt_path is null or char_length(receipt_path) <= 300),
+  receipt_uploaded_at  timestamptz,
+  payer_note           text check (payer_note is null or char_length(payer_note) <= 200),
+  review_note          text check (review_note is null or char_length(review_note) <= 300),
+  reviewed_by          uuid references auth.users (id) on delete set null,
+  reviewed_at          timestamptz,
+  paid_at              timestamptz,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now()
+);
+
+create index orders_user_idx on public.orders (user_id, created_at desc);
+create index orders_status_idx on public.orders (status, created_at);
+-- At most one open (unpaid) order per student.
+create unique index orders_one_open_per_user on public.orders (user_id)
+  where status in ('awaiting_payment', 'in_review');
+create trigger orders_touch before update on public.orders
+  for each row execute function private.touch_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- registrations: order + faculty
+-- ---------------------------------------------------------------------------
+alter table public.registrations
+  add column order_id    uuid references public.orders (id) on delete set null,
+  add column faculty_id  uuid,
+  add constraint registrations_faculty_fk
+    foreign key (faculty_id, event_id) references public.faculties (id, event_id) on delete restrict;
+
+create index registrations_order_idx on public.registrations (order_id) where order_id is not null;
+create index registrations_faculty_idx on public.registrations (faculty_id) where faculty_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- RLS / grants
+-- ---------------------------------------------------------------------------
+alter table public.faculties        enable row level security;
+alter table public.ticket_packages  enable row level security;
+alter table public.payment_settings enable row level security;
+alter table public.orders           enable row level security;
+
+revoke all on table public.faculties, public.ticket_packages, public.payment_settings, public.orders
+  from anon, authenticated;
+grant all on table public.faculties, public.ticket_packages, public.payment_settings, public.orders
+  to service_role;
+
+-- Active faculties of published events and the price list are public.
+grant select on public.faculties, public.ticket_packages to anon, authenticated;
+
+create policy "Active faculties of published events are public"
+  on public.faculties for select
+  to anon, authenticated
+  using (
+    is_active
+    and exists (select 1 from public.events e where e.id = faculties.event_id and e.is_published)
+  );
+
+create policy "Price list is public"
+  on public.ticket_packages for select
+  to anon, authenticated
+  using (true);
+
+-- Students can read their own orders (never the receipt path).
+grant select (id, user_id, includes_summit, summit_bus, includes_workshop, workshop_bus, amount_egp,
+              status, hold_expires_at, receipt_uploaded_at, review_note, paid_at, created_at)
+  on public.orders to authenticated;
+
+create policy "Students read own orders"
+  on public.orders for select
+  to authenticated
+  using (user_id = (select auth.uid()));
+
+-- payment_settings: no client access (read on the server).
+
+-- ---------------------------------------------------------------------------
+-- Private storage bucket for receipt screenshots (Supabase only; skipped on
+-- plain PostgreSQL test databases). Files are written and read by the server
+-- with the service role; no client policies.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('storage.buckets') is not null then
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('payment-receipts', 'payment-receipts', false, 3145728,
+            array['image/jpeg', 'image/png', 'image/webp'])
+    on conflict (id) do nothing;
+  end if;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Internal helpers
+-- ---------------------------------------------------------------------------
+
+-- Price of a combination; null when the combination isn't sold.
+create or replace function private.package_price(
+  p_summit boolean, p_summit_bus boolean, p_workshop boolean, p_workshop_bus boolean
+)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select case
+    when not (p_summit or p_workshop) then 0
+    else (select tp.price_egp from public.ticket_packages tp
+           where tp.includes_summit = p_summit and tp.summit_bus = (p_summit and p_summit_bus)
+             and tp.includes_workshop = p_workshop and tp.workshop_bus = (p_workshop and p_workshop_bus))
+  end;
+$$;
+revoke all on function private.package_price(boolean, boolean, boolean, boolean) from public;
+
+-- Seats used in a faculty (tickets holding a seat).
+create or replace function private.faculty_seats(p_faculty_id uuid)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select count(*)::integer
+  from public.registrations r
+  join public.tickets t on t.registration_id = r.id
+  where r.faculty_id = p_faculty_id and t.status in ('active', 'checked_in', 'pending_payment');
+$$;
+revoke all on function private.faculty_seats(uuid) from public;
+
+-- Releases seats of unpaid orders whose hold ran out. Returns the count.
+create or replace function private.expire_order_holds()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ids uuid[];
+begin
+  with expired as (
+    update public.orders o
+       set status = 'expired'
+     where o.status = 'awaiting_payment' and o.hold_expires_at is not null and o.hold_expires_at <= now()
+    returning o.id
+  )
+  select coalesce(array_agg(id), '{}') into v_ids from expired;
+
+  if cardinality(v_ids) = 0 then
+    return 0;
+  end if;
+
+  update public.tickets t
+     set status = 'cancelled', status_reason = 'Payment not received in time',
+         status_changed_at = now(), status_changed_by = null
+    from public.registrations r
+   where t.registration_id = r.id and r.order_id = any (v_ids) and t.status = 'pending_payment';
+
+  update public.registrations r set status = 'cancelled'
+   where r.order_id = any (v_ids) and r.status = 'confirmed';
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  select null, 'order.expire', 'order', id::text, '{}'::jsonb from unnest(v_ids) as id;
+
+  return cardinality(v_ids);
+end;
+$$;
+revoke all on function private.expire_order_holds() from public;
+
+-- Validates the school year against an event's allowed list (null = any).
+create or replace function private.school_year_allowed(p_event_id uuid, p_school_year text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce((select e.allowed_school_years is null or p_school_year = any (e.allowed_school_years)
+                      from public.events e where e.id = p_event_id), false);
+$$;
+revoke all on function private.school_year_allowed(uuid, text) from public;
+
+-- Queues the student's confirmation email for each ticket of an order.
+create or replace function private.enqueue_order_confirmations(p_order_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  -- One email per order: it shows the shared QR and lists every day it covers.
+  insert into public.email_outbox (kind, user_id, ticket_id, to_email, locale, idempotency_key)
+  select 'registration_confirmation', t.user_id, t.id, p.email, p.preferred_locale, 'confirmation:' || t.id::text
+  from public.registrations r
+  join public.tickets t on t.registration_id = r.id
+  join public.profiles p on p.id = t.user_id
+  join public.events e on e.id = r.event_id
+  where r.order_id = p_order_id and t.status = 'active'
+  order by e.starts_at nulls last, e.kind desc
+  limit 1
+  on conflict (idempotency_key) do nothing;
+$$;
+revoke all on function private.enqueue_order_confirmations(uuid) from public;
+
+-- First ticket of an order (earliest day), used for payment emails.
+create or replace function private.order_primary_ticket(p_order_id uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select t.id
+  from public.registrations r
+  join public.tickets t on t.registration_id = r.id
+  join public.events e on e.id = r.event_id
+  where r.order_id = p_order_id
+  order by e.starts_at nulls last, e.kind desc
+  limit 1;
+$$;
+revoke all on function private.order_primary_ticket(uuid) from public;
+
+-- ---------------------------------------------------------------------------
+-- book_tickets: one booking for the summit, the workshop day or both.
+--
+-- Transactional: expires stale holds, locks the event rows (fixed order),
+-- validates windows, grades, capacity, faculty and transport, prices the
+-- booking from ticket_packages, and creates the order, registrations,
+-- tickets (sharing one reference + admission token) and outbox rows.
+--
+-- A student who already holds a ticket for one day can add the other day;
+-- they pay the difference between the combined package and what they hold.
+--
+-- Outcomes: booked | already_registered | pending_order | nothing_selected |
+--   closed | sold_out | grade_not_allowed | faculty_required |
+--   invalid_faculty | faculty_full | transport_required | invalid_transport |
+--   package_unavailable | event_not_found | retry
+-- Each failure carries `day` ('summit' | 'workshop') where it applies.
+-- ---------------------------------------------------------------------------
+create or replace function public.book_tickets(
+  p_user_id             uuid,
+  p_email               text,
+  p_summit_event_id     uuid,
+  p_workshop_event_id   uuid,
+  p_want_summit         boolean,
+  p_want_workshop       boolean,
+  p_full_name           text,
+  p_school_name         text,
+  p_school_year         text,
+  p_certificate_type    text,
+  p_governorate         text,
+  p_phone               text,
+  p_locale              text,
+  p_marketing_opt_in    boolean,
+  p_privacy_ack         boolean,
+  p_summit_bus          boolean,
+  p_summit_point_id     uuid,
+  p_workshop_bus        boolean,
+  p_workshop_point_id   uuid,
+  p_faculty_id          uuid,
+  p_reference           text,
+  p_token_hash          bytea,
+  p_token_ciphertext    text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_want_s     boolean := coalesce(p_want_summit, false);
+  v_want_w     boolean := coalesce(p_want_workshop, false);
+  v_day        text;
+  v_event      public.events%rowtype;
+  v_event_id   uuid;
+  v_open       record;
+  v_existing   record;
+  v_has_s      boolean := false;
+  v_has_w      boolean := false;
+  v_has_s_bus  boolean := false;
+  v_has_w_bus  boolean := false;
+  v_s_needs    boolean;
+  v_s_point    uuid;
+  v_w_needs    boolean;
+  v_w_point    uuid;
+  v_check      text;
+  v_faculty    public.faculties%rowtype;
+  v_new_price  integer;
+  v_old_price  integer;
+  v_amount     integer;
+  v_hold       integer;
+  v_order      uuid;
+  v_reg        uuid;
+  v_ticket     uuid;
+  v_ref        text := p_reference;
+  v_hash       bytea := p_token_hash;
+  v_cipher     text := p_token_ciphertext;
+  v_status     text;
+  v_expires    timestamptz;
+begin
+  if p_user_id is null or p_email is null then
+    raise exception 'missing required argument' using errcode = '22023';
+  end if;
+  if p_privacy_ack is not true then
+    raise exception 'privacy acknowledgement required' using errcode = '22023';
+  end if;
+  if not exists (select 1 from auth.users u where u.id = p_user_id) then
+    raise exception 'unknown user' using errcode = '22023';
+  end if;
+  if not (v_want_s or v_want_w) then
+    return jsonb_build_object('outcome', 'nothing_selected');
+  end if;
+  if (v_want_s and p_summit_event_id is null) or (v_want_w and p_workshop_event_id is null) then
+    return jsonb_build_object('outcome', 'event_not_found', 'day', case when v_want_s and p_summit_event_id is null then 'summit' else 'workshop' end);
+  end if;
+
+  perform private.expire_order_holds();
+
+  -- Lock the event rows in a fixed order (same order everywhere) so
+  -- concurrent bookings for either day serialise without deadlocks.
+  perform 1 from public.events e
+   where e.id in (p_summit_event_id, p_workshop_event_id)
+   order by e.id
+   for update;
+
+  if exists (select 1 from public.orders o where o.user_id = p_user_id and o.status in ('awaiting_payment', 'in_review')) then
+    return jsonb_build_object('outcome', 'pending_order',
+      'order_id', (select o.id from public.orders o where o.user_id = p_user_id and o.status in ('awaiting_payment', 'in_review') limit 1));
+  end if;
+
+  -- What the student already holds, per day. Registrations whose unpaid
+  -- order expired or was cancelled are cleared so the day can be booked again.
+  foreach v_day in array array['summit', 'workshop'] loop
+    v_event_id := case v_day when 'summit' then p_summit_event_id else p_workshop_event_id end;
+    continue when v_event_id is null;
+
+    delete from public.registrations r
+     using public.orders o
+     where r.event_id = v_event_id and r.user_id = p_user_id
+       and o.id = r.order_id and o.status in ('expired', 'cancelled');
+
+    select r.id, r.needs_transport, t.status, t.reference, t.token_hash, t.token_ciphertext
+      into v_existing
+      from public.registrations r
+      join public.tickets t on t.registration_id = r.id
+     where r.event_id = v_event_id and r.user_id = p_user_id;
+
+    if found then
+      if (v_day = 'summit' and v_want_s) or (v_day = 'workshop' and v_want_w) then
+        return jsonb_build_object('outcome', 'already_registered', 'day', v_day, 'ticket_status', v_existing.status);
+      end if;
+      if v_existing.status in ('active', 'checked_in') then
+        if v_day = 'summit' then
+          v_has_s := true;
+          v_has_s_bus := coalesce(v_existing.needs_transport, false);
+        else
+          v_has_w := true;
+          v_has_w_bus := coalesce(v_existing.needs_transport, false);
+        end if;
+        -- Reuse the existing ticket's reference and admission token: one QR.
+        v_ref := v_existing.reference;
+        v_hash := v_existing.token_hash;
+        v_cipher := v_existing.token_ciphertext;
+      end if;
+    end if;
+  end loop;
+
+  -- Per-day checks.
+  foreach v_day in array array['summit', 'workshop'] loop
+    continue when (v_day = 'summit' and not v_want_s) or (v_day = 'workshop' and not v_want_w);
+    v_event_id := case v_day when 'summit' then p_summit_event_id else p_workshop_event_id end;
+
+    select * into v_event from public.events e where e.id = v_event_id and e.is_published;
+    if not found then
+      return jsonb_build_object('outcome', 'event_not_found', 'day', v_day);
+    end if;
+    if not v_event.registration_open
+       or (v_event.registration_opens_at is not null and now() < v_event.registration_opens_at)
+       or (v_event.registration_closes_at is not null and now() >= v_event.registration_closes_at) then
+      return jsonb_build_object('outcome', 'closed', 'day', v_day);
+    end if;
+    if not private.school_year_allowed(v_event_id, p_school_year) then
+      return jsonb_build_object('outcome', 'grade_not_allowed', 'day', v_day);
+    end if;
+    if private.allocated_seats(v_event_id) >= v_event.capacity then
+      return jsonb_build_object('outcome', 'sold_out', 'day', v_day);
+    end if;
+
+    -- Transport: asked only when the day has active pickup points.
+    if exists (select 1 from public.transport_points tp where tp.event_id = v_event_id and tp.is_active) then
+      v_check := private.check_transport_choice(
+        v_event_id,
+        case v_day when 'summit' then p_summit_bus else p_workshop_bus end,
+        case v_day when 'summit' then p_summit_point_id else p_workshop_point_id end);
+      if v_check = 'required' then
+        return jsonb_build_object('outcome', 'transport_required', 'day', v_day);
+      elsif v_check = 'invalid' then
+        return jsonb_build_object('outcome', 'invalid_transport', 'day', v_day);
+      end if;
+      if v_day = 'summit' then
+        v_s_needs := p_summit_bus;
+        v_s_point := case when p_summit_bus then p_summit_point_id end;
+      else
+        v_w_needs := p_workshop_bus;
+        v_w_point := case when p_workshop_bus then p_workshop_point_id end;
+      end if;
+    end if;
+
+    -- Faculty: required on a day that offers faculties.
+    if exists (select 1 from public.faculties f where f.event_id = v_event_id and f.is_active) then
+      if p_faculty_id is null then
+        return jsonb_build_object('outcome', 'faculty_required', 'day', v_day);
+      end if;
+      select * into v_faculty from public.faculties f
+       where f.id = p_faculty_id and f.event_id = v_event_id and f.is_active;
+      if not found then
+        return jsonb_build_object('outcome', 'invalid_faculty', 'day', v_day);
+      end if;
+      if v_faculty.capacity is not null and private.faculty_seats(v_faculty.id) >= v_faculty.capacity then
+        return jsonb_build_object('outcome', 'faculty_full', 'day', v_day);
+      end if;
+    end if;
+  end loop;
+
+  -- Price: the combined package minus what the student already holds.
+  v_new_price := private.package_price(
+    v_has_s or v_want_s, case when v_want_s then coalesce(v_s_needs, false) else v_has_s_bus end,
+    v_has_w or v_want_w, case when v_want_w then coalesce(v_w_needs, false) else v_has_w_bus end);
+  v_old_price := private.package_price(v_has_s, v_has_s_bus, v_has_w, v_has_w_bus);
+  if v_new_price is null or v_old_price is null then
+    return jsonb_build_object('outcome', 'package_unavailable');
+  end if;
+  v_amount := greatest(v_new_price - v_old_price, 0);
+
+  select ps.hold_hours into v_hold from public.payment_settings ps where ps.id;
+  v_hold := coalesce(v_hold, 48);
+  v_status := case when v_amount = 0 then 'active' else 'pending_payment' end;
+  v_expires := case when v_amount = 0 then null else now() + make_interval(hours => v_hold) end;
+
+  begin
+    insert into public.profiles as p (
+      id, email, full_name, school_name, school_year, certificate_type, governorate, phone,
+      preferred_locale, marketing_opt_in, privacy_ack_at
+    ) values (
+      p_user_id, p_email, btrim(p_full_name), btrim(p_school_name), p_school_year, p_certificate_type,
+      p_governorate, nullif(btrim(coalesce(p_phone, '')), ''),
+      coalesce(p_locale, 'en'), coalesce(p_marketing_opt_in, false), now()
+    )
+    on conflict (id) do update set
+      email            = excluded.email,
+      full_name        = excluded.full_name,
+      school_name      = excluded.school_name,
+      school_year      = excluded.school_year,
+      certificate_type = excluded.certificate_type,
+      governorate      = excluded.governorate,
+      phone            = excluded.phone,
+      preferred_locale = excluded.preferred_locale,
+      marketing_opt_in = excluded.marketing_opt_in,
+      privacy_ack_at   = now();
+
+    insert into public.orders (user_id, includes_summit, summit_bus, includes_workshop, workshop_bus,
+                               amount_egp, status, hold_expires_at, paid_at)
+    values (p_user_id, v_want_s, v_want_s and coalesce(v_s_needs, false), v_want_w, v_want_w and coalesce(v_w_needs, false),
+            v_amount, case when v_amount = 0 then 'paid' else 'awaiting_payment' end, v_expires,
+            case when v_amount = 0 then now() end)
+    returning id into v_order;
+
+    foreach v_day in array array['summit', 'workshop'] loop
+      continue when (v_day = 'summit' and not v_want_s) or (v_day = 'workshop' and not v_want_w);
+      v_event_id := case v_day when 'summit' then p_summit_event_id else p_workshop_event_id end;
+
+      insert into public.registrations (event_id, user_id, order_id, faculty_id,
+                                        needs_transport, transport_point_id, transport_updated_at)
+      values (
+        v_event_id, p_user_id, v_order,
+        case when v_day = 'workshop' and exists (select 1 from public.faculties f where f.event_id = v_event_id and f.is_active)
+             then p_faculty_id end,
+        case v_day when 'summit' then v_s_needs else v_w_needs end,
+        case v_day when 'summit' then v_s_point else v_w_point end,
+        case when (case v_day when 'summit' then v_s_needs else v_w_needs end) is null then null else now() end
+      )
+      returning id into v_reg;
+
+      insert into public.tickets (registration_id, event_id, user_id, reference, token_hash, token_ciphertext, status)
+      values (v_reg, v_event_id, p_user_id, v_ref, v_hash, v_cipher, v_status)
+      returning id into v_ticket;
+    end loop;
+
+    if v_amount = 0 then
+      perform private.enqueue_order_confirmations(v_order);
+    else
+      insert into public.email_outbox (kind, user_id, ticket_id, to_email, locale, idempotency_key)
+      values ('payment_pending', p_user_id, private.order_primary_ticket(v_order), p_email,
+              coalesce(p_locale, 'en'), 'payment_pending:' || v_order::text);
+    end if;
+  exception
+    when unique_violation then
+      -- Reference/token collisions (fresh values only); the caller retries.
+      return jsonb_build_object('outcome', 'retry');
+  end;
+
+  return jsonb_build_object(
+    'outcome', 'booked',
+    'order_id', v_order,
+    'amount_egp', v_amount,
+    'order_status', case when v_amount = 0 then 'paid' else 'awaiting_payment' end,
+    'reference', v_ref,
+    'hold_expires_at', v_expires
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- submit_payment_receipt: the owner attaches (or replaces) their InstaPay
+-- receipt. Outcomes: submitted | not_found | expired | invalid_state
+-- ---------------------------------------------------------------------------
+create or replace function public.submit_payment_receipt(
+  p_user_id       uuid,
+  p_order_id      uuid,
+  p_receipt_path  text,
+  p_payer_note    text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order public.orders%rowtype;
+begin
+  if p_receipt_path is null or p_receipt_path !~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[A-Za-z0-9._-]{1,80}$' then
+    raise exception 'invalid receipt path' using errcode = '22023';
+  end if;
+
+  perform private.expire_order_holds();
+
+  select * into v_order from public.orders o where o.id = p_order_id and o.user_id = p_user_id for update;
+  if not found then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+  -- Receipts are stored under <user id>/<order id>/.
+  if split_part(p_receipt_path, '/', 1) <> p_user_id::text or split_part(p_receipt_path, '/', 2) <> p_order_id::text then
+    raise exception 'receipt path does not belong to this order' using errcode = '22023';
+  end if;
+  if v_order.status = 'expired' then
+    return jsonb_build_object('outcome', 'expired');
+  end if;
+  if v_order.status not in ('awaiting_payment', 'in_review') then
+    return jsonb_build_object('outcome', 'invalid_state', 'order_status', v_order.status);
+  end if;
+
+  update public.orders
+     set status = 'in_review',
+         receipt_path = p_receipt_path,
+         receipt_uploaded_at = now(),
+         payer_note = nullif(btrim(coalesce(p_payer_note, '')), ''),
+         -- The seat stays held while an organiser checks the receipt.
+         hold_expires_at = null
+   where id = v_order.id;
+
+  return jsonb_build_object('outcome', 'submitted', 'previous_path', v_order.receipt_path);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- review_order (admin): approve | reject | cancel
+--  approve: awaiting_payment / in_review -> paid; tickets become active and
+--           confirmation emails are queued.
+--  reject:  in_review -> awaiting_payment with a fresh hold and a note; the
+--           student uploads a new receipt.
+--  cancel:  awaiting_payment / in_review -> cancelled; seats released.
+-- Outcomes: updated | forbidden | not_found | invalid_state | note_required
+-- ---------------------------------------------------------------------------
+create or replace function public.review_order(
+  p_admin_id  uuid,
+  p_order_id  uuid,
+  p_action    text,
+  p_note      text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_order   public.orders%rowtype;
+  v_note    text := nullif(btrim(coalesce(p_note, '')), '');
+  v_hold    integer;
+  v_status  text;
+begin
+  if not private.has_role(p_admin_id, array['admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  if p_action not in ('approve', 'reject', 'cancel') then
+    raise exception 'invalid action' using errcode = '22023';
+  end if;
+
+  perform private.expire_order_holds();
+
+  select * into v_order from public.orders o where o.id = p_order_id for update;
+  if not found then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+
+  if p_action = 'approve' then
+    if v_order.status not in ('awaiting_payment', 'in_review') then
+      return jsonb_build_object('outcome', 'invalid_state', 'order_status', v_order.status);
+    end if;
+    update public.orders
+       set status = 'paid', paid_at = now(), hold_expires_at = null,
+           reviewed_by = p_admin_id, reviewed_at = now(), review_note = v_note
+     where id = v_order.id;
+    update public.tickets t
+       set status = 'active', status_changed_at = now(), status_changed_by = p_admin_id
+      from public.registrations r
+     where t.registration_id = r.id and r.order_id = v_order.id and t.status = 'pending_payment';
+    perform private.enqueue_order_confirmations(v_order.id);
+    v_status := 'paid';
+
+  elsif p_action = 'reject' then
+    if v_order.status <> 'in_review' then
+      return jsonb_build_object('outcome', 'invalid_state', 'order_status', v_order.status);
+    end if;
+    if v_note is null then
+      return jsonb_build_object('outcome', 'note_required');
+    end if;
+    select ps.hold_hours into v_hold from public.payment_settings ps where ps.id;
+    update public.orders
+       set status = 'awaiting_payment', receipt_path = null, receipt_uploaded_at = null,
+           hold_expires_at = now() + make_interval(hours => coalesce(v_hold, 48)),
+           reviewed_by = p_admin_id, reviewed_at = now(), review_note = v_note
+     where id = v_order.id;
+    insert into public.email_outbox (kind, user_id, ticket_id, to_email, locale, idempotency_key, requested_by)
+    select 'payment_rejected', p.id, private.order_primary_ticket(v_order.id), p.email, p.preferred_locale,
+           'payment_rejected:' || v_order.id::text || ':' || gen_random_uuid()::text, p_admin_id
+      from public.profiles p where p.id = v_order.user_id;
+    v_status := 'awaiting_payment';
+
+  else
+    if v_order.status not in ('awaiting_payment', 'in_review') then
+      return jsonb_build_object('outcome', 'invalid_state', 'order_status', v_order.status);
+    end if;
+    update public.orders
+       set status = 'cancelled', hold_expires_at = null,
+           reviewed_by = p_admin_id, reviewed_at = now(), review_note = v_note
+     where id = v_order.id;
+    update public.tickets t
+       set status = 'cancelled', status_reason = coalesce(v_note, 'Booking cancelled'),
+           status_changed_at = now(), status_changed_by = p_admin_id
+      from public.registrations r
+     where t.registration_id = r.id and r.order_id = v_order.id and t.status = 'pending_payment';
+    update public.registrations set status = 'cancelled' where order_id = v_order.id;
+    v_status := 'cancelled';
+  end if;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_admin_id, 'order.' || p_action, 'order', v_order.id::text,
+          jsonb_build_object('from', v_order.status, 'to', v_status, 'amount_egp', v_order.amount_egp,
+                             'note', v_note, 'receipt_path', v_order.receipt_path));
+
+  return jsonb_build_object('outcome', 'updated', 'order_status', v_status, 'receipt_path', v_order.receipt_path);
+end;
+$$;
+
+-- Public wrapper for the cron worker / admin pages.
+create or replace function public.expire_order_holds()
+returns integer
+language sql
+security definer
+set search_path = ''
+as $$
+  select private.expire_order_holds();
+$$;
+
+-- ---------------------------------------------------------------------------
+-- set_ticket_status (v2): unpaid tickets can't be reactivated or revoked
+-- here (orders are handled in /admin/payments).
+-- ---------------------------------------------------------------------------
+create or replace function public.set_ticket_status(
+  p_admin_id   uuid,
+  p_ticket_id  uuid,
+  p_action     text,
+  p_reason     text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ticket     public.tickets%rowtype;
+  v_event      public.events%rowtype;
+  v_event_id   uuid;
+  v_new_status text;
+  v_order_ok   boolean;
+begin
+  if not private.has_role(p_admin_id, array['admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  if p_action not in ('revoke', 'cancel', 'reactivate') then
+    raise exception 'invalid action' using errcode = '22023';
+  end if;
+
+  select t.event_id into v_event_id from public.tickets t where t.id = p_ticket_id;
+  if v_event_id is null then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+
+  select * into v_event from public.events e where e.id = v_event_id for update;
+  select * into v_ticket from public.tickets t where t.id = p_ticket_id for update;
+
+  if p_action in ('revoke', 'cancel') then
+    if v_ticket.status <> 'active' then
+      return jsonb_build_object('outcome', 'invalid_transition', 'ticket_status', v_ticket.status);
+    end if;
+    v_new_status := case p_action when 'revoke' then 'revoked' else 'cancelled' end;
+  else
+    if v_ticket.status not in ('revoked', 'cancelled') then
+      return jsonb_build_object('outcome', 'invalid_transition', 'ticket_status', v_ticket.status);
+    end if;
+    -- Only tickets that were paid for (or free) can come back.
+    select coalesce(o.status = 'paid', true) into v_order_ok
+      from public.registrations r left join public.orders o on o.id = r.order_id
+     where r.id = v_ticket.registration_id;
+    if not coalesce(v_order_ok, true) then
+      return jsonb_build_object('outcome', 'invalid_transition', 'ticket_status', v_ticket.status, 'reason', 'unpaid');
+    end if;
+    if private.allocated_seats(v_event.id) >= v_event.capacity then
+      return jsonb_build_object('outcome', 'sold_out');
+    end if;
+    v_new_status := 'active';
+  end if;
+
+  update public.tickets
+     set status = v_new_status,
+         status_reason = nullif(btrim(coalesce(p_reason, '')), ''),
+         status_changed_at = now(),
+         status_changed_by = p_admin_id
+   where id = v_ticket.id;
+
+  update public.registrations
+     set status = case when v_new_status = 'active' then 'confirmed' else 'cancelled' end
+   where id = v_ticket.registration_id;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_admin_id, 'ticket.' || p_action, 'ticket', v_ticket.id::text,
+          jsonb_build_object('reference', v_ticket.reference,
+                             'from', v_ticket.status, 'to', v_new_status,
+                             'reason', nullif(btrim(coalesce(p_reason, '')), '')));
+
+  return jsonb_build_object('outcome', 'updated', 'ticket_status', v_new_status);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Scanner: tickets are resolved within the day being scanned. The summary
+-- tells staff which days the QR covers, the faculty and the pickup point.
+-- New outcome: unpaid (pending_payment). wrong_event = the QR is real but
+-- not for this day.
+-- ---------------------------------------------------------------------------
+create or replace function private.ticket_summary(p_ticket_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'ticket_id', t.id,
+    'reference', t.reference,
+    'ticket_status', t.status,
+    'full_name', p.full_name,
+    'school_year', p.school_year,
+    'checked_in_at', c.checked_in_at,
+    'faculty_en', f.name_en,
+    'faculty_ar', f.name_ar,
+    'needs_transport', r.needs_transport,
+    'pickup_en', tp.name_en,
+    'pickup_ar', tp.name_ar,
+    'days', (
+      select coalesce(jsonb_agg(e2.kind order by e2.starts_at nulls last), '[]'::jsonb)
+      from public.tickets t2
+      join public.events e2 on e2.id = t2.event_id
+      where t2.user_id = t.user_id and t2.token_hash = t.token_hash
+        and t2.status in ('active', 'checked_in')
+    )
+  )
+  from public.tickets t
+  join public.profiles p on p.id = t.user_id
+  join public.registrations r on r.id = t.registration_id
+  left join public.faculties f on f.id = r.faculty_id
+  left join public.transport_points tp on tp.id = r.transport_point_id
+  left join public.check_ins c on c.ticket_id = t.id
+  where t.id = p_ticket_id;
+$$;
+revoke all on function private.ticket_summary(uuid) from public;
+
+-- Finds the ticket for this day; reports wrong_event when the code exists
+-- only for another day. Returns the ticket id or an outcome.
+create or replace function private.resolve_scan(p_event_id uuid, p_token_hash bytea, p_reference text)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  if p_token_hash is not null then
+    select t.id into v_id from public.tickets t where t.token_hash = p_token_hash and t.event_id = p_event_id;
+    if v_id is null then
+      return jsonb_build_object('outcome',
+        case when exists (select 1 from public.tickets t where t.token_hash = p_token_hash) then 'wrong_event' else 'invalid' end);
+    end if;
+  else
+    select t.id into v_id from public.tickets t where t.reference = upper(btrim(p_reference)) and t.event_id = p_event_id;
+    if v_id is null then
+      return jsonb_build_object('outcome',
+        case when exists (select 1 from public.tickets t where t.reference = upper(btrim(p_reference))) then 'wrong_event' else 'invalid' end);
+    end if;
+  end if;
+  return jsonb_build_object('ticket_id', v_id);
+end;
+$$;
+revoke all on function private.resolve_scan(uuid, bytea, text) from public;
+
+-- Summary for a code that belongs to another day (so staff can say which).
+create or replace function private.other_day_summary(p_token_hash bytea, p_reference text)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select private.ticket_summary(t.id)
+  from public.tickets t
+  where (p_token_hash is not null and t.token_hash = p_token_hash)
+     or (p_token_hash is null and t.reference = upper(btrim(p_reference)))
+  order by t.created_at
+  limit 1;
+$$;
+revoke all on function private.other_day_summary(bytea, text) from public;
+
+create or replace function public.lookup_ticket(
+  p_staff_id    uuid,
+  p_event_id    uuid,
+  p_token_hash  bytea,
+  p_reference   text
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_resolved jsonb;
+  v_ticket   public.tickets%rowtype;
+begin
+  if not private.has_role(p_staff_id, array['staff', 'admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  if (p_token_hash is null) = (p_reference is null) then
+    raise exception 'provide exactly one of token hash or reference' using errcode = '22023';
+  end if;
+
+  v_resolved := private.resolve_scan(p_event_id, p_token_hash, p_reference);
+  if v_resolved ? 'outcome' then
+    if v_resolved ->> 'outcome' = 'wrong_event' then
+      return coalesce(private.other_day_summary(p_token_hash, p_reference), '{}'::jsonb) || v_resolved;
+    end if;
+    return v_resolved;
+  end if;
+  select * into v_ticket from public.tickets t where t.id = (v_resolved ->> 'ticket_id')::uuid;
+
+  return private.ticket_summary(v_ticket.id) || jsonb_build_object(
+    'outcome',
+    case v_ticket.status
+      when 'active' then 'valid'
+      when 'checked_in' then 'already_checked_in'
+      when 'pending_payment' then 'unpaid'
+      else v_ticket.status
+    end
+  );
+end;
+$$;
+
+create or replace function public.approve_check_in(
+  p_staff_id    uuid,
+  p_event_id    uuid,
+  p_token_hash  bytea,
+  p_reference   text,
+  p_method      text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_resolved jsonb;
+  v_ticket   public.tickets%rowtype;
+  v_event    public.events%rowtype;
+  v_checkin  public.check_ins%rowtype;
+begin
+  if not private.has_role(p_staff_id, array['staff', 'admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  if (p_token_hash is null) = (p_reference is null) then
+    raise exception 'provide exactly one of token hash or reference' using errcode = '22023';
+  end if;
+  if p_method not in ('qr', 'manual') then
+    raise exception 'invalid method' using errcode = '22023';
+  end if;
+
+  v_resolved := private.resolve_scan(p_event_id, p_token_hash, p_reference);
+  if v_resolved ? 'outcome' then
+    if v_resolved ->> 'outcome' = 'wrong_event' then
+      return coalesce(private.other_day_summary(p_token_hash, p_reference), '{}'::jsonb) || v_resolved;
+    end if;
+    return v_resolved;
+  end if;
+  select * into v_ticket from public.tickets t where t.id = (v_resolved ->> 'ticket_id')::uuid for update;
+
+  if v_ticket.status = 'checked_in' then
+    return private.ticket_summary(v_ticket.id) || jsonb_build_object('outcome', 'already_checked_in');
+  end if;
+  if v_ticket.status = 'pending_payment' then
+    return private.ticket_summary(v_ticket.id) || jsonb_build_object('outcome', 'unpaid');
+  end if;
+  if v_ticket.status in ('cancelled', 'revoked') then
+    return private.ticket_summary(v_ticket.id) || jsonb_build_object('outcome', v_ticket.status);
+  end if;
+
+  select * into v_event from public.events e where e.id = v_ticket.event_id;
+  if (v_event.checkin_opens_at is not null and now() < v_event.checkin_opens_at)
+     or (v_event.checkin_closes_at is not null and now() >= v_event.checkin_closes_at) then
+    return private.ticket_summary(v_ticket.id) || jsonb_build_object('outcome', 'outside_window');
+  end if;
+
+  insert into public.check_ins (ticket_id, event_id, staff_id, method)
+  values (v_ticket.id, v_ticket.event_id, p_staff_id, p_method)
+  on conflict on constraint check_ins_one_per_ticket do nothing
+  returning * into v_checkin;
+
+  if v_checkin.id is null then
+    return private.ticket_summary(v_ticket.id) || jsonb_build_object('outcome', 'already_checked_in');
+  end if;
+
+  update public.tickets
+     set status = 'checked_in', status_changed_at = now(), status_changed_by = p_staff_id
+   where id = v_ticket.id;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_staff_id, 'checkin.approve', 'ticket', v_ticket.id::text,
+          jsonb_build_object('reference', v_ticket.reference, 'method', p_method, 'event_id', v_ticket.event_id));
+
+  return private.ticket_summary(v_ticket.id) || jsonb_build_object('outcome', 'approved');
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- set_transport_choice (v3): the bus is part of the paid package, so a
+-- student can only switch pickup point while already on the bus. Admins can
+-- change anything.
+-- New outcome: bus_locked
+-- ---------------------------------------------------------------------------
+create or replace function public.set_transport_choice(
+  p_actor_id            uuid,
+  p_registration_id     uuid,
+  p_needs_transport     boolean,
+  p_transport_point_id  uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_reg       public.registrations%rowtype;
+  v_event     public.events%rowtype;
+  v_status    text;
+  v_is_admin  boolean;
+  v_check     text;
+  v_point     uuid;
+begin
+  select * into v_reg from public.registrations r where r.id = p_registration_id for update;
+  if not found then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+
+  v_is_admin := private.has_role(p_actor_id, array['admin']);
+  if v_reg.user_id <> p_actor_id and not v_is_admin then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+
+  select * into v_event from public.events e where e.id = v_reg.event_id;
+  select t.status into v_status from public.tickets t where t.registration_id = v_reg.id;
+
+  if not v_is_admin and (
+       v_status not in ('active', 'pending_payment')
+       or (v_event.checkin_opens_at is not null and now() >= v_event.checkin_opens_at)
+       or (v_event.starts_at is not null and now() >= v_event.starts_at)
+     ) then
+    return jsonb_build_object('outcome', 'locked');
+  end if;
+  if not v_is_admin and (v_reg.needs_transport is not true or p_needs_transport is not true) then
+    return jsonb_build_object('outcome', 'bus_locked');
+  end if;
+
+  v_check := private.check_transport_choice(v_reg.event_id, p_needs_transport, p_transport_point_id);
+  if v_check = 'invalid' and p_needs_transport and p_transport_point_id = v_reg.transport_point_id then
+    v_check := 'ok';
+  end if;
+  if v_check = 'required' then
+    return jsonb_build_object('outcome', 'transport_required');
+  elsif v_check = 'invalid' then
+    return jsonb_build_object('outcome', 'invalid_transport');
+  end if;
+  v_point := case when p_needs_transport then p_transport_point_id else null end;
+
+  update public.registrations
+     set needs_transport = p_needs_transport,
+         transport_point_id = v_point,
+         transport_updated_at = now()
+   where id = v_reg.id;
+
+  if p_actor_id <> v_reg.user_id then
+    insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+    values (p_actor_id, 'transport.set_choice', 'registration', v_reg.id::text,
+            jsonb_build_object('from_point', v_reg.transport_point_id, 'to_point', v_point,
+                               'needs_transport', p_needs_transport));
+  end if;
+
+  return jsonb_build_object('outcome', 'updated');
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- event_stats (v2): adds seats waiting for payment.
+-- ---------------------------------------------------------------------------
+create or replace function public.event_stats(p_event_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'registrations', (select count(*) from public.registrations r where r.event_id = p_event_id),
+    'active',        count(*) filter (where t.status = 'active'),
+    'checked_in',    count(*) filter (where t.status = 'checked_in'),
+    'cancelled',     count(*) filter (where t.status = 'cancelled'),
+    'revoked',       count(*) filter (where t.status = 'revoked'),
+    'pending_payment', count(*) filter (where t.status = 'pending_payment'),
+    'capacity',      (select e.capacity from public.events e where e.id = p_event_id),
+    'remaining',     greatest((select e.capacity from public.events e where e.id = p_event_id)
+                              - count(*) filter (where t.status in ('active', 'checked_in', 'pending_payment')), 0),
+    'email_failed',  (select count(*) from public.email_outbox o
+                       join public.tickets t2 on t2.id = o.ticket_id
+                      where t2.event_id = p_event_id and o.status = 'failed')
+  )
+  from public.tickets t
+  where t.event_id = p_event_id;
+$$;
+
+-- Payment totals for the admin overview.
+create or replace function public.payment_stats()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'awaiting_payment', count(*) filter (where o.status = 'awaiting_payment'),
+    'in_review',        count(*) filter (where o.status = 'in_review'),
+    'paid',             count(*) filter (where o.status = 'paid' and o.amount_egp > 0),
+    'revenue_egp',      coalesce(sum(o.amount_egp) filter (where o.status = 'paid'), 0),
+    'pending_egp',      coalesce(sum(o.amount_egp) filter (where o.status in ('awaiting_payment', 'in_review')), 0)
+  )
+  from public.orders o;
+$$;
+
+-- Seats taken per faculty (holding a seat).
+create or replace function public.faculty_summary(p_event_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(jsonb_object_agg(s.faculty_id::text, s.n), '{}'::jsonb)
+  from (
+    select r.faculty_id, count(*) as n
+    from public.registrations r
+    join public.tickets t on t.registration_id = r.id
+    where r.event_id = p_event_id and r.faculty_id is not null
+      and t.status in ('active', 'checked_in', 'pending_payment')
+    group by r.faculty_id
+  ) s;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin: faculties, prices, payment settings
+-- ---------------------------------------------------------------------------
+create or replace function public.save_faculty(
+  p_admin_id    uuid,
+  p_event_id    uuid,
+  p_faculty_id  uuid,
+  p_data        jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  if not private.has_role(p_admin_id, array['admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  if not exists (select 1 from public.events e where e.id = p_event_id) then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+
+  if p_faculty_id is null then
+    insert into public.faculties (event_id, name_en, name_ar, description_en, description_ar,
+                                  specialisations_en, specialisations_ar, capacity, sort_order, is_active)
+    values (
+      p_event_id,
+      btrim(p_data ->> 'name_en'),
+      btrim(p_data ->> 'name_ar'),
+      nullif(btrim(coalesce(p_data ->> 'description_en', '')), ''),
+      nullif(btrim(coalesce(p_data ->> 'description_ar', '')), ''),
+      nullif(btrim(coalesce(p_data ->> 'specialisations_en', '')), ''),
+      nullif(btrim(coalesce(p_data ->> 'specialisations_ar', '')), ''),
+      (p_data ->> 'capacity')::integer,
+      coalesce((p_data ->> 'sort_order')::integer, 0),
+      coalesce((p_data ->> 'is_active')::boolean, true)
+    )
+    returning id into v_id;
+  else
+    update public.faculties set
+      name_en            = btrim(p_data ->> 'name_en'),
+      name_ar            = btrim(p_data ->> 'name_ar'),
+      description_en     = nullif(btrim(coalesce(p_data ->> 'description_en', '')), ''),
+      description_ar     = nullif(btrim(coalesce(p_data ->> 'description_ar', '')), ''),
+      specialisations_en = nullif(btrim(coalesce(p_data ->> 'specialisations_en', '')), ''),
+      specialisations_ar = nullif(btrim(coalesce(p_data ->> 'specialisations_ar', '')), ''),
+      capacity           = (p_data ->> 'capacity')::integer,
+      sort_order         = coalesce((p_data ->> 'sort_order')::integer, 0),
+      is_active          = coalesce((p_data ->> 'is_active')::boolean, true)
+    where id = p_faculty_id and event_id = p_event_id
+    returning id into v_id;
+    if v_id is null then
+      return jsonb_build_object('outcome', 'not_found');
+    end if;
+  end if;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_admin_id, case when p_faculty_id is null then 'faculty.create' else 'faculty.update' end,
+          'faculty', v_id::text,
+          jsonb_build_object('name_en', btrim(p_data ->> 'name_en'), 'capacity', p_data -> 'capacity',
+                             'is_active', coalesce((p_data ->> 'is_active')::boolean, true)));
+
+  return jsonb_build_object('outcome', case when p_faculty_id is null then 'created' else 'updated' end, 'id', v_id);
+end;
+$$;
+
+create or replace function public.delete_faculty(p_admin_id uuid, p_faculty_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_faculty public.faculties%rowtype;
+  v_count   integer;
+begin
+  if not private.has_role(p_admin_id, array['admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  select * into v_faculty from public.faculties f where f.id = p_faculty_id for update;
+  if not found then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+  select count(*)::integer into v_count from public.registrations r where r.faculty_id = p_faculty_id;
+  if v_count > 0 then
+    return jsonb_build_object('outcome', 'in_use', 'count', v_count);
+  end if;
+  delete from public.faculties where id = p_faculty_id;
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_admin_id, 'faculty.delete', 'faculty', p_faculty_id::text, jsonb_build_object('name_en', v_faculty.name_en));
+  return jsonb_build_object('outcome', 'deleted');
+end;
+$$;
+
+-- p_prices: { "<package code>": <price>, ... }. Unknown codes are ignored.
+create or replace function public.save_package_prices(p_admin_id uuid, p_prices jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_before jsonb;
+begin
+  if not private.has_role(p_admin_id, array['admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  select jsonb_object_agg(code, price_egp) into v_before from public.ticket_packages;
+
+  update public.ticket_packages tp
+     set price_egp = (p_prices ->> tp.code)::integer
+   where p_prices ? tp.code and tp.price_egp is distinct from (p_prices ->> tp.code)::integer;
+
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_admin_id, 'prices.update', 'ticket_packages', null,
+          jsonb_build_object('before', v_before, 'after', (select jsonb_object_agg(code, price_egp) from public.ticket_packages)));
+  return jsonb_build_object('outcome', 'updated');
+end;
+$$;
+
+create or replace function public.save_payment_settings(p_admin_id uuid, p_data jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.has_role(p_admin_id, array['admin']) then
+    return jsonb_build_object('outcome', 'forbidden');
+  end if;
+  insert into public.payment_settings (id) values (true) on conflict do nothing;
+  update public.payment_settings set
+    instapay_address = nullif(btrim(coalesce(p_data ->> 'instapay_address', '')), ''),
+    account_name     = nullif(btrim(coalesce(p_data ->> 'account_name', '')), ''),
+    phone            = nullif(btrim(coalesce(p_data ->> 'phone', '')), ''),
+    notes_en         = nullif(btrim(coalesce(p_data ->> 'notes_en', '')), ''),
+    notes_ar         = nullif(btrim(coalesce(p_data ->> 'notes_ar', '')), ''),
+    hold_hours       = coalesce((p_data ->> 'hold_hours')::integer, 48)
+  where id;
+  insert into public.audit_logs (actor_id, action, target_type, target_id, details)
+  values (p_admin_id, 'payments.update_settings', 'payment_settings', null,
+          jsonb_build_object('hold_hours', coalesce((p_data ->> 'hold_hours')::integer, 48)));
+  return jsonb_build_object('outcome', 'updated');
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Admin views
+-- ---------------------------------------------------------------------------
+create or replace view public.admin_students
+with (security_invoker = true)
+as
+select
+  r.id                as registration_id,
+  r.event_id,
+  r.user_id,
+  r.status            as registration_status,
+  r.created_at        as registered_at,
+  p.email,
+  p.full_name,
+  p.school_name,
+  p.school_year,
+  p.governorate,
+  p.phone,
+  p.preferred_locale,
+  p.marketing_opt_in,
+  t.id                as ticket_id,
+  t.reference,
+  t.status            as ticket_status,
+  t.status_reason,
+  t.status_changed_at,
+  c.checked_in_at,
+  c.staff_id          as checked_in_by,
+  c.method            as checkin_method,
+  r.needs_transport,
+  r.transport_point_id,
+  tp.name_en          as transport_name_en,
+  tp.name_ar          as transport_name_ar,
+  tp.pickup_time      as transport_pickup_time,
+  p.certificate_type,
+  r.faculty_id,
+  f.name_en           as faculty_name_en,
+  f.name_ar           as faculty_name_ar,
+  r.order_id,
+  o.status            as order_status,
+  o.amount_egp
+from public.registrations r
+join public.profiles p on p.id = r.user_id
+join public.tickets t on t.registration_id = r.id
+left join public.check_ins c on c.ticket_id = t.id
+left join public.transport_points tp on tp.id = r.transport_point_id
+left join public.faculties f on f.id = r.faculty_id
+left join public.orders o on o.id = r.order_id;
+
+revoke all on public.admin_students from anon, authenticated;
+grant select on public.admin_students to service_role;
+
+create or replace view public.admin_orders
+with (security_invoker = true)
+as
+select
+  o.id                as order_id,
+  o.user_id,
+  o.includes_summit,
+  o.summit_bus,
+  o.includes_workshop,
+  o.workshop_bus,
+  o.amount_egp,
+  o.status,
+  o.hold_expires_at,
+  o.receipt_path,
+  o.receipt_uploaded_at,
+  o.payer_note,
+  o.review_note,
+  o.reviewed_at,
+  o.paid_at,
+  o.created_at,
+  p.full_name,
+  p.email,
+  p.phone,
+  p.school_name,
+  p.school_year,
+  (select t.reference from public.registrations r join public.tickets t on t.registration_id = r.id
+    where r.order_id = o.id limit 1) as reference
+from public.orders o
+join public.profiles p on p.id = o.user_id;
+
+revoke all on public.admin_orders from anon, authenticated;
+grant select on public.admin_orders to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Grants: service_role only
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  fn text;
+begin
+  foreach fn in array array[
+    'public.book_tickets(uuid, text, uuid, uuid, boolean, boolean, text, text, text, text, text, text, text, boolean, boolean, boolean, uuid, boolean, uuid, uuid, text, bytea, text)',
+    'public.submit_payment_receipt(uuid, uuid, text, text)',
+    'public.review_order(uuid, uuid, text, text)',
+    'public.expire_order_holds()',
+    'public.set_ticket_status(uuid, uuid, text, text)',
+    'public.lookup_ticket(uuid, uuid, bytea, text)',
+    'public.approve_check_in(uuid, uuid, bytea, text, text)',
+    'public.set_transport_choice(uuid, uuid, boolean, uuid)',
+    'public.event_stats(uuid)',
+    'public.payment_stats()',
+    'public.faculty_summary(uuid)',
+    'public.save_faculty(uuid, uuid, uuid, jsonb)',
+    'public.delete_faculty(uuid, uuid)',
+    'public.save_package_prices(uuid, jsonb)',
+    'public.save_payment_settings(uuid, jsonb)'
+  ] loop
+    execute format('revoke all on function %s from public, anon, authenticated', fn);
+    execute format('grant execute on function %s to service_role', fn);
+  end loop;
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Data: the summit is now paid, both days are for grades 10–12.
+-- ---------------------------------------------------------------------------
+update public.events
+   set allowed_school_years = array['grade_10', 'grade_11', 'grade_12'],
+       description_en = 'A summit for high-school students to explore universities, majors and careers — find your path, shape your future.',
+       description_ar = 'قمة لطلاب المرحلة الثانوية لاستكشاف الجامعات والتخصصات والمسارات المهنية — اكتشف طريقك واصنع مستقبلك.'
+ where slug = 'bousla-summit' and kind = 'summit';
+
+-- Workshop day: 30 Jan 2027, 9:30 AM – 3:30 PM at UH-GAF. Capacity 0 and
+-- registration closed until an organiser opens it in /admin/settings.
+insert into public.events (
+  slug, kind, title_en, title_ar, description_en, description_ar,
+  starts_at, ends_at, time_confirmed,
+  venue_name_en, venue_name_ar, venue_address_en, venue_address_ar,
+  capacity, registration_open, allowed_school_years
+) values (
+  'bousla-workshop', 'workshop',
+  'Bousla Workshop Day',
+  'يوم ورش بوصلة',
+  'Spend a day inside a university faculty: pick one of 7 faculties at the University of Hertfordshire (UH-GAF) and tour its specialisations with students and professors.',
+  'اقضِ يومًا داخل كلية جامعية: اختر كلية من ٧ كليات في جامعة هيرتفوردشاير (UH-GAF) وتجوّل بين تخصصاتها مع الطلاب والأساتذة.',
+  '2027-01-30 09:30:00+02', '2027-01-30 15:30:00+02', true,
+  'University of Hertfordshire (UH-GAF)', 'جامعة هيرتفوردشاير (UH-GAF)',
+  'Global Academic Foundation, New Administrative Capital, Egypt', 'المؤسسة الأكاديمية الدولية، العاصمة الإدارية الجديدة، مصر',
+  0, false, array['grade_10', 'grade_11', 'grade_12']
+)
+on conflict (slug) do nothing;
+
+-- Faculties (UH-GAF schools; Engineering and Computer Science are separate
+-- tours). Editable in /admin/faculties.
+insert into public.faculties (event_id, name_en, name_ar, specialisations_en, specialisations_ar, sort_order)
+select e.id, v.name_en, v.name_ar, v.spec_en, v.spec_ar, v.sort_order
+from public.events e
+cross join (values
+  ('Engineering', 'الهندسة',
+   E'Civil Engineering\nElectrical and Electronic Engineering\nMechanical Engineering & Mechatronics',
+   E'الهندسة المدنية\nالهندسة الكهربائية والإلكترونية\nالهندسة الميكانيكية والميكاترونكس', 10),
+  ('Computer Science', 'علوم الحاسب',
+   E'Computer Science (Artificial Intelligence)\nComputer Science (Cyber Security and Networks)',
+   E'علوم الحاسب (الذكاء الاصطناعي)\nعلوم الحاسب (الأمن السيبراني والشبكات)', 20),
+  ('Business', 'إدارة الأعمال',
+   E'Business Administration\nAccounting & Finance\nEconomics & Finance\nBusiness Analytics and AI\nBusiness and FinTech\nAdvertising & Digital Marketing',
+   E'إدارة الأعمال\nالمحاسبة والتمويل\nالاقتصاد والتمويل\nتحليلات الأعمال والذكاء الاصطناعي\nالأعمال والتكنولوجيا المالية\nالإعلان والتسويق الرقمي', 30),
+  ('Life & Medical Sciences', 'علوم الحياة والعلوم الطبية',
+   E'Pharmacy (MPharm)\nPharmaceutical Science\nNutrition & Dietetics\nPsychology',
+   E'الصيدلة\nالعلوم الصيدلانية\nالتغذية وعلم التغذية العلاجية\nعلم النفس', 40),
+  ('Health (Physiotherapy)', 'الصحة (العلاج الطبيعي)',
+   E'Physiotherapy',
+   E'العلاج الطبيعي', 50),
+  ('Humanities (Mass Communication)', 'العلوم الإنسانية (الإعلام)',
+   E'Mass Communication',
+   E'الإعلام', 60),
+  ('Creative Arts', 'الفنون الإبداعية',
+   E'Architecture\nInterior Architecture and Design\nDigital Media Design\nFashion & Fashion Business',
+   E'العمارة\nالعمارة الداخلية والتصميم\nتصميم الوسائط الرقمية\nالأزياء وأعمال الأزياء', 70)
+) as v (name_en, name_ar, spec_en, spec_ar, sort_order)
+where e.slug = 'bousla-workshop'
+  and not exists (select 1 from public.faculties f where f.event_id = e.id);
+
+-- The workshop uses the same meeting points (pickup times set per day in
+-- /admin/transport).
+insert into public.transport_points (event_id, name_en, name_ar, details_en, details_ar, sort_order, is_active)
+select w.id, tp.name_en, tp.name_ar, tp.details_en, tp.details_ar, tp.sort_order, tp.is_active
+from public.events w
+join public.events s on s.slug = 'bousla-summit'
+join public.transport_points tp on tp.event_id = s.id
+where w.slug = 'bousla-workshop'
+  and not exists (select 1 from public.transport_points x where x.event_id = w.id);
+
+-- Prices (EGP). The bus adds 50 per day; both days save 50.
+insert into public.ticket_packages (code, includes_summit, summit_bus, includes_workshop, workshop_bus, price_egp) values
+  ('summit',            true,  false, false, false, 100),
+  ('summit_bus',        true,  true,  false, false, 150),
+  ('workshop',          false, false, true,  false, 250),
+  ('workshop_bus',      false, false, true,  true,  300),
+  ('both',              true,  false, true,  false, 300),
+  ('both_summit_bus',   true,  true,  true,  false, 350),
+  ('both_workshop_bus', true,  false, true,  true,  350),
+  ('both_buses',        true,  true,  true,  true,  400)
+on conflict (code) do nothing;
+
 commit;
 
--- Verify: should list the bousla-summit event (5 Feb 2027 2 PM Cairo, capacity 0, registration closed).
-select slug, title_en, starts_at, capacity, registration_open from public.events;
+-- Verify: should list the workshop day (30 Jan 2027) and the summit (5 Feb 2027),
+-- both with capacity 0 and registration closed until you open them in /admin/settings.
+select slug, kind, title_en, starts_at, capacity, registration_open from public.events order by starts_at;

@@ -33,7 +33,10 @@ describe("lookup_ticket (scan)", () => {
     const { eventId, staff, reg } = await setup();
     const res = await lookup(staff.id, eventId, reg.tokenHash);
     expect(Object.keys(res).sort()).toEqual(
-      ["checked_in_at", "full_name", "outcome", "reference", "school_year", "ticket_id", "ticket_status"].sort(),
+      [
+        "checked_in_at", "days", "faculty_ar", "faculty_en", "full_name", "needs_transport", "outcome",
+        "pickup_ar", "pickup_en", "reference", "school_year", "ticket_id", "ticket_status",
+      ].sort(),
     );
   });
 

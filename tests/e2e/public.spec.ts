@@ -20,7 +20,9 @@ test.describe("public website", () => {
     await page.goto("/");
     for (const id of ["about", "programme", "speakers", "tickets", "venue", "faq"]) await expect(page.locator(`#${id}`)).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/find ur path/i);
-    await expect(page.locator("#tickets")).toContainText("0 EGP");
+    // Paid tickets: no "free" promise, and (with no backend) no invented prices.
+    await expect(page.locator("#tickets")).toContainText("2 days");
+    await expect(page.locator("#tickets")).not.toContainText(/free|0 EGP/i);
     await expect(page.locator("#venue")).toContainText("Seven Pillars International School");
     // Confirmed in the portfolio: 2:00 PM – 10:00 PM (Cairo).
     await expect(page.locator("#venue")).toContainText(/2:00 pm – 10:00 pm/i);

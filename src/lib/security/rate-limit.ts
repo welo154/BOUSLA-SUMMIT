@@ -18,6 +18,7 @@ export const LIMITS = {
   passwordChange: { limit: 10, windowSeconds: 60 * 60 },
   register: { limit: 10, windowSeconds: 60 * 60 },
   resend: { limit: 5, windowSeconds: 60 * 60 },
+  receipt: { limit: 10, windowSeconds: 60 * 60 },
   profile: { limit: 30, windowSeconds: 60 * 60 },
   staffLookup: { limit: 240, windowSeconds: 60 }, // per staff member
   staffApprove: { limit: 120, windowSeconds: 60 },

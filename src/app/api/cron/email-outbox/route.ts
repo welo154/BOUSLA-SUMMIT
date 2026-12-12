@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { isEmailConfigured } from "@/lib/env";
 import { constantTimeEqual } from "@/lib/security/tickets";
 import { processOutbox } from "@/lib/services/email/outbox";
+import { log } from "@/lib/log";
+import { adminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
 
@@ -16,6 +18,13 @@ export async function GET(request: Request) {
   const header = request.headers.get("authorization") ?? "";
   if (!secret || !constantTimeEqual(header, `Bearer ${secret}`)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  // Release seats whose 48-hour payment hold ran out (also done lazily on every booking and page load).
+  try {
+    const { error: expireError } = await adminClient().rpc("expire_order_holds");
+    if (expireError) log.error("cron.expire_holds_failed", { error: expireError.message });
+  } catch (err) {
+    log.error("cron.expire_holds_failed", { error: err instanceof Error ? err.message : "unknown" });
   }
   if (!isEmailConfigured()) {
     return NextResponse.json({ configured: false, message: "Email delivery is not configured (RESEND_API_KEY / EMAIL_FROM)." });

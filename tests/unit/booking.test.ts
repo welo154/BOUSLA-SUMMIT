@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, packagePrice, type TicketPackage } from "@/lib/pricing";
+import { renderPaymentEmail, renderTicketEmail } from "@/lib/services/email/templates";
+import { bookingSchemaFor, orderReviewSchema, scanRequestSchema, studentFilterSchema } from "@/lib/validation";
+
+const P = (code: string, s: number, sb: number, w: number, wb: number, price: number): TicketPackage => ({
+  code,
+  includes_summit: !!s,
+  summit_bus: !!sb,
+  includes_workshop: !!w,
+  workshop_bus: !!wb,
+  price_egp: price,
+});
+
+// The organisers' agreed price list.
+const packages = [
+  P("summit", 1, 0, 0, 0, 100),
+  P("summit_bus", 1, 1, 0, 0, 150),
+  P("workshop", 0, 0, 1, 0, 250),
+  P("workshop_bus", 0, 0, 1, 1, 300),
+  P("both", 1, 0, 1, 0, 300),
+  P("both_summit_bus", 1, 1, 1, 0, 350),
+  P("both_workshop_bus", 1, 0, 1, 1, 350),
+  P("both_buses", 1, 1, 1, 1, 400),
+];
+
+describe("pricing", () => {
+  it("prices every combination", () => {
+    expect(packagePrice(packages, { ...NOTHING, summit: true })).toBe(100);
+    expect(packagePrice(packages, { ...NOTHING, summit: true, summitBus: true })).toBe(150);
+    expect(packagePrice(packages, { ...NOTHING, workshop: true })).toBe(250);
+    expect(packagePrice(packages, { ...NOTHING, workshop: true, workshopBus: true })).toBe(300);
+    expect(packagePrice(packages, { summit: true, summitBus: false, workshop: true, workshopBus: false })).toBe(300);
+    expect(packagePrice(packages, { summit: true, summitBus: true, workshop: true, workshopBus: true })).toBe(400);
+    expect(packagePrice(packages, NOTHING)).toBe(0);
+  });
+
+  it("ignores a bus flag for a day that isn't booked", () => {
+    expect(packagePrice(packages, { ...NOTHING, summit: true, workshopBus: true })).toBe(100);
+  });
+
+  it("charges only the difference when adding a day", () => {
+    const heldSummit = { ...NOTHING, summit: true };
+    expect(bookingPrice(packages, { ...NOTHING, workshop: true }, heldSummit)).toBe(200);
+    expect(bookingPrice(packages, { ...NOTHING, workshop: true, workshopBus: true }, heldSummit)).toBe(250);
+    const heldWorkshopBus = { ...NOTHING, workshop: true, workshopBus: true };
+    expect(bookingPrice(packages, { ...NOTHING, summit: true, summitBus: true }, heldWorkshopBus)).toBe(100);
+  });
+
+  it("returns null for a combination that isn't sold", () => {
+    expect(bookingPrice(packages.filter((p) => p.code !== "both"), { summit: true, summitBus: false, workshop: true, workshopBus: false })).toBeNull();
+  });
+
+  it("shows the both-days saving", () => {
+    expect(bundleSaving(packages, { summit: true, summitBus: false, workshop: true, workshopBus: false })).toBe(50);
+    expect(bundleSaving(packages, { summit: true, summitBus: true, workshop: true, workshopBus: true })).toBe(50);
+    expect(bundleSaving(packages, { ...NOTHING, summit: true })).toBe(0);
+    expect(dayPrice(packages, "workshop", true)).toBe(300);
+  });
+
+  it("formats Egyptian pounds with Latin digits", () => {
+    expect(formatEgp(1250, "en")).toBe("EGP 1,250");
+    expect(formatEgp(300, "ar")).toBe("300 جنيه");
+  });
+});
+
+describe("booking validation", () => {
+  const base = {
+    fullName: "Mona Ahmed",
+    schoolName: "Cairo American College",
+    schoolYear: "grade_11",
+    governorate: "cairo",
+    phone: "",
+    certificateType: "igcse",
+    privacyAck: true,
+  };
+  const open = { summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true };
+  const issues = (schema: ReturnType<typeof bookingSchemaFor>, v: object) => {
+    const r = schema.safeParse(v);
+    return r.success ? [] : r.error.issues.map((i) => `${String(i.path[0])}:${i.message}`);
+  };
+
+  it("needs at least one open day", () => {
+    expect(issues(bookingSchemaFor(open), base)).toContain("wantWorkshop:day_required");
+    expect(issues(bookingSchemaFor({ ...open, summitOpen: false }), { ...base, wantSummit: true })).toContain("wantWorkshop:day_required");
+  });
+
+  it("asks the bus question and a faculty only for the days booked", () => {
+    const s = bookingSchemaFor(open);
+    expect(issues(s, { ...base, wantWorkshop: true })).toEqual(
+      expect.arrayContaining(["workshopBus:transport_required", "facultyId:faculty_required"]),
+    );
+    expect(issues(s, { ...base, wantSummit: true, summitBus: "yes" })).toEqual(["summitPointId:transport_point_required"]);
+    expect(issues(s, { ...base, wantSummit: true, summitBus: "no" })).toEqual([]);
+  });
+
+  it("only takes grades 10–12 and the five certificate types", () => {
+    const s = bookingSchemaFor(open);
+    expect(issues(s, { ...base, wantSummit: true, summitBus: "no", schoolYear: "grade_9" })).toContain("schoolYear:grade_not_allowed");
+    expect(issues(s, { ...base, wantSummit: true, summitBus: "no", certificateType: "french" })).toContain("certificateType:required");
+  });
+
+  it("requires a note when sending a receipt back", () => {
+    const id = "0b9f3d1c-6a3e-4b4e-9b8e-2f3c4d5e6f70";
+    expect(orderReviewSchema.safeParse({ orderId: id, action: "reject" }).success).toBe(false);
+    expect(orderReviewSchema.safeParse({ orderId: id, action: "reject", note: "Amount is 250, not 300" }).success).toBe(true);
+    expect(orderReviewSchema.safeParse({ orderId: id, action: "approve" }).success).toBe(true);
+  });
+
+  it("lets the scanner name the day and nothing else", () => {
+    expect(scanRequestSchema.safeParse({ qr: "x", day: "workshop" }).success).toBe(true);
+    expect(scanRequestSchema.safeParse({ reference: "BSL-7KQ4-M2XD" }).success).toBe(true);
+    expect(scanRequestSchema.safeParse({ qr: "x", day: "party" }).success).toBe(false);
+    expect(scanRequestSchema.safeParse({ qr: "x", eventId: "abc" }).success).toBe(false);
+    expect(studentFilterSchema.parse({ day: "nope" }).day).toBeUndefined();
+  });
+});
+
+describe("emails", () => {
+  it("lists both days on one ticket email", () => {
+    const m = renderTicketEmail({
+      locale: "en",
+      kind: "registration_confirmation",
+      name: "Mona",
+      reference: "BSL-7KQ4-M2XD",
+      eventTitle: "Bousla",
+      dateText: "Sat 30 Jan",
+      venueText: "UH",
+      dashboardUrl: "https://bousla.example/sign-in",
+      days: [
+        { title: "Workshop day", dateText: "Sat 30 Jan", venueText: "University of Hertfordshire", detail: "Engineering", transportText: "Maadi" },
+        { title: "Bousla Summit", dateText: "Fri 5 Feb", venueText: "Seven Pillars", transportText: "Own transport" },
+      ],
+    });
+    expect(m.subject).toBe("Your Bousla ticket — BSL-7KQ4-M2XD");
+    expect(m.subject).not.toMatch(/free/i);
+    for (const s of ["Workshop day", "Bousla Summit", "Engineering", "Maadi", "One QR code for every day"]) expect(m.html).toContain(s);
+    expect(m.text).toContain("Faculty: Engineering");
+  });
+
+  it("asks for payment, and for a new receipt with the organisers' note", () => {
+    const base = {
+      locale: "en" as const,
+      name: "Mona",
+      amountText: "EGP 300",
+      orderText: "Workshop day + with bus",
+      holdText: "14 Dec, 10:00",
+      instapay: "bousla@instapay",
+      dashboardUrl: "https://bousla.example/sign-in?next=%2Fdashboard",
+    };
+    const pending = renderPaymentEmail({ ...base, kind: "payment_pending" });
+    expect(pending.subject).toContain("EGP 300");
+    expect(pending.html).toContain("bousla@instapay");
+    expect(pending.html).toContain("14 Dec, 10:00");
+    const rejected = renderPaymentEmail({ ...base, kind: "payment_rejected", note: "<b>Wrong amount</b>" });
+    expect(rejected.html).toContain("&lt;b&gt;Wrong amount&lt;/b&gt;");
+    expect(rejected.text).toContain("From the organisers: <b>Wrong amount</b>");
+    const ar = renderPaymentEmail({ ...base, locale: "ar", kind: "payment_pending" });
+    expect(ar.html).toContain('dir="rtl"');
+    expect(ar.subject).toContain("بوصلة");
+  });
+});

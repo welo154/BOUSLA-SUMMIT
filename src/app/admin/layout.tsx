@@ -29,7 +29,9 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
             <AdminNav
               links={[
                 { href: "/admin", label: t.admin.overview },
+                { href: "/admin/payments", label: t.admin.payments },
                 { href: "/admin/students", label: t.admin.students },
+                { href: "/admin/faculties", label: t.admin.faculties },
                 { href: "/admin/transport", label: t.admin.transport },
                 { href: "/admin/settings", label: t.admin.settings },
                 { href: "/admin/staff", label: t.admin.staff },

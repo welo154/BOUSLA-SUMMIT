@@ -103,14 +103,14 @@ export interface ProgrammeDay {
 export const programmeDays: ProgrammeDay[] = [
   {
     label: { en: "Day 01", ar: "اليوم الأول" },
-    date: "2027-01-30T10:00:00.000Z",
+    date: "2027-01-30T07:30:00.000Z",
     venue: { en: "University of Hertfordshire (UH)", ar: "جامعة هيرتفوردشاير (UH)" },
     title: { en: "Workshops & College Lab", ar: "ورش العمل ومعمل الكليات" },
     body: {
-      en: "A dedicated day for hands-on workshops and college exploration, hosted at the University of Hertfordshire.",
-      ar: "يوم مخصص لورش عمل تطبيقية واستكشاف الكليات، تستضيفه جامعة هيرتفوردشاير.",
+      en: "Pick one of 7 faculties at the University of Hertfordshire and spend the day touring its specialisations. Grades 10–12.",
+      ar: "اختر كلية من ٧ كليات في جامعة هيرتفوردشاير وتجوّل بين تخصصاتها طوال اليوم. للصفوف من العاشر إلى الثاني عشر.",
     },
-    time: null,
+    time: { en: "9:30 AM – 3:30 PM", ar: "9:30 ص – 3:30 م" },
   },
   {
     label: { en: "Day 02", ar: "اليوم الثاني" },

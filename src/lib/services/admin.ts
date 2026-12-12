@@ -1,6 +1,15 @@
 import "server-only";
 import { toCsv } from "@/lib/csv";
-import { GOVERNORATES, SCHOOL_YEAR_LABELS, type Governorate, type SchoolYear, type TicketStatus } from "@/lib/constants";
+import {
+  CERTIFICATE_LABELS,
+  GOVERNORATES,
+  SCHOOL_YEAR_LABELS,
+  type CertificateType,
+  type Governorate,
+  type OrderStatus,
+  type SchoolYear,
+  type TicketStatus,
+} from "@/lib/constants";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import type { EventSettings, StudentFilters } from "@/lib/validation";
@@ -30,12 +39,19 @@ export interface StudentRow {
   transport_name_en: string | null;
   transport_name_ar: string | null;
   transport_pickup_time: string | null;
+  certificate_type: CertificateType | null;
+  faculty_name_en: string | null;
+  faculty_name_ar: string | null;
+  order_status: OrderStatus | null;
+  amount_egp: number | null;
 }
 
 const BASE_LIST_COLUMNS =
   "registration_id, ticket_id, full_name, email, school_name, school_year, governorate, reference, ticket_status, registered_at, checked_in_at";
 const TRANSPORT_COLUMNS = "needs_transport, transport_point_id, transport_name_en, transport_name_ar, transport_pickup_time";
-const LIST_COLUMNS = `${BASE_LIST_COLUMNS}, ${TRANSPORT_COLUMNS}`;
+const PAYMENT_COLUMNS = "certificate_type, faculty_name_en, faculty_name_ar, order_status, amount_egp";
+const TRANSPORT_LIST_COLUMNS = `${BASE_LIST_COLUMNS}, ${TRANSPORT_COLUMNS}`;
+const LIST_COLUMNS = `${TRANSPORT_LIST_COLUMNS}, ${PAYMENT_COLUMNS}`;
 
 /**
  * True when a query failed because the transport migration hasn't been run
@@ -58,6 +74,7 @@ const NO_TRANSPORT = {
   transport_name_ar: null,
   transport_pickup_time: null,
 } as const;
+const NO_PAYMENT = { certificate_type: null, faculty_name_en: null, faculty_name_ar: null, order_status: null, amount_egp: null } as const;
 
 /** Escapes a value for a PostgREST `or=(...)` filter (quoted ilike pattern). */
 export function ilikeOrFilter(columns: string[], term: string): string {
@@ -91,6 +108,11 @@ export async function listStudents(eventId: string, filters: StudentFilters) {
       .range(from, from + PAGE_SIZE - 1)) as unknown as Loose<Row[]>;
   let { data, error, count } = await run(LIST_COLUMNS, filters);
   if (isMissingTransportSchema(error)) {
+    // Before the workshop/payments migration: no payment columns.
+    ({ data, error, count } = await run(TRANSPORT_LIST_COLUMNS, filters));
+    data = (data ?? []).map((r) => ({ ...NO_PAYMENT, ...r }));
+  }
+  if (isMissingTransportSchema(error)) {
     log.warn("admin.transport_schema_missing");
     ({ data, error, count } = await run(BASE_LIST_COLUMNS, { ...filters, transport: undefined }));
     data = (data ?? []).map((r) => ({ ...r, ...NO_TRANSPORT }));
@@ -103,6 +125,7 @@ export async function listStudents(eventId: string, filters: StudentFilters) {
 }
 
 export interface StudentDetail extends StudentRow {
+  event_id: string;
   user_id: string;
   phone: string | null;
   marketing_opt_in: boolean;
@@ -113,19 +136,22 @@ export interface StudentDetail extends StudentRow {
   checked_in_by: string | null;
 }
 
-export async function getStudentDetail(eventId: string, registrationId: string) {
-  const DETAIL = "user_id, phone, marketing_opt_in, preferred_locale, status_reason, status_changed_at, checkin_method, checked_in_by";
-  const run = async (columns: string) =>
-    (await adminClient()
-      .from("admin_students")
-      .select(`${columns}, ${DETAIL}` as "*")
-      .eq("event_id", eventId)
-      .eq("registration_id", registrationId)
-      .maybeSingle()) as unknown as Loose<Row>;
+/** One registration (any day). `eventId` narrows it to one event when given. */
+export async function getStudentDetail(eventId: string | null, registrationId: string) {
+  const DETAIL = "event_id, user_id, phone, marketing_opt_in, preferred_locale, status_reason, status_changed_at, checkin_method, checked_in_by";
+  const run = async (columns: string) => {
+    let q = adminClient().from("admin_students").select(`${columns}, ${DETAIL}` as "*").eq("registration_id", registrationId);
+    if (eventId) q = q.eq("event_id", eventId);
+    return (await q.maybeSingle()) as unknown as Loose<Row>;
+  };
   let { data, error } = await run(LIST_COLUMNS);
   if (isMissingTransportSchema(error)) {
+    ({ data, error } = await run(TRANSPORT_LIST_COLUMNS));
+    if (data) data = { ...NO_PAYMENT, ...data };
+  }
+  if (isMissingTransportSchema(error)) {
     ({ data, error } = await run(BASE_LIST_COLUMNS));
-    if (data) data = { ...data, ...NO_TRANSPORT };
+    if (data) data = { ...data, ...NO_TRANSPORT, ...NO_PAYMENT };
   }
   if (error) {
     log.error("admin.detail_failed", { error: error.message });
@@ -266,30 +292,43 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
     "Pickup point",
     "Pickup point (Arabic)",
     "Pickup time",
+    "Certificate",
+    "Faculty",
+    "Payment status",
+    "Amount (EGP)",
   ];
   const rows: unknown[][] = [];
   const batch = 1000;
   const base = "reference, full_name, email, phone, school_name, school_year, governorate, ticket_status, registered_at, checked_in_at, marketing_opt_in";
   let withTransport = true;
+  let withPayment = true;
   for (let from = 0; ; from += batch) {
     const run = async () =>
       (await applyFilters(
         adminClient()
           .from("admin_students")
-          .select((withTransport ? `${base}, needs_transport, transport_name_en, transport_name_ar, transport_pickup_time` : base) as "*")
+          .select(
+            (withTransport
+              ? `${base}, needs_transport, transport_name_en, transport_name_ar, transport_pickup_time${withPayment ? `, ${PAYMENT_COLUMNS}` : ""}`
+              : base) as "*",
+          )
           .eq("event_id", eventId),
         { ...filters, page: 1, transport: withTransport ? filters.transport : undefined },
       )
         .order("registered_at", { ascending: true })
         .range(from, from + batch - 1)) as unknown as Loose<Row[]>;
     let { data, error } = await run();
+    if (withPayment && isMissingTransportSchema(error)) {
+      withPayment = false;
+      ({ data, error } = await run());
+    }
     if (withTransport && isMissingTransportSchema(error)) {
       withTransport = false;
       ({ data, error } = await run());
     }
     if (error) throw new Error("Could not export students");
     for (const row of data ?? []) {
-      const r: Row = { ...NO_TRANSPORT, ...row };
+      const r: Row = { ...NO_TRANSPORT, ...NO_PAYMENT, ...row };
       rows.push([
         r.reference,
         r.full_name,
@@ -306,6 +345,10 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
         r.transport_name_en,
         r.transport_name_ar,
         r.transport_pickup_time ? String(r.transport_pickup_time).slice(0, 5) : null,
+        r.certificate_type ? (CERTIFICATE_LABELS[r.certificate_type as CertificateType]?.en ?? r.certificate_type) : null,
+        r.faculty_name_en,
+        r.order_status,
+        r.amount_egp,
       ]);
     }
     if (!data || data.length < batch) break;

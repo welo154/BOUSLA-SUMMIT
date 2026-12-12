@@ -11,6 +11,7 @@ import type { EventRow } from "@/lib/services/events";
 import { outcomeMessage } from "./ticket-controls";
 
 export function SettingsForm({ t, event, allocated }: { t: Dictionary; event: EventRow; allocated: number }) {
+  const day = event.kind ?? "summit";
   const [state, action, pending] = useActionState<AdminActionState, FormData>(saveSettingsAction, { outcome: null });
   const f = t.admin.settingsForm;
   const err = (k: string) => {
@@ -67,6 +68,7 @@ export function SettingsForm({ t, event, allocated }: { t: Dictionary; event: Ev
 
   return (
     <form action={action} className="space-y-6" noValidate>
+      <input type="hidden" name="day" value={day} />
       {msg ? (
         <Alert tone={msg.tone} live>
           {msg.text}

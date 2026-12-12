@@ -46,8 +46,11 @@ export async function proxy(request: NextRequest) {
       },
     },
   });
-  // Validates and refreshes the token if needed.
-  await supabase.auth.getUser();
+  // Refreshes the session if needed. getClaims verifies the JWT locally
+  // against the project's cached public signing key (ES256), so a signed-in
+  // navigation no longer waits on a round trip to Supabase Auth here. Pages
+  // still validate the user with getUser() before showing private data.
+  await supabase.auth.getClaims();
   return response;
 }
 

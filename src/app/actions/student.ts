@@ -7,6 +7,7 @@ import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
 import { isEmailConfigured } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/server";
 import { log } from "@/lib/log";
+import { isLikelyBot } from "@/lib/security/bot";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { getCurrentUser } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
@@ -47,6 +48,7 @@ export async function registerAction(input: unknown): Promise<RegisterActionResu
   const user = await getCurrentUser();
   // Only verified email addresses can register.
   if (!user?.email || !user.email_confirmed_at) return { ok: false, formError: "auth" };
+  if (await isLikelyBot("registration.submit")) return { ok: false, formError: "failed" };
 
   const event = await getCurrentEvent();
   if (!event) return { ok: false, formError: "failed" };

@@ -2,7 +2,7 @@ import "server-only";
 import { decideNudge, type NudgeData } from "@/lib/register-nudge";
 import { log } from "@/lib/log";
 import { getViewer } from "@/lib/services/auth";
-import { getEventStats, getPublicEvent } from "@/lib/services/events";
+import { getPublicEvent, getPublicRemaining } from "@/lib/services/events";
 import { createUserClient } from "@/lib/supabase/server";
 
 /** Does the signed-in user already hold a ticket for this event? (RLS-scoped read.) */
@@ -38,7 +38,10 @@ export async function getRegisterNudge(): Promise<NudgeData | null> {
     const { event, registration } = await getPublicEvent();
     if (!event || registration.kind !== "open") return null;
 
-    const [stats, viewer] = await Promise.all([getEventStats(event.id), getViewer().catch(() => null)]);
+    // Same short-lived cached count the public register button uses, so the
+    // reminder adds no stats query per page view.
+    const [remaining, viewer] = await Promise.all([getPublicRemaining(event.id), getViewer().catch(() => null)]);
+    const stats = remaining === null ? null : { remaining, capacity: event.capacity };
     const viewerFacts = viewer
       ? { isStaff: viewer.isStaff, hasTicket: await viewerHasTicket(viewer.user.id, event.id) }
       : null;

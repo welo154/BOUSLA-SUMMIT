@@ -49,7 +49,7 @@ export function RegisterCta({
   // explains honestly when registration cannot be completed yet.
   return (
     <Button asChild size={size} variant={variant}>
-      <Link href="/register">
+      <Link href="/register" data-register-cta>
         <Ticket aria-hidden />
         {label ?? t.hero.ctaPrimary}
       </Link>

@@ -14,6 +14,8 @@ export interface Viewer {
   email: string;
   isStaff: boolean;
   isAdmin: boolean;
+  /** Rides with a bus and shares its location (assigned in /admin/buses). */
+  isBusModerator: boolean;
 }
 
 /** Verified current user (validated with Supabase Auth, not just the cookie). */
@@ -43,6 +45,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     email: user.email,
     isAdmin: roles.has("admin"),
     isStaff: roles.has("staff") || roles.has("admin"),
+    isBusModerator: roles.has("bus_moderator"),
   };
 });
 

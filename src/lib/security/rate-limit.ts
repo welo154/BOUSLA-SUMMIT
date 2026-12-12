@@ -25,6 +25,7 @@ export const LIMITS = {
   staffManual: { limit: 30, windowSeconds: 60 },
   adminAction: { limit: 120, windowSeconds: 60 },
   export: { limit: 10, windowSeconds: 60 * 60 },
+  busAction: { limit: 60, windowSeconds: 60 }, // moderator checkpoint taps, per user
 } as const;
 
 export type LimitName = keyof typeof LIMITS;

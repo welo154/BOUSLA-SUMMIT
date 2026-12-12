@@ -26,6 +26,7 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
   const appLinks = viewer
     ? [
         { href: "/dashboard", label: t.common.dashboard },
+        ...(viewer.isBusModerator ? [{ href: "/staff/bus", label: t.common.myBus }] : []),
         ...(viewer.isStaff ? [{ href: "/staff/scan", label: t.common.scanner }] : []),
         ...(viewer.isAdmin ? [{ href: "/admin", label: t.common.admin }] : []),
       ]

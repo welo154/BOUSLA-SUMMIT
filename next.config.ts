@@ -8,7 +8,8 @@ const csp = [
   // Next.js injects inline bootstrap scripts; dev additionally needs eval for HMR.
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  // OpenStreetMap tiles for the admin live bus map.
+  "img-src 'self' data: blob: https://tile.openstreetmap.org",
   "font-src 'self'",
   `connect-src 'self'${supabaseUrl ? ` ${supabaseUrl}` : ""}${isDev ? " ws:" : ""}`,
   "media-src 'self' blob:",
@@ -50,8 +51,8 @@ const nextConfig: NextConfig = {
           // Isolate our window from pages we open or that open us.
           { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
           { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
-          // Camera only for our own origin (staff scanner).
-          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" },
+          // Camera (staff scanner) and location (bus moderator page) only for our own origin.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self), payment=()" },
           ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]),
         ],
       },

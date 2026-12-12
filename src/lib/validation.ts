@@ -360,3 +360,48 @@ export const roleChangeSchema = z.object({
   role: z.enum(["staff", "admin"]),
   grant: z.boolean(),
 });
+
+/* ---------------------------------------------------------------------------
+ * Live bus tracking
+ * ------------------------------------------------------------------------- */
+
+/** Admin: create/edit a bus and its ordered route (checkpoint ids). */
+export const busSchema = z.object({
+  id: z.uuid().optional(),
+  name: trimmed(1, 60),
+  plate: optionalText(30),
+  sort_order: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(10000, "invalid_number"),
+  moderator_email: z.union([z.literal(""), emailSchema]).optional().transform((v) => (v ? v : null)),
+  stops: z.array(z.uuid()).max(50).refine((ids) => new Set(ids).size === ids.length, "invalid"),
+});
+export type BusInput = z.output<typeof busSchema>;
+
+const latSchema = z.number().finite().min(-90).max(90);
+const lngSchema = z.number().finite().min(-180).max(180);
+
+/** Moderator phone: one location update. */
+export const busPingSchema = z.object({
+  busId: z.uuid(),
+  lat: latSchema,
+  lng: lngSchema,
+  accuracy: z.number().finite().min(0).max(100_000).nullable().catch(null),
+  heading: z.number().finite().min(0).max(360).nullable().catch(null),
+  speed: z.number().finite().min(0).max(100).nullable().catch(null),
+  battery: z.number().int().min(0).max(100).nullable().catch(null),
+});
+
+/** Moderator phone: checkpoint reached (or undo). */
+export const busStopSchema = z.object({
+  busId: z.uuid(),
+  pointId: z.uuid(),
+  reached: z.boolean(),
+  lat: latSchema.nullable().optional(),
+  lng: lngSchema.nullable().optional(),
+});
+
+export const busFinishSchema = z.object({ busId: z.uuid(), finished: z.boolean() });
+
+/** Admin: map position of a checkpoint (both null clears it). */
+export const pointLocationSchema = z
+  .object({ pointId: z.uuid(), lat: latSchema.nullable(), lng: lngSchema.nullable() })
+  .refine((v) => (v.lat === null) === (v.lng === null), "invalid");

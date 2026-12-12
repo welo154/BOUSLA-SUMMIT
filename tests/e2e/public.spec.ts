@@ -18,7 +18,7 @@ test.describe("public website", () => {
 
   test("all main sections and honest event details render", async ({ page }) => {
     await page.goto("/");
-    for (const id of ["about", "programme", "speakers", "tickets", "venue", "faq"]) await expect(page.locator(`#${id}`)).toBeVisible();
+    for (const id of ["about", "programme", "workshop", "speakers", "tickets", "venue", "faq"]) await expect(page.locator(`#${id}`)).toBeVisible();
     await expect(page.getByRole("heading", { level: 1 })).toContainText(/find ur path/i);
     // Paid tickets: no "free" promise, and (with no backend) no invented prices.
     await expect(page.locator("#tickets")).toContainText("2 days");
@@ -28,6 +28,33 @@ test.describe("public website", () => {
     await expect(page.locator("#venue")).toContainText(/2:00 pm – 10:00 pm/i);
     // No map URL configured → honest placeholder, no fake link.
     await expect(page.locator("#venue").getByRole("link", { name: /open in maps/i })).toHaveCount(0);
+  });
+
+  test("workshop day section: date, campus, grades, faculties, prices and a booking link", async ({ page, context }) => {
+    await page.goto("/");
+    const section = page.getByTestId("workshop-section");
+    await expect(section.getByRole("heading", { level: 2 })).toBeVisible();
+    const facts = section.getByTestId("workshop-facts");
+    await expect(facts).toContainText(/30 January 2027/);
+    await expect(facts).toContainText("9:30 AM – 3:30 PM");
+    await expect(facts).toContainText("UH campus");
+    await expect(facts).toContainText("Grades 10–12");
+    await expect(section).toContainText("Pick 1 of 7 faculties");
+    await expect(section.getByTestId("workshop-faculties").locator("li")).toHaveCount(7);
+    await expect(section.getByTestId("workshop-faculties")).toContainText("Computer Science");
+    const prices = section.getByTestId("workshop-prices");
+    await expect(prices).toContainText("EGP 250");
+    await expect(prices).toContainText("EGP 300");
+    await expect(section.locator("a[data-register-cta]")).toHaveAttribute("href", "/register?day=workshop");
+    // Header links to it.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Workshop" })).toHaveAttribute("href", "/#workshop");
+
+    await context.addCookies([{ name: "bousla_locale", value: "ar", url: "http://localhost:3100" }]);
+    await page.goto("/");
+    await expect(section).toContainText("اختر كلية من 7 كليات");
+    await expect(section).toContainText("الصفوف من العاشر إلى الثاني عشر");
+    await expect(section.locator("a[data-register-cta]")).toContainText("احجز يوم الورش");
   });
 
   test("language switch sets lang/dir and persists", async ({ page }) => {

@@ -61,6 +61,7 @@ export function BookingForm({
   options,
   holdHours,
   initial,
+  preselect,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -72,6 +73,8 @@ export function BookingForm({
   holdHours: number;
   /** Prefill from an existing profile (adding a day later). */
   initial?: Partial<ProfileFormValues>;
+  /** Day to tick on arrival (e.g. from the landing page's "Book the workshop day"). */
+  preselect?: "summit" | "workshop";
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -79,6 +82,7 @@ export function BookingForm({
   const alertRef = useRef<HTMLDivElement>(null);
   const schema = useMemo(() => bookingSchemaFor(options), [options]);
   const onlyDay = days.filter((d) => d.bookable).length === 1 ? days.find((d) => d.bookable)!.day : null;
+  const startDay = onlyDay ?? (preselect && days.some((d) => d.day === preselect && d.bookable) ? preselect : null);
 
   const {
     register,
@@ -99,8 +103,8 @@ export function BookingForm({
       phone: initial?.phone ?? "",
       marketingOptIn: initial?.marketingOptIn ?? false,
       privacyAck: false,
-      wantSummit: onlyDay === "summit",
-      wantWorkshop: onlyDay === "workshop",
+      wantSummit: startDay === "summit",
+      wantWorkshop: startDay === "workshop",
       summitBus: "",
       summitPointId: "",
       workshopBus: "",

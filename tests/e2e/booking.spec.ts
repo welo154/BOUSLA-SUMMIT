@@ -26,6 +26,16 @@ test.describe("booking form (dev preview)", () => {
     await expect(page.getByRole("button", { name: "Reserve my seat · EGP 350" })).toBeVisible();
   });
 
+  test("?day=workshop ticks the workshop day on arrival", async ({ page }) => {
+    await page.goto("/dev/register-preview?day=workshop");
+    await expect(page.getByTestId("day-workshop").locator("input[type=checkbox]")).toBeChecked();
+    await expect(page.getByTestId("day-summit").locator("input[type=checkbox]")).not.toBeChecked();
+    await expect(page.getByTestId("booking-total")).toHaveText("EGP 250");
+    // Unknown values are ignored.
+    await page.goto("/dev/register-preview?day=nope");
+    await expect(page.getByTestId("day-workshop").locator("input[type=checkbox]")).not.toBeChecked();
+  });
+
   test("asks for a day, a faculty and the grade before booking", async ({ page }) => {
     await page.goto("/dev/register-preview");
     await page.getByTestId("booking-form").locator("button[type=submit]").click();

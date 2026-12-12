@@ -61,8 +61,9 @@ const SAMPLE_FACULTIES: FacultyOption[] = [
   seatsLeft: seatsLeft as number | null,
 }));
 
-export default async function RegisterPreviewPage() {
+export default async function RegisterPreviewPage(props: PageProps<"/dev/register-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
+  const { day } = await props.searchParams;
   const { locale, t } = await getI18n();
   const ar = locale === "ar";
   const days: BookingDay[] = [
@@ -98,6 +99,7 @@ export default async function RegisterPreviewPage() {
         packages={SAMPLE_PACKAGES}
         held={NOTHING}
         holdHours={48}
+        preselect={day === "workshop" || day === "summit" ? day : undefined}
         options={{ summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true }}
       />
     </AuthPanel>

@@ -195,12 +195,20 @@ export interface PublicEvent {
     | "contact_phone"
   >;
   registration: RegistrationState;
+  /** The workshop day on its own (for the landing page's workshop section). */
+  workshop: { event: EventRow | null; registration: RegistrationState };
 }
 
 export const getPublicEvent = cache(async (): Promise<PublicEvent> => {
   const event = await getCurrentEvent();
   if (!event) {
-    return { configured: false, event: null, display: fallbackEvent, registration: { kind: "unavailable" } };
+    return {
+      configured: false,
+      event: null,
+      display: fallbackEvent,
+      registration: { kind: "unavailable" },
+      workshop: { event: null, registration: { kind: "unavailable" } },
+    };
   }
   const workshop = await getWorkshopEvent();
   const [remaining, workshopRemaining] = await Promise.all([
@@ -215,5 +223,6 @@ export const getPublicEvent = cache(async (): Promise<PublicEvent> => {
     display: event,
     // Booking is open when either day can be booked.
     registration: combineRegistrationStates(summitState, workshopState),
+    workshop: { event: workshop, registration: workshopState ?? { kind: "unavailable" } },
   };
 });

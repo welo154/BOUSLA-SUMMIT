@@ -21,6 +21,7 @@ import type { Locale } from "@/lib/constants";
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { TrackerAppSetup, type TrackerActions } from "./tracker-app-setup";
 
 /** Server actions, injectable so the development preview can run without a backend. */
 export interface BusModeratorActions {
@@ -60,12 +61,14 @@ export function BusModerator({
   bus,
   dayLabel,
   actions = realActions,
+  trackerActions,
 }: {
   t: Dictionary;
   locale: Locale;
   bus: BusView;
   dayLabel: string;
   actions?: BusModeratorActions;
+  trackerActions?: TrackerActions;
 }) {
   const b = t.busMod;
   const router = useRouter();
@@ -304,6 +307,8 @@ export function BusModerator({
         </p>
       </Card>
 
+      {!arrived ? <TrackerAppSetup t={t} locale={locale} bus={bus} actions={trackerActions} /> : null}
+
       {arrived ? (
         <Alert tone="success" title={b.arrivedTitle} live>
           {fmt(b.arrivedBody, { time: formatCairoTime(bus.tripFinishedAt, locale) ?? "" })}
@@ -340,7 +345,7 @@ export function BusModerator({
             </>
           ) : (
             <>
-              <p className="font-display text-xl font-bold uppercase">{b.shareTitle}</p>
+              <p className="font-display text-xl font-bold uppercase">{bus.trackerLinkedAt ? b.shareTitleBackup : b.shareTitle}</p>
               <p className="mt-1 text-sm text-ink/80">{b.shareBody}</p>
               {status === "denied" ? (
                 <Alert tone="danger" className="mt-3" live>
@@ -352,7 +357,13 @@ export function BusModerator({
                   {b.unavailable}
                 </Alert>
               ) : null}
-              <Button variant="success" size="lg" className="mt-4 w-full" onClick={startSharing} data-testid="start-sharing">
+              <Button
+                variant={bus.trackerLinkedAt ? "outline" : "success"}
+                size="lg"
+                className="mt-4 w-full"
+                onClick={startSharing}
+                data-testid="start-sharing"
+              >
                 <LocateFixed aria-hidden />
                 {b.start}
               </Button>

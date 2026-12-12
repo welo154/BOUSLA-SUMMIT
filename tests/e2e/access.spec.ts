@@ -18,6 +18,11 @@ test.describe("access control without a session", () => {
     expect(res.status()).toBe(403);
   });
 
+  test("tracker endpoint rejects requests without a valid location", async ({ request }) => {
+    expect((await request.get("/api/track?id=short&lat=30&lon=31")).status()).toBe(400);
+    expect((await request.post("/api/track", { data: { device_id: "x", location: {} } })).status()).toBe(400);
+  });
+
   test("CSV export is forbidden", async ({ request }) => {
     const res = await request.get("/admin/export");
     expect(res.status()).toBe(403);

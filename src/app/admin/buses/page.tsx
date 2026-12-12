@@ -45,6 +45,9 @@ export default async function BusesPage(props: PageProps<"/admin/buses">) {
           moderatorEmail: b.moderatorEmail,
           stops: b.stops.map((s) => s.pointId),
           started: Boolean(b.tripStartedAt || b.position || b.stops.some((s) => s.reachedAt)),
+          trackerLinkedAt: b.trackerLinkedAt,
+          source: b.source,
+          position: b.position,
         }))}
         checkpoints={checkpoints.map((c) => ({
           id: c.id,

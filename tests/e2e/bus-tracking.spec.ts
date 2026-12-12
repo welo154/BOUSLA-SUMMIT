@@ -31,6 +31,23 @@ test.describe("bus moderator page", () => {
     await expect(mod.getByTestId("share-card")).toHaveCount(0);
   });
 
+  test("sets up the background tracker app with a link, QR code and manual values", async ({ page }) => {
+    await page.goto("/dev/bus-preview");
+    const setup = page.getByTestId("tracker-setup");
+    await setup.getByTestId("tracker-make-link").click();
+    const open = setup.getByTestId("tracker-open-app");
+    const href = await open.getAttribute("href");
+    expect(href).toMatch(/^org\.traccar\.client:\/\/config\?/);
+    expect(href).toContain("id=busPreviewToken_0123456789abcdef");
+    expect(href).toContain(encodeURIComponent("/api/track"));
+    await expect(setup.getByRole("img", { name: /QR code/ })).toBeVisible();
+    await setup.getByText("Set it up by hand").click();
+    await expect(setup.getByTestId("tracker-id")).toHaveText("busPreviewToken_0123456789abcdef");
+    await expect(setup.getByTestId("tracker-status")).toContainText("waiting for its first location");
+    // The web page becomes the backup.
+    await expect(page.getByText("Or share from this page")).toBeVisible();
+  });
+
   test("works in Arabic (RTL)", async ({ page, context }) => {
     await context.addCookies([{ name: "bousla_locale", value: "ar", url: "http://localhost:3100" }]);
     await page.goto("/dev/bus-preview");
@@ -52,6 +69,7 @@ test.describe("admin live bus map", () => {
     const first = board.getByTestId("bus-card").first();
     await expect(first).toContainText("1/3 checkpoints");
     await expect(first).toContainText("Next: Nasr City");
+    await expect(first).toContainText("tracker app");
     await first.getByRole("button").first().click();
     await expect(first.getByTestId("bus-timeline").locator("li")).toHaveCount(3);
     await expect(board.getByTestId("bus-card").nth(2)).toContainText("No moderator assigned");

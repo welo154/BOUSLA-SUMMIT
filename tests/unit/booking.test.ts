@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, packagePrice, type TicketPackage } from "@/lib/pricing";
 import { renderPaymentEmail, renderTicketEmail } from "@/lib/services/email/templates";
-import { bookingSchemaFor, orderReviewSchema, scanRequestSchema, studentFilterSchema } from "@/lib/validation";
+import { bookingSchemaFor, orderReviewSchema, profileUpdateSchema, scanRequestSchema, studentFilterSchema, transportChoiceSchema } from "@/lib/validation";
 
 const P = (code: string, s: number, sb: number, w: number, wb: number, price: number): TicketPackage => ({
   code,
@@ -79,6 +79,34 @@ describe("booking validation", () => {
     const r = schema.safeParse(v);
     return r.success ? [] : r.error.issues.map((i) => `${String(i.path[0])}:${i.message}`);
   };
+
+  // The browser form submits the resolver's *parsed* values (empty → null) and
+  // the server action parses them again: that second parse must pass too.
+  // Regression: an empty optional phone failed with "Something went wrong".
+  it("accepts its own parsed output (client parse, then server parse)", () => {
+    const s = bookingSchemaFor(open);
+    const forms = [
+      { ...base, wantSummit: true, summitBus: "no", summitPointId: "", workshopPointId: "", facultyId: "" },
+      {
+        ...base,
+        phone: "010 1234 5678",
+        wantWorkshop: true,
+        workshopBus: "yes",
+        workshopPointId: "00000000-0000-4000-8000-000000000001",
+        facultyId: "00000000-0000-4000-8000-000000000002",
+      },
+    ];
+    for (const form of forms) {
+      const once = s.parse(form);
+      expect(s.safeParse(once).success).toBe(true);
+      expect(s.parse(once)).toEqual(once);
+    }
+    const profile = profileUpdateSchema.parse({ ...base, certificateType: "", marketingOptIn: false });
+    expect(profile.phone).toBeNull();
+    expect(profileUpdateSchema.safeParse(profile).success).toBe(true);
+    const transport = transportChoiceSchema.parse({ needsTransport: "no", transportPointId: "" });
+    expect(transportChoiceSchema.safeParse(transport).success).toBe(true);
+  });
 
   it("needs at least one open day", () => {
     expect(issues(bookingSchemaFor(open), base)).toContain("wantWorkshop:day_required");

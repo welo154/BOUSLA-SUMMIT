@@ -445,9 +445,10 @@
   body:has(:is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, select):focus) .mobile-tabbar {
     display: none;
   }
-  /* The register reminder card floats just above the bar, not behind it. */
+  /* The register reminder card floats just above the bar (and its raised
+     ticket button), not behind it. */
   body:has(.mobile-tabbar) [data-testid="register-nudge"] {
-    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 0.75rem);
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1.75rem);
   }
 }
 

@@ -24,7 +24,7 @@ const optionalText = (max: number) =>
     .string()
     .trim()
     .max(max, "too_long")
-    .optional()
+    .nullish()
     .transform((v) => (v ? v : null));
 
 export const emailSchema = z
@@ -67,7 +67,9 @@ export const phoneSchema = z
   .string()
   .transform((s) => s.replace(/[\s()-]/g, ""))
   .pipe(z.union([z.literal(""), z.string().regex(/^\+?[0-9]{8,15}$/, "invalid_phone")]))
-  .optional()
+  // nullish: the client form submits already-parsed values (empty → null), and
+  // the server action parses them again, so null must stay valid.
+  .nullish()
   .transform((v) => (v ? v : null));
 
 export const profileFieldsSchema = z.object({
@@ -85,7 +87,7 @@ export const profileFieldsSchema = z.object({
 const needsTransportSchema = z.enum(["yes", "no"], "transport_required");
 const transportPointIdSchema = z
   .union([z.literal(""), z.uuid("transport_point_required")], "transport_point_required")
-  .optional()
+  .nullish()
   .transform((v) => (v ? v : null));
 
 /**
@@ -139,7 +141,7 @@ export const adminTransportChoiceSchema = z
 const pickupTimeSchema = z
   .string()
   .trim()
-  .optional()
+  .nullish()
   .transform((v) => (v ? v : null))
   .refine((v) => v === null || /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v), "invalid_time");
 
@@ -150,7 +152,7 @@ const yesNo = z.enum(["yes", "no"], "transport_required");
 const optionalUuid = (message: string) =>
   z
     .union([z.literal(""), z.uuid(message)], message)
-    .optional()
+    .nullish()
     .transform((v) => (v ? v : null));
 
 export interface BookingOptions {
@@ -216,7 +218,7 @@ export const receiptNoteSchema = z
   .string()
   .trim()
   .max(200, "too_long")
-  .optional()
+  .nullish()
   .transform((v) => (v ? v : null));
 
 export const orderReviewSchema = z
@@ -267,7 +269,7 @@ export type FacultyInput = z.output<typeof facultySchema>;
 export const profileUpdateSchema = profileFieldsSchema.extend({
   certificateType: z
     .union([z.literal(""), z.enum(CERTIFICATE_TYPES)])
-    .optional()
+    .nullish()
     .transform((v) => (v ? v : null)),
 });
 export type ProfileUpdateData = z.output<typeof profileUpdateSchema>;
@@ -285,7 +287,7 @@ export type ScanRequest = z.infer<typeof scanRequestSchema>;
 
 const isoOrNull = z
   .string()
-  .optional()
+  .nullish()
   .transform((v) => (v ? v : null))
   .refine((v) => v === null || !Number.isNaN(Date.parse(v)), "invalid_date");
 
@@ -371,7 +373,7 @@ export const busSchema = z.object({
   name: trimmed(1, 60),
   plate: optionalText(30),
   sort_order: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(10000, "invalid_number"),
-  moderator_email: z.union([z.literal(""), emailSchema]).optional().transform((v) => (v ? v : null)),
+  moderator_email: z.union([z.literal(""), emailSchema]).nullish().transform((v) => (v ? v : null)),
   stops: z.array(z.uuid()).max(50).refine((ids) => new Set(ids).size === ids.length, "invalid"),
 });
 export type BusInput = z.output<typeof busSchema>;

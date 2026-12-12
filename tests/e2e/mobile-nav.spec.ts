@@ -29,7 +29,8 @@ test.describe("mobile tab bar", () => {
   });
 
   test("Menu opens the full menu; Escape and the backdrop close it", async ({ page }) => {
-    await page.goto("/");
+    // Wait for hydration: on a cold dev compile the tap can land before the click handler exists.
+    await page.goto("/", { waitUntil: "networkidle" });
     const menuTab = page.getByRole("navigation", { name: "Quick navigation" }).getByRole("button", { name: "Menu" });
     await menuTab.click();
     await expect(page.locator("#mobile-nav")).toBeVisible();

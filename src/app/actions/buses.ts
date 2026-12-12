@@ -5,12 +5,15 @@ import { z } from "zod";
 import { DAYS } from "@/lib/constants";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { authorize, getViewer } from "@/lib/services/auth";
+import { publicEnv } from "@/lib/env-public";
 import {
+  createTrackerToken,
   deleteBus,
   finishBusTrip,
   markBusStop,
   reportBusLocation,
   resetBusTrip,
+  revokeTrackerToken,
   saveBus,
   setPointLocation,
 } from "@/lib/services/buses";
@@ -20,6 +23,13 @@ import { busFinishSchema, busPingSchema, busSchema, busStopSchema, pointLocation
 export interface BusActionState {
   outcome: string | null;
   fieldErrors?: Record<string, string>;
+}
+
+export interface TrackerLinkState extends BusActionState {
+  /** Shown once: the app's device identifier. */
+  token?: string;
+  /** The app's server URL. */
+  serverUrl?: string;
 }
 
 /* ---------------------------------------------------------------------------
@@ -65,6 +75,33 @@ export async function busFinishAction(input: unknown): Promise<BusActionState> {
   if (!parsed.success) return { outcome: "bad_request" };
   const r = await finishBusTrip(g.userId, parsed.data.busId, parsed.data.finished);
   revalidatePath("/staff/bus");
+  return { outcome: r.outcome };
+}
+
+/**
+ * New tracker-app link for a bus (moderator or admin). The old link stops
+ * working at once. The token is returned once and never stored in clear.
+ */
+export async function createTrackerLinkAction(input: unknown): Promise<TrackerLinkState> {
+  const g = await moderatorGuard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ busId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await createTrackerToken(g.userId, parsed.data.busId);
+  revalidatePath("/staff/bus");
+  revalidatePath("/admin/buses");
+  if (r.outcome !== "updated" || !r.token) return { outcome: r.outcome };
+  return { outcome: "updated", token: r.token, serverUrl: `${publicEnv.siteUrl}/api/track` };
+}
+
+export async function revokeTrackerLinkAction(input: unknown): Promise<BusActionState> {
+  const g = await moderatorGuard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ busId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await revokeTrackerToken(g.userId, parsed.data.busId);
+  revalidatePath("/staff/bus");
+  revalidatePath("/admin/buses");
   return { outcome: r.outcome };
 }
 

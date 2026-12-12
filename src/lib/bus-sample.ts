@@ -28,6 +28,8 @@ export function sampleBoard(now: number = Date.now()): BusBoard {
       tripFinishedAt: null,
       position: { lat: 30.0815, lng: 31.3288, accuracyM: 9, headingDeg: 170, speedMps: 11, seenAt: ago(6) },
       battery: 64,
+      source: "app",
+      trackerLinkedAt: ago(3600),
       stops: [
         pt("00000000-0000-4000-8000-0000000000a1", 0, "Heliopolis", "مصر الجديدة", 30.0917, 31.3225, "12:00:00", ago(900), 14),
         pt("00000000-0000-4000-8000-0000000000a2", 1, "Nasr City", "مدينة نصر", 30.0561, 31.3301, "12:30:00", null, 18),
@@ -50,6 +52,8 @@ export function sampleBoard(now: number = Date.now()): BusBoard {
       tripFinishedAt: null,
       position: { lat: 30.0412, lng: 31.4721, accuracyM: 45, headingDeg: null, speedMps: null, seenAt: ago(420) },
       battery: 15,
+      source: "web",
+      trackerLinkedAt: null,
       stops: [
         pt("00000000-0000-4000-8000-0000000000b1", 0, "Fifth Settlement", "التجمع الخامس", 30.0074, 31.4913, "12:15:00", ago(1500), 21),
         pt("00000000-0000-4000-8000-0000000000b2", 1, "Madinaty", "مدينتي", 30.107, 31.6388, "13:00:00", null, 12),
@@ -70,6 +74,8 @@ export function sampleBoard(now: number = Date.now()): BusBoard {
       tripFinishedAt: null,
       position: null,
       battery: null,
+      source: null,
+      trackerLinkedAt: null,
       stops: [pt("00000000-0000-4000-8000-0000000000c1", 0, "Maadi", "المعادي", 29.9602, 31.2569, "11:45:00", null, 11)],
       trail: [],
     },

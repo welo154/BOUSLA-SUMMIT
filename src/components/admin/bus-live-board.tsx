@@ -215,7 +215,7 @@ export function BusLiveBoard({
                         <p className={cn("mt-1 text-sm font-semibold", signalTone[sig])}>
                           {sig === "none"
                             ? p.signal.none
-                            : `${p.signal[sig]} · ${formatAgo(bus.position?.seenAt, locale, now)}`}
+                            : `${p.signal[sig]} · ${formatAgo(bus.position?.seenAt, locale, now)}${bus.source ? ` · ${p.source[bus.source]}` : ""}`}
                           {bus.battery != null ? (
                             <span className={cn("ms-2 inline-flex items-center gap-1", bus.battery <= 20 ? "text-danger" : "text-ink/70")}>
                               {bus.battery <= 20 ? <BatteryLow aria-hidden className="size-4" /> : <Battery aria-hidden className="size-4" />}

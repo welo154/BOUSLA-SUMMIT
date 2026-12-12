@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash, randomBytes } from "node:crypto";
 import type { BusBoard, BusStopView, BusView } from "@/lib/bus-tracking";
 import type { Day } from "@/lib/constants";
 import { log } from "@/lib/log";
@@ -11,7 +12,7 @@ import { getTransportSummary } from "./transport";
 export type BusOutcome = { outcome: string; id?: string };
 
 const BUS_COLUMNS =
-  "id, event_id, name, plate, moderator_id, sort_order, trip_started_at, trip_finished_at, last_lat, last_lng, last_accuracy_m, last_heading, last_speed_mps, last_battery, last_seen_at";
+  "id, event_id, name, plate, moderator_id, sort_order, trip_started_at, trip_finished_at, last_lat, last_lng, last_accuracy_m, last_heading, last_speed_mps, last_battery, last_seen_at, last_source, tracker_token_created_at";
 const STOP_COLUMNS =
   "bus_id, point_id, position, reached_at, transport_points (name_en, name_ar, pickup_time, latitude, longitude)";
 
@@ -35,6 +36,8 @@ interface BusRow {
   last_speed_mps: number | null;
   last_battery: number | null;
   last_seen_at: string | null;
+  last_source: "web" | "app" | null;
+  tracker_token_created_at: string | null;
 }
 
 interface StopRow {
@@ -107,6 +110,8 @@ function toView(bus: BusRow, stops: StopRow[], riders: Record<string, number>, e
           }
         : null,
     battery: bus.last_battery,
+    source: bus.last_source,
+    trackerLinkedAt: bus.tracker_token_created_at,
     stops: stops
       .filter((s) => s.bus_id === bus.id)
       .sort((a, b) => a.position - b.position)
@@ -290,3 +295,20 @@ export async function listCheckpoints(eventId: string): Promise<CheckpointRow[]>
   if (error) throw new Error(`Could not load checkpoints: ${error.message}`);
   return (data ?? []) as CheckpointRow[];
 }
+
+/**
+ * New secret link for the bus's tracker app (replaces any old one). Returns
+ * the token to show once; only its hash is stored.
+ */
+export async function createTrackerToken(userId: string, busId: string): Promise<BusOutcome & { token?: string }> {
+  const token = `bus${randomBytes(24).toString("base64url")}`;
+  const r = await call(
+    "set_bus_tracker_token",
+    { p_user_id: userId, p_bus_id: busId, p_token_hash: `\\x${createHash("sha256").update(token).digest("hex")}` },
+    "buses.tracker_link_failed",
+  );
+  return r.outcome === "updated" ? { ...r, token } : r;
+}
+
+export const revokeTrackerToken = (userId: string, busId: string) =>
+  call("set_bus_tracker_token", { p_user_id: userId, p_bus_id: busId, p_token_hash: null }, "buses.tracker_off_failed");

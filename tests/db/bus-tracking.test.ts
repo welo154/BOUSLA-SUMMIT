@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { asRole, createEvent, createUser, grantRole, pool, rpc } from "./helpers";
 
 afterAll(() => pool.end());
@@ -160,5 +161,48 @@ describe("buses (client roles)", () => {
         c.query("select public.bus_report_location($1, $2, 30, 31)", [moderator.id, busId]),
       ),
     ).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("buses (tracker app)", () => {
+  const hash = (s: string) => createHash("sha256").update(s).digest();
+  const byToken = (token: string, lat = 30.1, lng = 31.4, at: string | null = null) =>
+    rpc<Outcome>("select public.bus_report_location_by_token($1, $2, $3, 8, 45, 12, 70, $4) as r", [hash(token), lat, lng, at]);
+
+  it("only the moderator or an admin can make a tracker link, and only a current link is accepted", async () => {
+    const { admin, moderator, busId } = await setup();
+    const stranger = await createUser();
+    const setToken = (userId: string, token: string | null) =>
+      rpc<Outcome>("select public.set_bus_tracker_token($1, $2, $3) as r", [userId, busId, token ? hash(token) : null]);
+    expect((await setToken(stranger.id, "t-stranger")).outcome).toBe("forbidden");
+    expect((await byToken("t-unknown")).outcome).toBe("not_found");
+    expect((await setToken(moderator.id, "t-one")).outcome).toBe("updated");
+    expect((await byToken("t-one")).outcome).toBe("ok");
+    const { rows } = await pool.query("select last_source, last_battery, last_speed_mps from public.buses where id = $1", [busId]);
+    expect(rows[0]).toEqual({ last_source: "app", last_battery: 70, last_speed_mps: 12 });
+    // A new link replaces the old one.
+    expect((await setToken(admin.id, "t-two")).outcome).toBe("updated");
+    expect((await byToken("t-one")).outcome).toBe("not_found");
+    expect((await setToken(moderator.id, null)).outcome).toBe("updated");
+    expect((await byToken("t-two")).outcome).toBe("not_found");
+  });
+
+  it("late positions from the app's offline buffer only extend the trail", async () => {
+    const { moderator, busId } = await setup();
+    await rpc("select public.set_bus_tracker_token($1, $2, $3) as r", [moderator.id, busId, hash("t-late")]);
+    expect((await byToken("t-late", 30.2, 31.5)).outcome).toBe("ok");
+    const old = new Date(Date.now() - 10 * 60_000).toISOString();
+    expect((await byToken("t-late", 30.0, 31.0, old)).outcome).toBe("stale");
+    const { rows } = await pool.query("select last_lat from public.buses where id = $1", [busId]);
+    expect(rows[0].last_lat).toBeCloseTo(30.2);
+    const pings = await pool.query("select count(*)::int as n from public.bus_pings where bus_id = $1", [busId]);
+    expect(pings.rows[0].n).toBe(2);
+  });
+
+  it("the web page marks its positions as 'web'", async () => {
+    const { moderator, busId } = await setup();
+    await ping(moderator.id, busId);
+    const { rows } = await pool.query("select last_source from public.buses where id = $1", [busId]);
+    expect(rows[0].last_source).toBe("web");
   });
 });

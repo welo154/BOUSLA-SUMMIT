@@ -32,6 +32,10 @@ export interface BusView {
   tripFinishedAt: string | null;
   position: (LatLng & { accuracyM: number | null; headingDeg: number | null; speedMps: number | null; seenAt: string }) | null;
   battery: number | null;
+  /** Where the latest position came from: this web page or the tracker app. */
+  source: "web" | "app" | null;
+  /** When the tracker-app link was made (null = no tracker app set up). */
+  trackerLinkedAt: string | null;
   stops: BusStopView[];
   /** Recent positions, oldest first (admin map only). */
   trail: [number, number][];

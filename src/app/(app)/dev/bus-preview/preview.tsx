@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { BusModerator, type BusModeratorActions } from "@/components/staff/bus-moderator";
+import type { TrackerActions } from "@/components/staff/tracker-app-setup";
 import { sampleBoard } from "@/lib/bus-sample";
 import type { BusView } from "@/lib/bus-tracking";
 import type { Locale } from "@/lib/constants";
@@ -11,7 +12,12 @@ import type { Dictionary } from "@/lib/i18n";
 export function BusModeratorPreview({ t, locale, dayLabel }: { t: Dictionary; locale: Locale; dayLabel: string }) {
   const [bus, setBus] = useState<BusView>(() => {
     const b = sampleBoard().buses[0];
-    return { ...b, stops: b.stops.map((s, i) => ({ ...s, reachedAt: i === 0 ? s.reachedAt : null })) };
+    return {
+      ...b,
+      source: null,
+      trackerLinkedAt: null,
+      stops: b.stops.map((s, i) => ({ ...s, reachedAt: i === 0 ? s.reachedAt : null })),
+    };
   });
   const actions: BusModeratorActions = {
     ping: async () => {
@@ -32,5 +38,15 @@ export function BusModeratorPreview({ t, locale, dayLabel }: { t: Dictionary; lo
       return { outcome: "updated" };
     },
   };
-  return <BusModerator t={t} locale={locale} bus={bus} dayLabel={dayLabel} actions={actions} />;
+  const trackerActions: TrackerActions = {
+    create: async () => {
+      setBus((b) => ({ ...b, trackerLinkedAt: new Date().toISOString() }));
+      return { outcome: "updated", token: "busPreviewToken_0123456789abcdef", serverUrl: `${window.location.origin}/api/track` };
+    },
+    revoke: async () => {
+      setBus((b) => ({ ...b, trackerLinkedAt: null }));
+      return { outcome: "updated" };
+    },
+  };
+  return <BusModerator t={t} locale={locale} bus={bus} dayLabel={dayLabel} actions={actions} trackerActions={trackerActions} />;
 }

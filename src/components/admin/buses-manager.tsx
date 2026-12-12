@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, MapPin, Pencil, Plus, RotateCcw, Smartphone, Trash2, X } from "lucide-react";
+import { TrackerAppSetup } from "@/components/staff/tracker-app-setup";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
@@ -14,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input } from "@/components/ui/form-controls";
-import { formatCoordinates, parseCoordinates, type LatLng } from "@/lib/bus-tracking";
+import { formatCoordinates, parseCoordinates, type BusView, type LatLng } from "@/lib/bus-tracking";
 import type { Day, Locale } from "@/lib/constants";
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
@@ -29,6 +30,9 @@ export interface ManagedBus {
   /** Checkpoint ids in route order. */
   stops: string[];
   started: boolean;
+  trackerLinkedAt: string | null;
+  source: BusView["source"];
+  position: BusView["position"];
 }
 
 export interface ManagedCheckpoint {
@@ -68,6 +72,7 @@ export function BusesManager({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState<string | "new" | null>(null);
+  const [trackerFor, setTrackerFor] = useState<string | null>(null);
   const [state, setState] = useState<BusActionState>({ outcome: null });
   const byId = new Map(checkpoints.map((c) => [c.id, c]));
   const name = (c: { name_en: string; name_ar: string }) => (locale === "ar" ? c.name_ar : c.name_en);
@@ -164,6 +169,15 @@ export function BusesManager({
                       <Pencil aria-hidden />
                       {p.edit}
                     </Button>
+                    <Button
+                      size="sm"
+                      variant={trackerFor === bus.id ? "dark" : "outline"}
+                      aria-expanded={trackerFor === bus.id}
+                      onClick={() => setTrackerFor(trackerFor === bus.id ? null : bus.id)}
+                    >
+                      <Smartphone aria-hidden />
+                      {bus.trackerLinkedAt ? p.trackerOn : p.tracker}
+                    </Button>
                     {bus.started ? (
                       <ConfirmDialog
                         trigger={
@@ -194,6 +208,12 @@ export function BusesManager({
                       onConfirm={() => run(() => deleteBusAction({ id: bus.id }))}
                     />
                   </div>
+                  {trackerFor === bus.id ? (
+                    <div className="w-full border-t-2 border-dashed border-ink/20 pt-4">
+                      <p className="mb-3 text-sm text-ink/80">{p.trackerIntro}</p>
+                      <TrackerAppSetup t={t} locale={locale} bus={{ id: bus.id, name: bus.name, trackerLinkedAt: bus.trackerLinkedAt, source: bus.source, position: bus.position }} compact />
+                    </div>
+                  ) : null}
                 </Card>
               </li>
             ),

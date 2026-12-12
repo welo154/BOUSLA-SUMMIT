@@ -9,6 +9,7 @@ import { getViewer } from "@/lib/services/auth";
 import { cn } from "@/lib/utils";
 import { LanguageSwitch } from "./language-switch";
 import { MobileMenu } from "./mobile-menu";
+import { MobileTabBar } from "./mobile-tabbar";
 
 export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | "plain" }) {
   const { locale, t } = await getI18n();
@@ -66,10 +67,10 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
       >
         {t.common.skipToContent}
       </a>
-      <div className="mx-auto flex h-20 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-7xl sm:h-20 items-center justify-between gap-4 px-4 sm:px-6">
         <Link href="/" className="group shrink-0 rounded-lg text-ink" aria-label={t.common.siteName}>
           <BouslaLogo
-            className="h-12 w-auto transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-3 group-hover:scale-105 sm:h-14"
+            className="h-10 w-auto transition-transform duration-300 ease-[var(--ease-spring)] group-hover:-rotate-3 group-hover:scale-105 sm:h-14"
             title={t.common.siteName}
           />
         </Link>
@@ -111,6 +112,17 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
           />
         </div>
       </div>
+      <MobileTabBar
+        ticketHref={viewer ? "/dashboard" : "/register"}
+        labels={{
+          tabBar: t.nav.tabBar,
+          home: t.nav.home,
+          programme: t.nav.programme,
+          venue: t.nav.venue,
+          ticket: viewer ? t.nav.myTicket : t.nav.getTicket,
+          menu: t.nav.menu,
+        }}
+      />
       <div aria-hidden className="scroll-progress absolute inset-x-0 -bottom-[3px] h-[3px] bg-amber" />
     </header>
   );

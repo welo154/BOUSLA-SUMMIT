@@ -127,6 +127,7 @@
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     scroll-padding-top: 5.5rem;
+    -webkit-tap-highlight-color: transparent;
   }
   body {
     background-color: var(--color-paper);
@@ -423,6 +424,34 @@
   background-repeat: no-repeat;
 }
 
+/* ==========================================================================
+   Mobile tab bar (<MobileTabBar>, below the lg breakpoint)
+   ========================================================================== */
+:root {
+  /* Bar height without the iPhone home-bar inset. */
+  --tabbar-h: 4.25rem;
+}
+@media (max-width: 1023.98px) {
+  /* Keep the footer and the last bit of every page clear of the bar. */
+  body:has(.mobile-tabbar) {
+    padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
+  /* Anchor jumps land below the shorter mobile header. */
+  html {
+    scroll-padding-top: 4.75rem;
+    scroll-padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+  }
+  /* While typing, step aside so the bar never rides on top of the keyboard. */
+  body:has(:is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea, select):focus) .mobile-tabbar {
+    display: none;
+  }
+  /* The register reminder card floats just above the bar (and its raised
+     ticket button), not behind it. */
+  body:has(.mobile-tabbar) [data-testid="register-nudge"] {
+    bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1.75rem);
+  }
+}
+
 /* Print: only the ticket. */
 @media print {
   @page {
@@ -434,6 +463,9 @@
   }
   .no-print {
     display: none !important;
+  }
+  body {
+    padding-bottom: 0 !important;
   }
   .print-only {
     display: block !important;

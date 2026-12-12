@@ -43,6 +43,11 @@ export const en = {
     openMenu: "Open menu",
     closeMenu: "Close menu",
     mainNav: "Main navigation",
+    tabBar: "Quick navigation",
+    home: "Home",
+    getTicket: "Get ticket",
+    myTicket: "My ticket",
+    menu: "Menu",
   },
   hero: {
     eyebrow: "Grades 9–12 · 30 Jan & 5 Feb 2027",

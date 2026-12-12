@@ -21,10 +21,10 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
         {!viewer.isAdmin ? (
           <AccessDenied t={t} />
         ) : (
-          <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-              <h1 className="font-display text-4xl font-bold uppercase">{t.admin.title}</h1>
-              <p className="ltr-iso text-sm text-ink/60">{viewer.email}</p>
+          <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <h1 className="font-display text-3xl font-bold uppercase sm:text-4xl">{t.admin.title}</h1>
+              <p className="ltr-iso min-w-0 truncate text-sm text-ink/60">{viewer.email}</p>
             </div>
             <AdminNav
               links={[
@@ -37,7 +37,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
                 { href: "/staff/scan", label: t.admin.scanner },
               ]}
             />
-            <div className="anim-page mt-8">{children}</div>
+            <div className="anim-page mt-6 sm:mt-8">{children}</div>
           </div>
         )}
       </main>

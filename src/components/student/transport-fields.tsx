@@ -30,6 +30,7 @@ export function TransportFields<T extends TransportFormValues>({
   needs,
   selectedPointId,
   idPrefix = "",
+  pointOnly = false,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -40,6 +41,8 @@ export function TransportFields<T extends TransportFormValues>({
   needs: string | undefined;
   selectedPointId: string | undefined;
   idPrefix?: string;
+  /** Only the pickup point can change (the bus is part of a paid booking). */
+  pointOnly?: boolean;
 }) {
   const reg = register as unknown as UseFormRegister<TransportFormValues>;
   const errs = errors as FieldErrors<TransportFormValues>;
@@ -62,31 +65,37 @@ export function TransportFields<T extends TransportFormValues>({
       aria-describedby={needsError ? id("needsTransport-error") : undefined}
       data-testid="transport-fields"
     >
-      <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">
-        {t.transport.question} <span aria-hidden className="text-danger">*</span>
-      </legend>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {options.map(({ value, label, hint, Icon }) => (
-          <label
-            key={value}
-            className={cn(
-              "flex cursor-pointer items-start gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm transition-colors",
-              "has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50",
-              needsError && "border-danger",
-            )}
-          >
-            <input type="radio" value={value} className="peer sr-only" {...reg("needsTransport")} />
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white">
-              <Icon aria-hidden className="size-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block font-semibold">{label}</span>
-              <span className="block text-sm text-ink/70">{hint}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      <FieldError id={id("needsTransport-error")} message={needsError} />
+      {pointOnly ? (
+        <input type="hidden" value="yes" {...reg("needsTransport")} />
+      ) : (
+        <>
+          <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">
+            {t.transport.question} <span aria-hidden className="text-danger">*</span>
+          </legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {options.map(({ value, label, hint, Icon }) => (
+              <label
+                key={value}
+                className={cn(
+                  "flex cursor-pointer items-start gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm transition-colors",
+                  "has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50",
+                  needsError && "border-danger",
+                )}
+              >
+                <input type="radio" value={value} className="peer sr-only" {...reg("needsTransport")} />
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white">
+                  <Icon aria-hidden className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{label}</span>
+                  <span className="block text-sm text-ink/70">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <FieldError id={id("needsTransport-error")} message={needsError} />
+        </>
+      )}
 
       {needs === "yes" ? (
         <Field id={id("transportPointId")} label={t.transport.pickupPoint} hint={t.transport.pickupHint} error={pointError} className="anim-page">

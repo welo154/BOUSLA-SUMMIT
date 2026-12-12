@@ -17,6 +17,7 @@ const serverSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(20),
   NEXT_PUBLIC_SITE_URL: z.url(),
   EVENT_SLUG: z.string().regex(/^[a-z0-9-]{3,64}$/).default("bousla-summit"),
+  WORKSHOP_EVENT_SLUG: z.string().regex(/^[a-z0-9-]{3,64}$/).default("bousla-workshop"),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
   EMAIL_REPLY_TO: z.string().optional(),
@@ -30,6 +31,7 @@ const HINTS: Record<string, string> = {
   SUPABASE_SECRET_KEY: "the sb_secret_... key",
   NEXT_PUBLIC_SITE_URL: "e.g. http://localhost:3000",
   EVENT_SLUG: "lowercase letters, digits and dashes (default bousla-summit)",
+  WORKSHOP_EVENT_SLUG: "lowercase letters, digits and dashes (default bousla-workshop)",
   TICKET_ENCRYPTION_KEY: "32 random bytes in base64 (44 characters). Run: npm run env:secrets",
   APP_HMAC_SECRET: "32 random bytes in base64 (44 characters). Run: npm run env:secrets",
 };
@@ -62,6 +64,7 @@ export function serverEnv(): ServerEnv {
     SUPABASE_SECRET_KEY: clean(process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY),
     NEXT_PUBLIC_SITE_URL: clean(process.env.NEXT_PUBLIC_SITE_URL),
     EVENT_SLUG: clean(process.env.EVENT_SLUG),
+    WORKSHOP_EVENT_SLUG: clean(process.env.WORKSHOP_EVENT_SLUG),
     RESEND_API_KEY: clean(process.env.RESEND_API_KEY),
     EMAIL_FROM: clean(process.env.EMAIL_FROM),
     EMAIL_REPLY_TO: clean(process.env.EMAIL_REPLY_TO),

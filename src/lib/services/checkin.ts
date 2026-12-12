@@ -14,6 +14,7 @@ export type ScanOutcome =
   | "invalid"
   | "wrong_event"
   | "outside_window"
+  | "unpaid"
   | "forbidden";
 
 /** Minimum necessary information returned to staff devices. */
@@ -24,6 +25,13 @@ export interface ScanResult {
   schoolYear?: string;
   ticketStatus?: string;
   checkedInAt?: string | null;
+  /** Days the QR is paid for ("workshop", "summit"). */
+  days?: string[];
+  facultyEn?: string | null;
+  facultyAr?: string | null;
+  needsTransport?: boolean | null;
+  pickupEn?: string | null;
+  pickupAr?: string | null;
 }
 
 type Resolved = { kind: "token"; tokenHash: string } | { kind: "reference"; reference: string };
@@ -46,6 +54,12 @@ function toResult(r: Record<string, unknown>): ScanResult {
     schoolYear: (r.school_year as string | undefined) ?? undefined,
     ticketStatus: (r.ticket_status as string | undefined) ?? undefined,
     checkedInAt: (r.checked_in_at as string | null | undefined) ?? null,
+    days: Array.isArray(r.days) ? (r.days as unknown[]).filter((d): d is string => typeof d === "string") : undefined,
+    facultyEn: (r.faculty_en as string | null | undefined) ?? null,
+    facultyAr: (r.faculty_ar as string | null | undefined) ?? null,
+    needsTransport: (r.needs_transport as boolean | null | undefined) ?? null,
+    pickupEn: (r.pickup_en as string | null | undefined) ?? null,
+    pickupAr: (r.pickup_ar as string | null | undefined) ?? null,
   };
 }
 

@@ -4,6 +4,7 @@ import { Download, Eye, EyeOff, Pencil, Plus, Trash2, Users } from "lucide-react
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import type { Day } from "@/lib/constants";
 import { deleteTransportPointAction, saveTransportPointAction, type AdminActionState } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
@@ -48,7 +49,18 @@ const toDraft = (p: ManagedPoint): Draft => ({
   is_active: p.is_active,
 });
 
-export function TransportManager({ t, locale, points }: { t: Dictionary; locale: Locale; points: ManagedPoint[] }) {
+export function TransportManager({
+  t,
+  locale,
+  points,
+  day = "summit",
+}: {
+  t: Dictionary;
+  locale: Locale;
+  points: ManagedPoint[];
+  /** Which day's pickup points these are. */
+  day?: Day;
+}) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [editing, setEditing] = useState<string | "new" | null>(null);
@@ -72,7 +84,7 @@ export function TransportManager({ t, locale, points }: { t: Dictionary; locale:
 
   const save = (d: Draft) =>
     run(
-      () => saveTransportPointAction({ ...d, sort_order: d.sort_order || "0" }),
+      () => saveTransportPointAction({ ...d, sort_order: d.sort_order || "0" }, day),
       () => setEditing(null),
     );
 
@@ -136,13 +148,13 @@ export function TransportManager({ t, locale, points }: { t: Dictionary; locale:
                   </span>
                   <div className="flex flex-wrap gap-2">
                     <Button asChild size="sm" variant="ghost">
-                      <Link href={`/admin/students?transport=${pt.id}`}>
+                      <Link href={`/admin/students?day=${day}&transport=${pt.id}`}>
                         <Users aria-hidden />
                         {p.viewStudents}
                       </Link>
                     </Button>
                     <Button asChild size="sm" variant="ghost">
-                      <a href={`/admin/export?transport=${pt.id}`}>
+                      <a href={`/admin/export?day=${day}&transport=${pt.id}`}>
                         <Download aria-hidden />
                         {p.manifest}
                       </a>
@@ -155,7 +167,7 @@ export function TransportManager({ t, locale, points }: { t: Dictionary; locale:
                       size="sm"
                       variant="outline"
                       disabled={pending}
-                      onClick={() => run(() => saveTransportPointAction({ ...toDraft(pt), is_active: !pt.is_active }))}
+                      onClick={() => run(() => saveTransportPointAction({ ...toDraft(pt), is_active: !pt.is_active }, day))}
                     >
                       {pt.is_active ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
                       {pt.is_active ? p.hide : p.show}

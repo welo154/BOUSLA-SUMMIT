@@ -16,6 +16,20 @@ export interface TicketCardProps {
   checkedInText?: string | null;
   /** Pickup point summary or "Own transport"; null hides the row. */
   transportText?: string | null;
+  /** Two-day tickets: one row per day (replaces date/venue/transport). */
+  days?: TicketDayRow[] | null;
+}
+
+export interface TicketDayRow {
+  key: string;
+  title: string;
+  dateText: string;
+  venueText: string;
+  /** Faculty (workshop) — optional. */
+  detail?: string | null;
+  transportText?: string | null;
+  /** e.g. "Checked in 9:41" or "Waiting for payment". */
+  note?: string | null;
 }
 
 /** The student's admission ticket. Also the print layout (.print-ticket). */
@@ -30,6 +44,7 @@ export function TicketCard({
   venueText,
   checkedInText,
   transportText,
+  days = null,
 }: TicketCardProps) {
   const tone = status;
   return (
@@ -92,24 +107,48 @@ export function TicketCard({
 
       <div className="ticket-notch border-t-[3px] border-dashed border-ink [--notch-bg:var(--color-paper)] print:[--notch-bg:#fff]" />
 
-      <dl className="grid grid-cols-2 gap-4 px-5 py-5 sm:px-7">
-        <div className="min-w-0">
-          <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.date}</dt>
-          <dd className="font-display text-base font-semibold leading-snug">{dateText}</dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.heading}</dt>
-          <dd className="font-display text-base font-semibold leading-snug">{venueText}</dd>
-        </div>
-        {transportText ? (
-          <div className="col-span-2 min-w-0" data-testid="ticket-transport">
-            <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.transport.onTicket}</dt>
-            <dd className="font-display text-base font-semibold leading-snug" dir="auto">
-              {transportText}
-            </dd>
+      {days && days.length > 0 ? (
+        <ol className="divide-y-2 divide-dashed divide-ink/40 px-5 sm:px-7" data-testid="ticket-days">
+          {days.map((d) => (
+            <li key={d.key} className="py-4">
+              <p className="font-display text-lg font-bold uppercase leading-tight">{d.title}</p>
+              <p className="font-display text-base font-semibold leading-snug">{d.dateText}</p>
+              <p className="text-sm text-ink/80">{d.venueText}</p>
+              {d.detail ? (
+                <p className="mt-1 text-sm font-semibold text-violet" dir="auto">
+                  {d.detail}
+                </p>
+              ) : null}
+              {d.transportText ? (
+                <p className="text-sm" dir="auto">
+                  <span className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.transport.onTicket}: </span>
+                  {d.transportText}
+                </p>
+              ) : null}
+              {d.note ? <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink/70">{d.note}</p> : null}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <dl className="grid grid-cols-2 gap-4 px-5 py-5 sm:px-7">
+          <div className="min-w-0">
+            <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.date}</dt>
+            <dd className="font-display text-base font-semibold leading-snug">{dateText}</dd>
           </div>
-        ) : null}
-      </dl>
+          <div className="min-w-0">
+            <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.venue.heading}</dt>
+            <dd className="font-display text-base font-semibold leading-snug">{venueText}</dd>
+          </div>
+          {transportText ? (
+            <div className="col-span-2 min-w-0" data-testid="ticket-transport">
+              <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.transport.onTicket}</dt>
+              <dd className="font-display text-base font-semibold leading-snug" dir="auto">
+                {transportText}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      )}
       <p className="print-only border-t-2 border-dashed border-ink px-6 py-3 text-center text-xs">{t.dashboard.screenshotNote}</p>
     </article>
   );

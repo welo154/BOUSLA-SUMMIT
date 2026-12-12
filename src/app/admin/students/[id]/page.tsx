@@ -5,11 +5,12 @@ import { TicketControls } from "@/components/admin/ticket-controls";
 import { TransportPanel } from "@/components/student/transport-panel";
 import { adminSetTransportAction } from "@/app/actions/admin";
 import { Alert, Badge, Card } from "@/components/ui/card";
-import { GOVERNORATES, SCHOOL_YEAR_LABELS } from "@/lib/constants";
+import { CERTIFICATE_LABELS, GOVERNORATES, SCHOOL_YEAR_LABELS } from "@/lib/constants";
+import { formatEgp } from "@/lib/pricing";
 import { formatDateTime } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
 import { getStudentDetail } from "@/lib/services/admin";
-import { getCurrentEvent } from "@/lib/services/events";
+import { getEventDays } from "@/lib/services/events";
 import { listTransportPoints } from "@/lib/services/transport";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -18,12 +19,13 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
   const { id } = await props.params;
   if (!UUID_RE.test(id)) notFound();
   const { locale, t } = await getI18n();
-  const event = await getCurrentEvent();
-  if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
-  const data = await getStudentDetail(event.id, id);
+  const events = await getEventDays();
+  if (!events.summit && !events.workshop) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
+  const data = await getStudentDetail(null, id);
   if (!data) notFound();
   const { detail: s, audit, emails } = data;
-  const allPoints = await listTransportPoints(event.id, true);
+  const day = events.workshop?.id === s.event_id ? "workshop" : "summit";
+  const allPoints = await listTransportPoints(s.event_id, true);
   const activePoints = allPoints.filter((p) => p.is_active);
   const currentPoint = allPoints.find((p) => p.id === s.transport_point_id) ?? null;
   const d = t.admin.detail;
@@ -38,7 +40,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
 
   return (
     <div className="space-y-6">
-      <Link href="/admin/students" className="inline-flex min-h-11 items-center gap-2 font-display uppercase tracking-wide underline-offset-4 hover:underline">
+      <Link href={`/admin/students?day=${day}`} className="inline-flex min-h-11 items-center gap-2 font-display uppercase tracking-wide underline-offset-4 hover:underline">
         <ArrowLeft aria-hidden className="size-5 rtl:rotate-180" />
         {t.admin.students}
       </Link>
@@ -47,6 +49,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
           {s.full_name}
         </h2>
         <Badge tone={s.ticket_status}>{t.ticketStatus[s.ticket_status]}</Badge>
+        <Badge tone="neutral">{t.days[day]}</Badge>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -58,6 +61,8 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
             {row(d.phone, s.phone ? <span className="ltr-iso">{s.phone}</span> : "—")}
             {row(c.school, <span dir="auto">{s.school_name}</span>)}
             {row(c.year, SCHOOL_YEAR_LABELS[s.school_year]?.[locale])}
+            {s.certificate_type ? row(c.certificate, CERTIFICATE_LABELS[s.certificate_type]?.[locale]) : null}
+            {s.faculty_name_en ? row(c.faculty, <span dir="auto">{locale === "ar" ? s.faculty_name_ar : s.faculty_name_en}</span>) : null}
             {row(c.governorate, GOVERNORATES[s.governorate]?.[locale] ?? s.governorate)}
             {row(d.marketing, s.marketing_opt_in ? d.yes : d.no)}
             {row(c.registered, formatDateTime(s.registered_at, locale))}
@@ -69,6 +74,15 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
             {row(c.reference, <span className="ltr-iso font-mono font-bold">{s.reference}</span>)}
             {row(c.status, t.ticketStatus[s.ticket_status])}
             {s.status_reason ? row(d.statusReason, s.status_reason) : null}
+            {s.order_status
+              ? row(
+                  c.payment,
+                  <span>
+                    {t.payment.statuses[s.order_status]}
+                    {s.amount_egp ? ` · ${formatEgp(s.amount_egp, locale)}` : ""}
+                  </span>,
+                )
+              : null}
             {row(c.checkedIn, s.checked_in_at ? `${formatDateTime(s.checked_in_at, locale)} (${s.checkin_method})` : "—")}
           </dl>
           <div className="mt-5">

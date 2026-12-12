@@ -16,7 +16,15 @@ export default async function ScannerPreviewPage() {
       <Alert tone="warning" className="mx-auto mb-5 max-w-lg">
         Development preview — scanner UI only.
       </Alert>
-      <Scanner t={t} locale={locale} />
+      <Scanner
+        t={t}
+        locale={locale}
+        days={[
+          { day: "workshop", label: t.days.workshop, dateText: "30 Jan" },
+          { day: "summit", label: t.days.summit, dateText: "5 Feb" },
+        ]}
+        defaultDay="summit"
+      />
     </div>
   );
 }

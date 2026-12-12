@@ -19,7 +19,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
-import { SCHOOL_YEAR_LABELS, type Locale, type SchoolYear } from "@/lib/constants";
+import { SCHOOL_YEAR_LABELS, type Day, type Locale, type SchoolYear } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -36,12 +36,28 @@ interface ScanResult {
     | "invalid"
     | "wrong_event"
     | "outside_window"
+    | "unpaid"
     | "forbidden";
   fullName?: string;
   reference?: string;
   schoolYear?: string;
   checkedInAt?: string | null;
+  days?: string[];
+  facultyEn?: string | null;
+  facultyAr?: string | null;
+  needsTransport?: boolean | null;
+  pickupEn?: string | null;
+  pickupAr?: string | null;
 }
+
+/** A day staff can scan for. */
+export interface ScanDay {
+  day: Day;
+  label: string;
+  dateText: string;
+}
+
+const DAY_KEY = "bousla.scanDay";
 
 type ErrorKind = "offline" | "server" | "rate_limited" | "forbidden";
 type CameraState = "off" | "starting" | "on" | "denied" | "unavailable";
@@ -55,14 +71,18 @@ type View =
 
 const REF_RE = /^\s*(BSL)?[\s-]*[0-9A-Za-z]{4}[\s-]*[0-9A-Za-z]{4}\s*$/i;
 
-async function postScan(path: "/api/staff/lookup" | "/api/staff/approve", input: ScanInput): Promise<ScanResult | { error: ErrorKind }> {
+async function postScan(
+  path: "/api/staff/lookup" | "/api/staff/approve",
+  input: ScanInput,
+  day: Day | null,
+): Promise<ScanResult | { error: ErrorKind }> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return { error: "offline" };
   let res: Response;
   try {
     res = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify(day ? { ...input, day } : input),
       credentials: "same-origin",
       cache: "no-store",
       signal: AbortSignal.timeout(12_000),
@@ -82,7 +102,18 @@ async function postScan(path: "/api/staff/lookup" | "/api/staff/approve", input:
   }
 }
 
-export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
+export function Scanner({
+  t,
+  locale,
+  days = [],
+  defaultDay = null,
+}: {
+  t: Dictionary;
+  locale: Locale;
+  /** Days to choose from; empty means the single main event. */
+  days?: ScanDay[];
+  defaultDay?: Day | null;
+}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const controlsRef = useRef<{ stop: () => void } | null>(null);
@@ -96,6 +127,25 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
   const [view, setView] = useState<View>({ kind: "ready" });
   const [manual, setManual] = useState("");
   const [manualError, setManualError] = useState<string | undefined>();
+  const [day, setDay] = useState<Day | null>(defaultDay ?? days[0]?.day ?? null);
+  const dayRef = useRef(day);
+  useEffect(() => {
+    dayRef.current = day;
+  }, [day]);
+
+  // Remember the door's day on this device (a reload shouldn't switch it).
+  useEffect(() => {
+    const saved = window.localStorage.getItem(DAY_KEY) as Day | null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore a client-only preference
+    if (saved && days.some((d) => d.day === saved)) setDay(saved);
+  }, [days]);
+  const pickDay = (d: Day) => {
+    setDay(d);
+    window.localStorage.setItem(DAY_KEY, d);
+    setView({ kind: "ready" });
+    lastRef.current = null;
+    pausedRef.current = false;
+  };
 
   const stopCamera = useCallback(() => {
     controlsRef.current?.stop();
@@ -131,7 +181,7 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
     async (input: ScanInput) => {
       pausedRef.current = true; // pause decoding while a result is displayed
       setView({ kind: "checking" });
-      const r = await postScan("/api/staff/lookup", input);
+      const r = await postScan("/api/staff/lookup", input, dayRef.current);
       if ("error" in r) return showResult({ kind: "error", error: r.error, input, during: "lookup" });
       if (typeof navigator.vibrate === "function") navigator.vibrate(r.outcome === "valid" ? 60 : [80, 60, 80]);
       showResult({ kind: "result", result: r, input });
@@ -205,7 +255,7 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
     const result = view.kind === "result" ? view.result : view.result;
     if (!input || !result) return;
     setView({ kind: "approving", result, input });
-    const r = await postScan("/api/staff/approve", input);
+    const r = await postScan("/api/staff/approve", input, dayRef.current);
     if ("error" in r) return showResult({ kind: "error", error: r.error, input, during: "approve", result });
     if (typeof navigator.vibrate === "function") navigator.vibrate(r.outcome === "approved" ? [40, 40, 120] : [80, 60, 80]);
     showResult({ kind: "result", result: r, input });
@@ -229,9 +279,41 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
   };
 
   const busy = view.kind === "checking" || view.kind === "approving";
+  const dayLabels = Object.fromEntries(days.map((d) => [d.day, d.label])) as Partial<Record<string, string>>;
 
   return (
     <div className="mx-auto flex w-full max-w-lg flex-col gap-5 pb-40">
+      {days.length > 1 ? (
+        <fieldset className="rounded-[var(--radius-card)] border-brand bg-white p-3 shadow-brutal-sm" data-testid="scan-day">
+          <legend className="sr-only">{t.staff.scanningFor}</legend>
+          <p aria-hidden className="mb-2 px-1 font-display text-xs uppercase tracking-widest text-plum">
+            {t.staff.scanningFor}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {days.map((d) => (
+              <label
+                key={d.day}
+                className={cn(
+                  "flex cursor-pointer flex-col rounded-xl border-2 border-ink px-3 py-2 transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2",
+                  day === d.day ? "bg-ink text-blush" : "bg-blush-50 hover:bg-blush",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="scan-day"
+                  value={d.day}
+                  checked={day === d.day}
+                  onChange={() => pickDay(d.day)}
+                  disabled={busy}
+                  className="sr-only"
+                />
+                <span className="font-display text-lg font-bold uppercase leading-tight">{d.label}</span>
+                <span className="text-xs opacity-80">{d.dateText}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
       {/* Camera */}
       <section aria-label={t.staff.title} className="overflow-hidden rounded-[var(--radius-card)] border-brand bg-ink shadow-brutal">
         <div className="relative aspect-[4/3] w-full">
@@ -306,7 +388,7 @@ export function Scanner({ t, locale }: { t: Dictionary; locale: Locale }) {
       <div ref={resultRef} tabIndex={-1} aria-live="assertive" className="outline-none">
         {/* Keyed so each new outcome replays its entrance animation. */}
         <div key={panelKey(view)} className={view.kind === "ready" ? undefined : "anim-pop"}>
-          <ResultPanel view={view} t={t} locale={locale} />
+          <ResultPanel view={view} t={t} locale={locale} dayLabels={dayLabels} />
         </div>
       </div>
 
@@ -368,7 +450,9 @@ function panelKey(view: View): string {
   return view.kind;
 }
 
-function ResultPanel({ view, t, locale }: { view: View; t: Dictionary; locale: Locale }) {
+type Labels = Partial<Record<string, string>>;
+
+function ResultPanel({ view, t, locale, dayLabels }: { view: View; t: Dictionary; locale: Locale; dayLabels: Labels }) {
   if (view.kind === "ready") return null;
   if (view.kind === "checking") {
     return (
@@ -385,7 +469,7 @@ function ResultPanel({ view, t, locale }: { view: View; t: Dictionary; locale: L
     const m = map[view.error];
     return (
       <Panel tone="danger" icon={m.icon} title={m.title} body={m.body} testId={`scan-error-${view.error}`}>
-        {view.result?.fullName ? <Person result={view.result} t={t} locale={locale} /> : null}
+        {view.result?.fullName ? <Person result={view.result} t={t} locale={locale} dayLabels={dayLabels} /> : null}
       </Panel>
     );
   }
@@ -396,14 +480,14 @@ function ResultPanel({ view, t, locale }: { view: View; t: Dictionary; locale: L
     case "valid":
       return (
         <Panel tone="valid" icon={<UserCheck className="size-10" />} title={t.staff.valid} body={t.staff.confirmName} testId="scan-valid">
-          <Person result={r} t={t} locale={locale} />
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
           {approving ? <span className="sr-only">{t.staff.approving}</span> : null}
         </Panel>
       );
     case "approved":
       return (
         <Panel tone="success" icon={<CheckCircle2 className="anim-check size-12" />} title={t.staff.approved} testId="scan-approved">
-          <Person result={r} t={t} locale={locale} />
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
         </Panel>
       );
     case "already_checked_in":
@@ -415,22 +499,41 @@ function ResultPanel({ view, t, locale }: { view: View; t: Dictionary; locale: L
           body={fmt(t.staff.alreadyCheckedInAt, { time: formatDateTime(r.checkedInAt ?? null, locale) })}
           testId="scan-already"
         >
-          <Person result={r} t={t} locale={locale} />
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
         </Panel>
       );
     case "cancelled":
     case "revoked":
       return (
         <Panel tone="danger" icon={<Ban className="size-10" />} title={r.outcome === "revoked" ? t.staff.revoked : t.staff.cancelled} testId={`scan-${r.outcome}`}>
-          <Person result={r} t={t} locale={locale} />
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
+        </Panel>
+      );
+    case "unpaid":
+      return (
+        <Panel tone="danger" icon={<Ban className="size-10" />} title={t.staff.unpaid} body={t.staff.unpaidBody} testId="scan-unpaid">
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
         </Panel>
       );
     case "wrong_event":
-      return <Panel tone="danger" icon={<XCircle className="size-10" />} title={t.staff.wrongEvent} testId="scan-wrong-event" />;
+      // The code is real but for another day: say which day(s) it is for.
+      return r.fullName && r.days && r.days.length > 0 ? (
+        <Panel
+          tone="danger"
+          icon={<XCircle className="size-10" />}
+          title={t.staff.wrongDay}
+          body={fmt(t.staff.wrongDayBody, { days: r.days.map((d) => dayLabels[d] ?? d).join(" + ") })}
+          testId="scan-wrong-day"
+        >
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
+        </Panel>
+      ) : (
+        <Panel tone="danger" icon={<XCircle className="size-10" />} title={t.staff.wrongEvent} testId="scan-wrong-event" />
+      );
     case "outside_window":
       return (
         <Panel tone="warning" icon={<Clock className="size-10" />} title={t.staff.outsideWindow} testId="scan-outside-window">
-          <Person result={r} t={t} locale={locale} />
+          <Person result={r} t={t} locale={locale} dayLabels={dayLabels} />
         </Panel>
       );
     case "forbidden":
@@ -479,7 +582,13 @@ function Panel({
   );
 }
 
-function Person({ result, t, locale }: { result: ScanResult; t: Dictionary; locale: Locale }) {
+function Person({ result, t, locale, dayLabels }: { result: ScanResult; t: Dictionary; locale: Locale; dayLabels: Labels }) {
+  const ar = locale === "ar";
+  const faculty = ar ? (result.facultyAr ?? result.facultyEn) : (result.facultyEn ?? result.facultyAr);
+  const pickup = ar ? (result.pickupAr ?? result.pickupEn) : (result.pickupEn ?? result.pickupAr);
+  const bus =
+    result.needsTransport === true ? (pickup ?? "✓") : result.needsTransport === false ? t.staff.ownTransport : null;
+  const validFor = result.days && result.days.length > 0 && Object.keys(dayLabels).length > 1 ? result.days : null;
   return (
     <dl className="grid gap-2 rounded-xl border-2 border-ink bg-white p-4 text-ink">
       <div>
@@ -497,6 +606,30 @@ function Person({ result, t, locale }: { result: ScanResult; t: Dictionary; loca
           <div>
             <dt className="font-display text-xs uppercase tracking-widest text-plum">{t.staff.year}</dt>
             <dd className="font-semibold">{SCHOOL_YEAR_LABELS[result.schoolYear as SchoolYear]?.[locale] ?? result.schoolYear}</dd>
+          </div>
+        ) : null}
+        {validFor ? (
+          <div>
+            <dt className="font-display text-xs uppercase tracking-widest text-plum">{t.staff.validFor}</dt>
+            <dd className="font-semibold" data-testid="scan-valid-for">
+              {validFor.map((d) => dayLabels[d] ?? d).join(" + ")}
+            </dd>
+          </div>
+        ) : null}
+        {faculty ? (
+          <div>
+            <dt className="font-display text-xs uppercase tracking-widest text-plum">{t.staff.faculty}</dt>
+            <dd className="font-semibold" dir="auto" data-testid="scan-faculty">
+              {faculty}
+            </dd>
+          </div>
+        ) : null}
+        {bus ? (
+          <div>
+            <dt className="font-display text-xs uppercase tracking-widest text-plum">{t.staff.bus}</dt>
+            <dd className="font-semibold" dir="auto">
+              {bus}
+            </dd>
           </div>
         ) : null}
       </div>

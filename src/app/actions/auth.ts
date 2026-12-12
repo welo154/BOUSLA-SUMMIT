@@ -87,7 +87,7 @@ export async function requestSignInAction(_prev: SignInState, formData: FormData
   return { status: "sent", email, next, sentAt: Date.now() };
 }
 
-/** Verifies the 6-digit code (useful when the link is opened on another device). */
+/** Verifies the emailed one-time code (6–8 digits, set by Supabase Auth's OTP length) (useful when the link is opened on another device). */
 export async function verifyCodeAction(_prev: SignInState, formData: FormData): Promise<SignInState> {
   const email = String(formData.get("email") ?? "");
   const next = safeNextPath(String(formData.get("next") ?? ""));
@@ -96,7 +96,7 @@ export async function verifyCodeAction(_prev: SignInState, formData: FormData): 
 
   if (await isLikelyBot("auth.verify_code")) return { status: "code_error", error: "invalid_code", email, next };
 
-  // Per network+address, and per address alone so guessing a 6-digit code
+  // Per network+address, and per address alone so guessing a one-time code
   // from many IPs is capped too.
   const ip = await clientIp();
   const [byIp, byEmail] = await Promise.all([

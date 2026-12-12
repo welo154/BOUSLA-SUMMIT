@@ -50,7 +50,7 @@ test.describe("sign-in: already have a code", () => {
     await page.getByLabel("Email address").fill("student@example.com");
     await page.getByTestId("have-code").click();
     await expect(page.getByRole("heading", { name: /use the code you already have/i })).toBeVisible();
-    await expect(page.getByLabel("6-digit code")).toBeVisible();
+    await expect(page.getByLabel("Code from the email")).toBeVisible();
     await expect(page.getByTestId("resend-code")).toBeEnabled();
   });
 });

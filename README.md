@@ -3,7 +3,7 @@
 Free event registration and admission for **Bousla Summit**, a summit for high-school students in Egypt's New Administrative Capital to explore universities, majors and careers.
 
 - Public bilingual website (English / Arabic, LTR / RTL)
-- Email-verified student registration (magic link + 6-digit code, no passwords)
+- Email-verified student registration (magic link + one-time code, no passwords)
 - Student dashboard with a personal QR ticket (PNG download, print, resend email)
 - Admin dashboard: stats, searchable students, revoke/cancel/reactivate, CSV export, event settings, staff roles, audit log
 - Mobile staff scanner (`/staff/scan`) with **explicit "Approve entry"** — scanning never records attendance
@@ -110,7 +110,7 @@ See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTIO
    - **Already set up before live bus tracking (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-bus-tracking.sql` in the SQL Editor right before deploying that version. It adds buses, their moderators and routes, the location trail and checkpoint map positions.
 3. **Auth → Providers → Email**: enabled, "Confirm email" on. Disable password sign-ups if you only want links/codes.
 4. **Auth → URL Configuration**: Site URL = `NEXT_PUBLIC_SITE_URL`. Add `https://<your-domain>/auth/callback` (and preview URLs) to Redirect URLs.
-5. **Auth → Email Templates**: paste `supabase/templates/magic-link.html` into **Magic Link** and **Confirm signup**. It uses `token_hash` (works across devices) plus the 6-digit `{{ .Token }}` code.
+5. **Auth → Email Templates**: paste `supabase/templates/magic-link.html` into **Magic Link** and **Confirm signup**. It uses `token_hash` (works across devices) plus the `{{ .Token }}` one-time code (6–8 digits, per **Auth → Providers → Email → OTP length**; the site accepts either).
 6. **Auth → SMTP**: Supabase's built-in mailer is heavily rate-limited. For a real event, set custom SMTP (for example Resend SMTP) so sign-in emails are delivered reliably.
 7. **Auth → Rate limits / OTP expiry**: keep OTP expiry short (for example 10–60 min).
 

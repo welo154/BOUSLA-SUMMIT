@@ -247,6 +247,8 @@ export async function listStaff() {
   const { data, error } = await adminClient()
     .from("user_roles")
     .select("user_id, role, created_at")
+    // Bus moderators are managed per bus in /admin/buses.
+    .in("role", ["staff", "admin"])
     .order("created_at", { ascending: true });
   if (error) throw new Error("Could not load staff");
   const emails = await resolveUserEmails((data ?? []).map((r) => r.user_id as string));

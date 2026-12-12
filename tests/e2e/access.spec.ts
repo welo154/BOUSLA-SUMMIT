@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("access control without a session", () => {
-  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/admin/payments", "/admin/faculties", "/staff/scan"]) {
+  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/admin/payments", "/admin/faculties", "/admin/buses", "/staff/scan", "/staff/bus"]) {
     test(`${path} redirects to sign-in with a safe return path`, async ({ page }) => {
       await page.goto(path);
       const url = new URL(page.url());
@@ -12,6 +12,11 @@ test.describe("access control without a session", () => {
       await expect(page.getByRole("heading").first()).toBeVisible();
     });
   }
+
+  test("live bus API is forbidden", async ({ request }) => {
+    const res = await request.get("/api/admin/buses?day=summit");
+    expect(res.status()).toBe(403);
+  });
 
   test("CSV export is forbidden", async ({ request }) => {
     const res = await request.get("/admin/export");

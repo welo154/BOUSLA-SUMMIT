@@ -17,7 +17,9 @@ import { createUserClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = { title: "Get tickets", robots: { index: false } };
 
-export default async function RegisterPage() {
+export default async function RegisterPage(props: PageProps<"/register">) {
+  const { day } = await props.searchParams;
+  const preselect = day === "workshop" || day === "summit" ? day : undefined;
   const { locale, t } = await getI18n();
   const { configured, event } = await getPublicEvent();
   const ar = locale === "ar";
@@ -39,7 +41,7 @@ export default async function RegisterPage() {
   if (!user) {
     return (
       <AuthPanel title={t.auth.registerTitle} intro={t.auth.registerBody}>
-        <SignInForm t={t} next="/register" />
+        <SignInForm t={t} next={preselect ? `/register?day=${preselect}` : "/register"} />
       </AuthPanel>
     );
   }
@@ -149,6 +151,7 @@ export default async function RegisterPage() {
         held={ctx.heldSelection}
         options={ctx.options}
         holdHours={settings.hold_hours}
+        preselect={preselect}
         initial={
           profile
             ? {

@@ -15,6 +15,7 @@ export function RegisterCta({
   label,
   size = "lg",
   variant = "primary",
+  href = "/register",
 }: {
   state: RegistrationState;
   t: Dictionary;
@@ -22,6 +23,8 @@ export function RegisterCta({
   label?: string;
   size?: ButtonProps["size"];
   variant?: ButtonProps["variant"];
+  /** Where the button goes when booking is open (e.g. "/register?day=workshop"). */
+  href?: string;
 }) {
   if (state.kind === "sold_out") {
     return (
@@ -49,7 +52,7 @@ export function RegisterCta({
   // explains honestly when registration cannot be completed yet.
   return (
     <Button asChild size={size} variant={variant}>
-      <Link href="/register" data-register-cta>
+      <Link href={href} data-register-cta>
         <Ticket aria-hidden />
         {label ?? t.hero.ctaPrimary}
       </Link>

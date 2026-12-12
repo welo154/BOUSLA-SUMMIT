@@ -175,3 +175,18 @@ export const partners: Partner[] = [
   { name: "Integration", role: { en: "Delivery partner", ar: "شريك التوصيل" }, logo: "/partners/integration.png" },
   { name: "University of Hertfordshire", role: { en: "University partner", ar: "الشريك الجامعي" }, logo: null },
 ];
+
+/**
+ * Workshop-day faculties shown on the landing page when the backend isn't
+ * configured. Mirrors the seeded rows; once Supabase is set up the live list
+ * from /admin/faculties is used instead.
+ */
+export const workshopFacultiesFallback: { name: Bilingual; specialisations: number }[] = [
+  { name: { en: "Engineering", ar: "الهندسة" }, specialisations: 3 },
+  { name: { en: "Computer Science", ar: "علوم الحاسب" }, specialisations: 2 },
+  { name: { en: "Business", ar: "إدارة الأعمال" }, specialisations: 6 },
+  { name: { en: "Life & Medical Sciences", ar: "علوم الحياة والعلوم الطبية" }, specialisations: 4 },
+  { name: { en: "Health (Physiotherapy)", ar: "الصحة (العلاج الطبيعي)" }, specialisations: 1 },
+  { name: { en: "Humanities (Mass Communication)", ar: "العلوم الإنسانية (الإعلام)" }, specialisations: 1 },
+  { name: { en: "Creative Arts", ar: "الفنون الإبداعية" }, specialisations: 4 },
+];

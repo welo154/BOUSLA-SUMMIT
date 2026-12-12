@@ -18,6 +18,7 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
   const anchors = [
     { href: "/#about", label: t.nav.about },
     { href: "/#programme", label: t.nav.programme },
+    { href: "/#workshop", label: t.nav.workshop },
     { href: "/#speakers", label: t.nav.speakers },
     { href: "/#tickets", label: t.nav.tickets },
     { href: "/#venue", label: t.nav.venue },
@@ -76,12 +77,12 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
           />
         </Link>
 
-        <nav aria-label={t.nav.mainNav} className="hidden items-center gap-1 lg:flex">
+        <nav aria-label={t.nav.mainNav} className="hidden items-center gap-0.5 lg:flex xl:gap-1">
           {[...anchors, ...appLinks].map((l) => (
             <Link
               key={l.href}
               href={l.href}
-              className="link-underline px-3 py-2 font-display text-lg font-medium uppercase tracking-wide"
+              className="link-underline px-2 py-2 font-display text-base font-medium uppercase tracking-wide xl:px-3 xl:text-lg"
             >
               {l.label}
             </Link>

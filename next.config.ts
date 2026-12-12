@@ -56,6 +56,18 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Always re-check the service worker so app updates reach installed phones.
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+        ],
+      },
+      {
+        source: "/offline",
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+      },
+      {
         source: "/(dashboard|admin|staff|register|api)(.*)",
         headers: [
           { key: "Cache-Control", value: "private, no-store" },

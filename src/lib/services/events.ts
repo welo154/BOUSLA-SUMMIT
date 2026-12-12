@@ -103,7 +103,7 @@ const loadPublicRemaining = unstable_cache(
   { tags: [EVENT_STATS_CACHE_TAG], revalidate: 15 },
 );
 
-async function getPublicRemaining(eventId: string): Promise<number | null> {
+export async function getPublicRemaining(eventId: string): Promise<number | null> {
   try {
     return await loadPublicRemaining(eventId);
   } catch (e) {

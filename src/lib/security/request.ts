@@ -2,12 +2,17 @@ import "server-only";
 import { headers } from "next/headers";
 import { publicEnv } from "@/lib/env-public";
 
-/** Best-effort client IP (Vercel sets x-forwarded-for / x-real-ip). */
+/**
+ * Client IP for rate limiting. Prefers the headers Vercel's edge sets itself
+ * (a client can't forge them), then falls back to x-forwarded-for.
+ */
 export async function clientIp(): Promise<string> {
   const h = await headers();
+  const trusted = h.get("x-vercel-forwarded-for") ?? h.get("x-real-ip");
+  if (trusted) return trusted.split(",")[0]!.trim();
   const fwd = h.get("x-forwarded-for");
   if (fwd) return fwd.split(",")[0]!.trim();
-  return h.get("x-real-ip") ?? "unknown";
+  return "unknown";
 }
 
 function allowedOrigins(): Set<string> {

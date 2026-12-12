@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { after } from "next/server";
 import { ADMIN_RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
 import { isEmailConfigured } from "@/lib/env";
@@ -10,7 +10,7 @@ import { rateLimit } from "@/lib/security/rate-limit";
 import { setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
 import { authorize } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
-import { getCurrentEvent } from "@/lib/services/events";
+import { EVENT_CACHE_TAG, EVENT_STATS_CACHE_TAG, getCurrentEvent } from "@/lib/services/events";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { deleteTransportPoint, saveTransportPoint, setTransportChoice } from "@/lib/services/transport";
 import {
@@ -47,6 +47,7 @@ export async function ticketStatusAction(input: unknown): Promise<AdminActionSta
   const parsed = ticketActionSchema.safeParse(input);
   if (!parsed.success) return { outcome: "bad_request" };
   const r = await setTicketStatus(g.adminId, parsed.data.ticketId, parsed.data.action, parsed.data.reason);
+  updateTag(EVENT_STATS_CACHE_TAG);
   revalidatePath("/admin", "layout");
   return { outcome: r.outcome };
 }
@@ -110,6 +111,8 @@ export async function saveSettingsAction(_prev: AdminActionState, formData: Form
     return { outcome: "invalid", fieldErrors };
   }
   const r = await updateEventSettings(g.adminId, event.id, parsed.data);
+  updateTag(EVENT_CACHE_TAG);
+  updateTag(EVENT_STATS_CACHE_TAG);
   revalidatePath("/", "layout");
   return { outcome: r.outcome, allocated: r.allocated };
 }

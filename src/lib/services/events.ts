@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { fallbackEvent } from "@/content/site";
 import { isBackendConfigured, serverEnv } from "@/lib/env";
@@ -44,20 +45,39 @@ export interface EventStats {
 const EVENT_COLUMNS =
   "id, slug, title_en, title_ar, description_en, description_ar, starts_at, ends_at, time_confirmed, venue_name_en, venue_name_ar, venue_address_en, venue_address_ar, map_url, capacity, registration_open, registration_opens_at, registration_closes_at, checkin_opens_at, checkin_closes_at, contact_email, contact_phone";
 
+/** Cache tags for the shared event data (see updateTag calls in admin actions). */
+export const EVENT_CACHE_TAG = "event";
+export const EVENT_STATS_CACHE_TAG = "event-stats";
+
+// The event row is read on almost every page but changes only when an
+// organiser saves settings, so it is cached across requests (and expired
+// immediately by updateTag on save). This saves a database round trip on
+// every page view.
+const loadCurrentEvent = unstable_cache(
+  async (slug: string): Promise<EventRow | null> => {
+    const { data, error } = await adminClient()
+      .from("events")
+      .select(EVENT_COLUMNS)
+      .eq("slug", slug)
+      .eq("is_published", true)
+      .maybeSingle();
+    // Throwing keeps a transient failure out of the cache.
+    if (error) throw new Error(error.message);
+    return (data as EventRow | null) ?? null;
+  },
+  ["current-event"],
+  { tags: [EVENT_CACHE_TAG], revalidate: 60 },
+);
+
 /** The configured (EVENT_SLUG) published event, or null if unavailable. */
 export const getCurrentEvent = cache(async (): Promise<EventRow | null> => {
   if (!isBackendConfigured()) return null;
-  const { data, error } = await adminClient()
-    .from("events")
-    .select(EVENT_COLUMNS)
-    .eq("slug", serverEnv().EVENT_SLUG)
-    .eq("is_published", true)
-    .maybeSingle();
-  if (error) {
-    log.error("events.load_failed", { error: error.message });
+  try {
+    return await loadCurrentEvent(serverEnv().EVENT_SLUG);
+  } catch (e) {
+    log.error("events.load_failed", { error: e instanceof Error ? e.message : String(e) });
     return null;
   }
-  return (data as EventRow | null) ?? null;
 });
 
 export const getEventStats = cache(async (eventId: string): Promise<EventStats | null> => {
@@ -68,6 +88,29 @@ export const getEventStats = cache(async (eventId: string): Promise<EventStats |
   }
   return data as EventStats;
 });
+
+// Seats left, for the public "register" / "sold out" button only. Cached for
+// a few seconds so a busy landing page doesn't run the stats query on every
+// view; the register_for_event function enforces capacity itself, and admin
+// pages keep using the uncached getEventStats.
+const loadPublicRemaining = unstable_cache(
+  async (eventId: string): Promise<number> => {
+    const { data, error } = await adminClient().rpc("event_stats", { p_event_id: eventId });
+    if (error) throw new Error(error.message);
+    return (data as EventStats).remaining;
+  },
+  ["event-remaining"],
+  { tags: [EVENT_STATS_CACHE_TAG], revalidate: 15 },
+);
+
+async function getPublicRemaining(eventId: string): Promise<number | null> {
+  try {
+    return await loadPublicRemaining(eventId);
+  } catch (e) {
+    log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
+}
 
 export type RegistrationState =
   | { kind: "open" }
@@ -118,11 +161,11 @@ export const getPublicEvent = cache(async (): Promise<PublicEvent> => {
   if (!event) {
     return { configured: false, event: null, display: fallbackEvent, registration: { kind: "unavailable" } };
   }
-  const stats = await getEventStats(event.id);
+  const remaining = await getPublicRemaining(event.id);
   return {
     configured: true,
     event,
     display: event,
-    registration: computeRegistrationState(event, stats ? stats.remaining : null),
+    registration: computeRegistrationState(event, remaining),
   };
 });

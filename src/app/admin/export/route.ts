@@ -14,7 +14,9 @@ export async function GET(request: NextRequest) {
   const event = await getCurrentEvent();
   if (!event) return new NextResponse("Not configured", { status: 503 });
 
-  const filters = studentFilterSchema.parse(Object.fromEntries(request.nextUrl.searchParams));
+  const parsedFilters = studentFilterSchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
+  if (!parsedFilters.success) return new NextResponse("Bad request", { status: 400 });
+  const filters = parsedFilters.data;
   const { csv, count } = await exportStudentsCsv(event.id, filters);
   await writeAudit(viewer.user.id, "students.export_csv", { count, filters: { ...filters, page: undefined } });
 

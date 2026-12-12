@@ -74,7 +74,7 @@ export default async function HomePage(props: PageProps<"/">) {
               {t.hero.description}
             </p>
 
-            <div className="anim-fade-up mt-8 flex flex-wrap items-center gap-4" style={d(620)}>
+            <div className="anim-fade-up mt-8 grid gap-3 sm:flex sm:flex-wrap sm:items-center sm:gap-4 [&>a]:w-full sm:[&>a]:w-auto" style={d(620)}>
               <RegisterCta state={registration} t={t} locale={locale} />
               <Button asChild size="lg" variant="outline">
                 <Link href="#venue">

@@ -22,6 +22,8 @@ export const viewport: Viewport = {
   themeColor: "#ff7eff",
   width: "device-width",
   initialScale: 1,
+  // Lets the mobile tab bar sit in the iPhone safe area (env(safe-area-inset-*)).
+  viewportFit: "cover",
 };
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {

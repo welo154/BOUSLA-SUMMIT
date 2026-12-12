@@ -45,6 +45,11 @@ export const ar: Dictionary = {
     openMenu: "فتح القائمة",
     closeMenu: "إغلاق القائمة",
     mainNav: "التنقل الرئيسي",
+    tabBar: "تنقل سريع",
+    home: "الرئيسية",
+    getTicket: "احجز تذكرتك",
+    myTicket: "تذكرتي",
+    menu: "القائمة",
   },
   hero: {
     eyebrow: "من الصف التاسع إلى الثاني عشر · 30 يناير و5 فبراير 2027",

@@ -1,9 +1,8 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { revalidatePath, updateTag } from "next/cache";
 import { after } from "next/server";
-import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
+import { RESEND_COOLDOWN_SECONDS, type Day } from "@/lib/constants";
 import { isEmailConfigured } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/server";
 import { log } from "@/lib/log";
@@ -11,17 +10,35 @@ import { isLikelyBot } from "@/lib/security/bot";
 import { rateLimit } from "@/lib/security/rate-limit";
 import { getCurrentUser } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
-import { getCurrentEvent } from "@/lib/services/events";
-import { registerStudent } from "@/lib/services/registration";
+import { EVENT_STATS_CACHE_TAG, getEventDays, getEventForDay } from "@/lib/services/events";
+import { bookTickets } from "@/lib/services/booking";
+import { getBookingContext } from "@/lib/services/booking-context";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
-import { getTransportChoice, listTransportPoints, setTransportChoice } from "@/lib/services/transport";
+import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
-import { profileUpdateSchema, registrationSchemaFor, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
+import { bookingSchemaFor, profileUpdateSchema, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
 
 export type FieldErrors = Partial<Record<string, string>>;
 
-export type RegisterActionResult =
-  | { ok: false; fieldErrors?: FieldErrors; formError?: "closed" | "sold_out" | "failed" | "rate_limited" | "auth" | "transport_changed" };
+export type BookActionResult =
+  | { ok: true; orderStatus: "paid" | "awaiting_payment" }
+  | {
+      ok: false;
+      fieldErrors?: FieldErrors;
+      formError?:
+        | "closed"
+        | "sold_out"
+        | "failed"
+        | "rate_limited"
+        | "auth"
+        | "transport_changed"
+        | "pending_order"
+        | "already_registered"
+        | "faculty_full"
+        | "grade_not_allowed"
+        | "price_unavailable";
+      day?: Day;
+    };
 
 function toFieldErrors(issues: { path: PropertyKey[]; message: string }[]): FieldErrors {
   const out: FieldErrors = {};
@@ -44,45 +61,75 @@ function deliverSoon() {
   });
 }
 
-export async function registerAction(input: unknown): Promise<RegisterActionResult> {
+export async function bookAction(input: unknown): Promise<BookActionResult> {
   const user = await getCurrentUser();
-  // Only verified email addresses can register.
+  // Only verified email addresses can book.
   if (!user?.email || !user.email_confirmed_at) return { ok: false, formError: "auth" };
   if (await isLikelyBot("registration.submit")) return { ok: false, formError: "failed" };
 
-  const event = await getCurrentEvent();
-  if (!event) return { ok: false, formError: "failed" };
+  const ctx = await getBookingContext(user.id);
+  if (ctx.days.length === 0) return { ok: false, formError: "failed" };
 
-  // The transport question is required only while pickup points are offered.
-  const points = await listTransportPoints(event.id);
-  const parsed = registrationSchemaFor(points.length > 0).safeParse(input);
+  const parsed = bookingSchemaFor(ctx.options).safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error.issues) };
+  // Ignore days that can't be booked right now (the form only offers open ones).
+  const data = {
+    ...parsed.data,
+    wantSummit: parsed.data.wantSummit && ctx.options.summitOpen,
+    wantWorkshop: parsed.data.wantWorkshop && ctx.options.workshopOpen,
+  };
 
   const limit = await rateLimit("register", user.id);
   if (!limit.allowed) return { ok: false, formError: "rate_limited" };
 
-  const result = await registerStudent({ id: user.id, email: user.email }, event.id, parsed.data, await getLocale());
+  const result = await bookTickets(
+    { id: user.id, email: user.email },
+    ctx.events,
+    data,
+    { summit: ctx.options.summitTransport, workshop: ctx.options.workshopTransport },
+    await getLocale(),
+  );
+  const day = "day" in result ? result.day : undefined;
   switch (result.outcome) {
-    case "registered":
+    case "booked":
       deliverSoon();
-      break;
-    case "already_registered":
-      break;
+      revalidatePath("/dashboard");
+      updateTag(EVENT_STATS_CACHE_TAG);
+      return { ok: true, orderStatus: "orderStatus" in result ? result.orderStatus : "awaiting_payment" };
     case "closed":
     case "event_not_found":
-      return { ok: false, formError: "closed" };
+      return { ok: false, formError: "closed", day };
     case "sold_out":
-      return { ok: false, formError: "sold_out" };
+      return { ok: false, formError: "sold_out", day };
+    case "pending_order":
+      return { ok: false, formError: "pending_order" };
+    case "already_registered":
+      return { ok: false, formError: "already_registered", day };
+    case "grade_not_allowed":
+      return { ok: false, fieldErrors: { schoolYear: "grade_not_allowed" }, formError: "grade_not_allowed" };
+    case "faculty_required":
+    case "invalid_faculty":
+      return { ok: false, fieldErrors: { facultyId: "faculty_unavailable" }, formError: "faculty_full" };
+    case "faculty_full":
+      return { ok: false, fieldErrors: { facultyId: "faculty_full" }, formError: "faculty_full" };
     // Points changed while the form was open (e.g. one was hidden).
     case "transport_required":
-      return { ok: false, fieldErrors: { needsTransport: "transport_required" }, formError: "transport_changed" };
+      return {
+        ok: false,
+        fieldErrors: { [day === "workshop" ? "workshopBus" : "summitBus"]: "transport_required" },
+        formError: "transport_changed",
+      };
     case "invalid_transport":
-      return { ok: false, fieldErrors: { transportPointId: "transport_point_unavailable" }, formError: "transport_changed" };
+      return {
+        ok: false,
+        fieldErrors: { [day === "workshop" ? "workshopPointId" : "summitPointId"]: "transport_point_unavailable" },
+        formError: "transport_changed",
+      };
+    case "package_unavailable":
+      return { ok: false, formError: "price_unavailable" };
     default:
       return { ok: false, formError: "failed" };
   }
-  revalidatePath("/dashboard");
-  redirect("/dashboard?welcome=1");
 }
 
 export type ProfileActionResult = { ok: true } | { ok: false; fieldErrors?: FieldErrors; formError?: "rate_limited" | "failed" | "auth" };
@@ -107,6 +154,8 @@ export async function updateProfileAction(input: unknown): Promise<ProfileAction
       governorate: parsed.data.governorate,
       phone: parsed.data.phone,
       marketing_opt_in: parsed.data.marketingOptIn,
+      // Only sent once set, so profiles created before certificate types keep saving.
+      ...(parsed.data.certificateType ? { certificate_type: parsed.data.certificateType } : {}),
     })
     .eq("id", user.id);
   if (error) {
@@ -119,17 +168,18 @@ export async function updateProfileAction(input: unknown): Promise<ProfileAction
 
 export type TransportActionResult =
   | { ok: true }
-  | { ok: false; fieldErrors?: FieldErrors; formError?: "rate_limited" | "failed" | "auth" | "locked" | "no_registration" };
+  | { ok: false; fieldErrors?: FieldErrors; formError?: "rate_limited" | "failed" | "auth" | "locked" | "bus_locked" | "no_registration" };
 
-/** Student changes their own transport answer (until check-in opens). */
+/** Student changes their own pickup point for one day (until check-in opens). */
 export async function updateTransportAction(input: unknown): Promise<TransportActionResult> {
   const user = await getCurrentUser();
   if (!user) return { ok: false, formError: "auth" };
+  const day: Day = typeof input === "object" && input !== null && (input as { day?: unknown }).day === "workshop" ? "workshop" : "summit";
   const parsed = transportChoiceSchema.safeParse(input);
   if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error.issues) };
   const limit = await rateLimit("profile", user.id);
   if (!limit.allowed) return { ok: false, formError: "rate_limited" };
-  const event = await getCurrentEvent();
+  const event = await getEventForDay(day);
   if (!event) return { ok: false, formError: "failed" };
 
   // Resolve the caller's own registration server-side; never trust a client id.
@@ -144,6 +194,8 @@ export async function updateTransportAction(input: unknown): Promise<TransportAc
       return { ok: true };
     case "locked":
       return { ok: false, formError: "locked" };
+    case "bus_locked":
+      return { ok: false, formError: "bus_locked" };
     case "invalid_transport":
       return { ok: false, fieldErrors: { transportPointId: "transport_point_unavailable" } };
     case "transport_required":
@@ -163,16 +215,21 @@ export async function resendTicketEmailAction(): Promise<ResendActionResult> {
   if (!user) return { outcome: "auth" };
   const limit = await rateLimit("resend", user.id);
   if (!limit.allowed) return { outcome: "rate_limited" };
-  const event = await getCurrentEvent();
-  if (!event) return { outcome: "error" };
+  const days = await getEventDays();
+  const eventIds = [days.workshop?.id, days.summit?.id].filter((x): x is string => !!x);
+  if (eventIds.length === 0) return { outcome: "error" };
 
   // Look up the caller's own ticket through RLS; never trust a client-sent id.
+  // Both days share one QR, so one email (for the earliest valid day) is enough.
   const supabase = await createUserClient();
   const { data: ticket } = await supabase
     .from("tickets")
     .select("id")
     .eq("user_id", user.id)
-    .eq("event_id", event.id)
+    .in("event_id", eventIds)
+    .in("status", ["active", "checked_in"])
+    .order("created_at", { ascending: true })
+    .limit(1)
     .maybeSingle();
   if (!ticket) return { outcome: "no_ticket" };
 

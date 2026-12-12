@@ -4,11 +4,13 @@ import { cache } from "react";
 import { fallbackEvent } from "@/content/site";
 import { isBackendConfigured, serverEnv } from "@/lib/env";
 import { log } from "@/lib/log";
+import type { Day } from "@/lib/constants";
 import { adminClient } from "@/lib/supabase/admin";
 
 export interface EventRow {
   id: string;
   slug: string;
+  kind: Day;
   title_en: string;
   title_ar: string;
   description_en: string;
@@ -40,10 +42,11 @@ export interface EventStats {
   capacity: number;
   remaining: number;
   email_failed: number;
+  pending_payment?: number;
 }
 
 const EVENT_COLUMNS =
-  "id, slug, title_en, title_ar, description_en, description_ar, starts_at, ends_at, time_confirmed, venue_name_en, venue_name_ar, venue_address_en, venue_address_ar, map_url, capacity, registration_open, registration_opens_at, registration_closes_at, checkin_opens_at, checkin_closes_at, contact_email, contact_phone";
+  "id, slug, kind, title_en, title_ar, description_en, description_ar, starts_at, ends_at, time_confirmed, venue_name_en, venue_name_ar, venue_address_en, venue_address_ar, map_url, capacity, registration_open, registration_opens_at, registration_closes_at, checkin_opens_at, checkin_closes_at, contact_email, contact_phone";
 
 /** Cache tags for the shared event data (see updateTag calls in admin actions). */
 export const EVENT_CACHE_TAG = "event";
@@ -55,15 +58,20 @@ export const EVENT_STATS_CACHE_TAG = "event-stats";
 // every page view.
 const loadCurrentEvent = unstable_cache(
   async (slug: string): Promise<EventRow | null> => {
-    const { data, error } = await adminClient()
-      .from("events")
-      .select(EVENT_COLUMNS)
-      .eq("slug", slug)
-      .eq("is_published", true)
-      .maybeSingle();
+    const query = async (columns: string) =>
+      (await adminClient().from("events").select(columns).eq("slug", slug).eq("is_published", true).maybeSingle()) as {
+        data: Record<string, unknown> | null;
+        error: { code?: string; message: string } | null;
+      };
+    let { data, error } = await query(EVENT_COLUMNS);
+    // Database not upgraded yet (no `kind` column): keep the summit working.
+    if (error && (error.code === "42703" || /kind/.test(error.message))) {
+      ({ data, error } = await query(EVENT_COLUMNS.replace("kind, ", "")));
+      if (data) data = { ...data, kind: slug === serverEnv().WORKSHOP_EVENT_SLUG ? "workshop" : "summit" };
+    }
     // Throwing keeps a transient failure out of the cache.
     if (error) throw new Error(error.message);
-    return (data as EventRow | null) ?? null;
+    return (data as unknown as EventRow | null) ?? null;
   },
   ["current-event"],
   { tags: [EVENT_CACHE_TAG], revalidate: 60 },
@@ -79,6 +87,27 @@ export const getCurrentEvent = cache(async (): Promise<EventRow | null> => {
     return null;
   }
 });
+
+/** The workshop day (WORKSHOP_EVENT_SLUG), or null if not set up / not migrated. */
+export const getWorkshopEvent = cache(async (): Promise<EventRow | null> => {
+  if (!isBackendConfigured()) return null;
+  try {
+    return await loadCurrentEvent(serverEnv().WORKSHOP_EVENT_SLUG);
+  } catch (e) {
+    log.error("events.workshop_load_failed", { error: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
+});
+
+/** Both days (either may be null). */
+export const getEventDays = cache(async (): Promise<Record<Day, EventRow | null>> => {
+  const [summit, workshop] = await Promise.all([getCurrentEvent(), getWorkshopEvent()]);
+  return { summit, workshop };
+});
+
+export async function getEventForDay(day: Day): Promise<EventRow | null> {
+  return day === "workshop" ? getWorkshopEvent() : getCurrentEvent();
+}
 
 export const getEventStats = cache(async (eventId: string): Promise<EventStats | null> => {
   const { data, error } = await adminClient().rpc("event_stats", { p_event_id: eventId });
@@ -134,6 +163,18 @@ export function computeRegistrationState(
   return { kind: "open" };
 }
 
+/** One state for "can I book anything?": open beats not-yet beats the summit's own state. */
+export function combineRegistrationStates(summit: RegistrationState, workshop: RegistrationState | null): RegistrationState {
+  if (!workshop) return summit;
+  if (summit.kind === "open" || workshop.kind === "open") return { kind: "open" };
+  if (summit.kind === "not_yet" && workshop.kind === "not_yet")
+    return Date.parse(summit.opensAt) <= Date.parse(workshop.opensAt) ? summit : workshop;
+  if (summit.kind === "not_yet") return summit;
+  if (workshop.kind === "not_yet") return workshop;
+  if (summit.kind === "sold_out" && workshop.kind === "sold_out") return summit;
+  return summit.kind === "unavailable" ? workshop : summit;
+}
+
 /** Public view model: real event if configured, otherwise the documented fallback. */
 export interface PublicEvent {
   configured: boolean;
@@ -161,11 +202,18 @@ export const getPublicEvent = cache(async (): Promise<PublicEvent> => {
   if (!event) {
     return { configured: false, event: null, display: fallbackEvent, registration: { kind: "unavailable" } };
   }
-  const remaining = await getPublicRemaining(event.id);
+  const workshop = await getWorkshopEvent();
+  const [remaining, workshopRemaining] = await Promise.all([
+    getPublicRemaining(event.id),
+    workshop ? getPublicRemaining(workshop.id) : Promise.resolve(null),
+  ]);
+  const summitState = computeRegistrationState(event, remaining);
+  const workshopState = workshop ? computeRegistrationState(workshop, workshopRemaining) : null;
   return {
     configured: true,
     event,
     display: event,
-    registration: computeRegistrationState(event, remaining),
+    // Booking is open when either day can be booked.
+    registration: combineRegistrationStates(summitState, workshopState),
   };
 });

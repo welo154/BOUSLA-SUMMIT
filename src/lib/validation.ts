@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { GOVERNORATE_CODES, SCHOOL_YEARS, TICKET_STATUSES } from "./constants";
+import {
+  BOOKING_SCHOOL_YEARS,
+  CERTIFICATE_TYPES,
+  DAYS,
+  GOVERNORATE_CODES,
+  ORDER_STATUSES,
+  SCHOOL_YEARS,
+  TICKET_STATUSES,
+} from "./constants";
 
 /**
  * Shared schemas. Used client-side for friendly inline validation and
@@ -10,6 +18,14 @@ const trimmed = (min: number, max: number) =>
     .string()
     .transform((s) => s.replace(/\s+/g, " ").trim())
     .pipe(z.string().min(min, "too_short").max(max, "too_long"));
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, "too_long")
+    .optional()
+    .transform((v) => (v ? v : null));
 
 export const emailSchema = z
   .string()
@@ -127,23 +143,145 @@ const pickupTimeSchema = z
   .transform((v) => (v ? v : null))
   .refine((v) => v === null || /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v), "invalid_time");
 
-export const profileUpdateSchema = profileFieldsSchema;
-export type ProfileUpdateData = z.output<typeof profileUpdateSchema>;
-
-/** Scanner → server. Exactly one of qr (raw decoded text) or reference. */
-export const scanRequestSchema = z.union([
-  z.object({ qr: z.string().min(1).max(200) }).strict(),
-  z.object({ reference: z.string().min(4).max(20) }).strict(),
-]);
-export type ScanRequest = z.infer<typeof scanRequestSchema>;
-
-const optionalText = (max: number) =>
+/* ---------------------------------------------------------------------------
+ * Booking (workshop day and/or summit, paid via InstaPay)
+ * ------------------------------------------------------------------------- */
+const yesNo = z.enum(["yes", "no"], "transport_required");
+const optionalUuid = (message: string) =>
   z
-    .string()
-    .trim()
-    .max(max, "too_long")
+    .union([z.literal(""), z.uuid(message)], message)
     .optional()
     .transform((v) => (v ? v : null));
+
+export interface BookingOptions {
+  /** Days that can be booked right now (open, not sold out, not already held). */
+  summitOpen: boolean;
+  workshopOpen: boolean;
+  /** Days that ask the bus question (have active pickup points). */
+  summitTransport: boolean;
+  workshopTransport: boolean;
+  /** The workshop asks for a faculty. */
+  faculties: boolean;
+}
+
+export function bookingSchemaFor(o: BookingOptions) {
+  const about = profileFieldsSchema.extend({
+    schoolYear: z.enum(BOOKING_SCHOOL_YEARS, "grade_not_allowed"),
+    certificateType: z.enum(CERTIFICATE_TYPES, "required"),
+    privacyAck: z.literal(true, "privacy_required"),
+  });
+  // Parsed separately so the day / bus / faculty checks run (and show) even
+  // while "about you" still has errors: one submit shows every problem.
+  const choices = z
+    .object({
+      wantSummit: z.boolean().default(false),
+      wantWorkshop: z.boolean().default(false),
+      summitBus: yesNo.optional().catch(undefined),
+      summitPointId: optionalUuid("transport_point_required"),
+      workshopBus: yesNo.optional().catch(undefined),
+      workshopPointId: optionalUuid("transport_point_required"),
+      facultyId: optionalUuid("faculty_required"),
+    })
+    .superRefine((v, ctx) => {
+      const want = { summit: v.wantSummit && o.summitOpen, workshop: v.wantWorkshop && o.workshopOpen };
+      if (!want.summit && !want.workshop) ctx.addIssue({ code: "custom", path: ["wantWorkshop"], message: "day_required" });
+      if (want.summit && o.summitTransport) {
+        if (!v.summitBus) ctx.addIssue({ code: "custom", path: ["summitBus"], message: "transport_required" });
+        else if (v.summitBus === "yes" && !v.summitPointId)
+          ctx.addIssue({ code: "custom", path: ["summitPointId"], message: "transport_point_required" });
+      }
+      if (want.workshop && o.workshopTransport) {
+        if (!v.workshopBus) ctx.addIssue({ code: "custom", path: ["workshopBus"], message: "transport_required" });
+        else if (v.workshopBus === "yes" && !v.workshopPointId)
+          ctx.addIssue({ code: "custom", path: ["workshopPointId"], message: "transport_point_required" });
+      }
+      if (want.workshop && o.faculties && !v.facultyId)
+        ctx.addIssue({ code: "custom", path: ["facultyId"], message: "faculty_required" });
+    });
+  return z.intersection(about, choices);
+}
+
+export type BookingInput = z.input<ReturnType<typeof bookingSchemaFor>>;
+export type BookingData = z.output<ReturnType<typeof bookingSchemaFor>>;
+
+/** Maps a validated booking to what the database receives for one day. */
+export function dayChoice(data: BookingData, day: "summit" | "workshop", transportOffered: boolean) {
+  const bus = day === "summit" ? data.summitBus : data.workshopBus;
+  const point = day === "summit" ? data.summitPointId : data.workshopPointId;
+  if (!transportOffered || !bus) return { bus: null as boolean | null, pointId: null as string | null };
+  return { bus: bus === "yes", pointId: bus === "yes" ? point : null };
+}
+
+export const receiptNoteSchema = z
+  .string()
+  .trim()
+  .max(200, "too_long")
+  .optional()
+  .transform((v) => (v ? v : null));
+
+export const orderReviewSchema = z
+  .object({
+    orderId: z.uuid(),
+    action: z.enum(["approve", "reject", "cancel"]),
+    note: z.string().trim().max(300, "too_long").optional(),
+  })
+  .refine((v) => v.action !== "reject" || (v.note && v.note.length > 0), { path: ["note"], message: "note_required" });
+
+export const orderFilterSchema = z.object({
+  q: z.string().trim().max(100).optional().catch(undefined),
+  status: z.enum(ORDER_STATUSES).optional().catch(undefined),
+  page: z.coerce.number().int().min(1).max(10000).catch(1).default(1),
+});
+export type OrderFilters = z.output<typeof orderFilterSchema>;
+
+const price = z.coerce.number().int("invalid_number").min(0, "invalid_number").max(100000, "invalid_number");
+export const packagePricesSchema = z.record(z.string().regex(/^[a-z_]{3,40}$/), price);
+
+export const paymentSettingsSchema = z.object({
+  instapay_address: optionalText(120),
+  account_name: optionalText(120),
+  phone: optionalText(20).refine((v) => v === null || /^\+?[0-9 ]{6,20}$/.test(v), "invalid_phone"),
+  notes_en: optionalText(500),
+  notes_ar: optionalText(500),
+  hold_hours: z.coerce.number().int("invalid_number").min(1, "invalid_number").max(336, "invalid_number"),
+});
+export type PaymentSettingsInput = z.output<typeof paymentSettingsSchema>;
+
+export const facultySchema = z.object({
+  id: z.uuid().optional(),
+  name_en: trimmed(2, 120),
+  name_ar: trimmed(2, 120),
+  description_en: optionalText(400),
+  description_ar: optionalText(400),
+  specialisations_en: optionalText(1000),
+  specialisations_ar: optionalText(1000),
+  capacity: z
+    .union([z.literal(""), z.coerce.number().int("invalid_number").min(0, "invalid_number").max(100000, "invalid_number")])
+    .optional()
+    .transform((v) => (v === "" || v === undefined ? null : v)),
+  sort_order: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(10000, "invalid_number"),
+  is_active: z.boolean(),
+});
+export type FacultyInput = z.output<typeof facultySchema>;
+
+export const profileUpdateSchema = profileFieldsSchema.extend({
+  certificateType: z
+    .union([z.literal(""), z.enum(CERTIFICATE_TYPES)])
+    .optional()
+    .transform((v) => (v ? v : null)),
+});
+export type ProfileUpdateData = z.output<typeof profileUpdateSchema>;
+
+/**
+ * Scanner → server. Exactly one of qr (raw decoded text) or reference.
+ * `day` picks which day's event the scan is for (defaults to the summit).
+ */
+const scanDay = z.enum(DAYS).optional();
+export const scanRequestSchema = z.union([
+  z.object({ qr: z.string().min(1).max(200), day: scanDay }).strict(),
+  z.object({ reference: z.string().min(4).max(20), day: scanDay }).strict(),
+]);
+export type ScanRequest = z.infer<typeof scanRequestSchema>;
 
 const isoOrNull = z
   .string()
@@ -200,6 +338,7 @@ export type TransportPointInput = z.output<typeof transportPointSchema>;
 export const TRANSPORT_FILTERS = ["yes", "no", "none"] as const;
 
 export const studentFilterSchema = z.object({
+  day: z.enum(DAYS).optional().catch(undefined),
   q: z.string().trim().max(100).optional().catch(undefined),
   status: z.enum(TICKET_STATUSES).optional().catch(undefined),
   year: z.enum(SCHOOL_YEARS).optional().catch(undefined),

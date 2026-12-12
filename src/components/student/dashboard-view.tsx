@@ -5,7 +5,17 @@ import type { Locale, TicketStatus } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
 import { venueDirectionsUrl, venueLocation, venueMapUrl } from "@/lib/venue";
 import { TicketActions, type TicketImageData } from "./ticket-actions";
-import { TicketCard } from "./ticket-card";
+import { TicketCard, type TicketDayRow } from "./ticket-card";
+
+/** One place the student needs to get to (one per booked day). */
+export interface DashboardPlace {
+  key: string;
+  title: string;
+  venueText: string;
+  address: string | null;
+  mapUrl: string;
+  directionsUrl: string;
+}
 
 /** Presentational dashboard body shared by /dashboard and the dev preview. */
 export function DashboardTicketSection({
@@ -23,6 +33,9 @@ export function DashboardTicketSection({
   transportText = null,
   transportPanel = null,
   mapUrl = null,
+  days = null,
+  sideTop = null,
+  places = null,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -40,7 +53,23 @@ export function DashboardTicketSection({
   transportPanel?: React.ReactNode;
   /** Organiser-set Google Maps link (admin settings); falls back to the school's place page. */
   mapUrl?: string | null;
+  /** Per-day rows on a ticket that covers more than one day. */
+  days?: TicketDayRow[] | null;
+  /** Shown first in the side column (payment panel, add-a-day…). */
+  sideTop?: React.ReactNode;
+  /** Venues per booked day; defaults to the summit venue. */
+  places?: DashboardPlace[] | null;
 }) {
+  const venues: DashboardPlace[] = places ?? [
+    {
+      key: "summit",
+      title: venueText,
+      venueText,
+      address: venueLocation.fullAddress[locale],
+      mapUrl: venueMapUrl(mapUrl),
+      directionsUrl: venueDirectionsUrl(),
+    },
+  ];
   const image: TicketImageData | null = qr
     ? {
         pngDataUrl: qr.pngDataUrl,
@@ -72,11 +101,13 @@ export function DashboardTicketSection({
           venueText={venueText}
           checkedInText={checkedInText}
           transportText={transportText}
+          days={days}
         />
         <TicketActions t={t} image={image} canResend={canResend} />
       </section>
 
       <div className="no-print space-y-6">
+        {sideTop}
         <Card className="p-6" data-reveal="end" style={{ "--d": "150ms" } as React.CSSProperties}>
           <div className="flex items-start gap-3">
             {status === "active" ? (
@@ -97,24 +128,29 @@ export function DashboardTicketSection({
             {t.venue.gettingThere}
           </h2>
           <p className="mt-2 text-ink/80">{t.venue.gettingThereBody}</p>
-          <p className="mt-3 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm">
-            <span className="block font-semibold">{venueText}</span>
-            <span className="block">{venueLocation.fullAddress[locale]}</span>
-          </p>
-          <div className="mt-4 flex flex-wrap gap-3">
-            <Button asChild variant="sunset" size="sm">
-              <a href={venueDirectionsUrl()} target="_blank" rel="noopener noreferrer">
-                <Navigation aria-hidden />
-                {t.venue.directions}
-              </a>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <a href={venueMapUrl(mapUrl)} target="_blank" rel="noopener noreferrer">
-                <ExternalLink aria-hidden />
-                {t.venue.openMap}
-              </a>
-            </Button>
-          </div>
+          {venues.map((v) => (
+            <div key={v.key} className="mt-4" data-testid={`venue-${v.key}`}>
+              {venues.length > 1 ? <p className="font-display text-lg font-bold uppercase">{v.title}</p> : null}
+              <p className="mt-1 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm">
+                <span className="block font-semibold">{v.venueText}</span>
+                {v.address ? <span className="block">{v.address}</span> : null}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <Button asChild variant="sunset" size="sm">
+                  <a href={v.directionsUrl} target="_blank" rel="noopener noreferrer">
+                    <Navigation aria-hidden />
+                    {t.venue.directions}
+                  </a>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <a href={v.mapUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink aria-hidden />
+                    {t.venue.openMap}
+                  </a>
+                </Button>
+              </div>
+            </div>
+          ))}
         </Card>
         <Card className="p-6" data-reveal="end" style={{ "--d": "300ms" } as React.CSSProperties}>
           <h2 className="flex items-center gap-2 font-display text-2xl font-bold uppercase">

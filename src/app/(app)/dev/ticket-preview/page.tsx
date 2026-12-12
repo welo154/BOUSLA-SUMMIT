@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import QRCode from "qrcode";
 import { InstallAppCard } from "@/components/pwa/install-app";
 import { DashboardTicketSection } from "@/components/student/dashboard-view";
+import { PaymentPanel } from "@/components/student/payment-panel";
 import { Alert } from "@/components/ui/card";
 import { formatEventDate } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
@@ -14,7 +15,36 @@ import { getI18n } from "@/lib/i18n/server";
 export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
   const { locale, t } = await getI18n();
-  const { name } = await props.searchParams;
+  const { name, variant } = await props.searchParams;
+  const ar = locale === "ar";
+  // ?variant=two-days : paid workshop + summit on one QR; ?variant=pending : waiting for payment.
+  // Far enough ahead that the countdown never reaches zero in tests.
+  const holdUntil = "2099-01-01T00:00:00.000Z";
+  const twoDays = variant === "two-days" || variant === "pending";
+  const pending = variant === "pending";
+  const workshopDate = formatEventDate("2027-01-30T07:30:00.000Z", locale, true) ?? "";
+  const summitDate = formatEventDate("2027-02-05T12:00:00.000Z", locale, true) ?? "";
+  const days = twoDays
+    ? [
+        {
+          key: "workshop",
+          title: t.days.workshop,
+          dateText: workshopDate,
+          venueText: ar ? "جامعة هيرتفوردشاير" : "University of Hertfordshire",
+          detail: `${t.dashboard.faculty}: ${ar ? "الهندسة" : "Engineering"}`,
+          transportText: ar ? "المعادي" : "Maadi",
+          note: pending ? t.dashboard.dayPending : null,
+        },
+        {
+          key: "summit",
+          title: t.days.summit,
+          dateText: summitDate,
+          venueText: ar ? "مدرسة سفن بيلارز الدولية" : "Seven Pillars International School",
+          transportText: t.transport.ownTransport,
+          note: pending ? t.dashboard.dayPending : null,
+        },
+      ]
+    : null;
   const payload = "BSL1:DEVPREVIEW-not-a-real-ticket-xxxxxxxxxx";
   const opts = { errorCorrectionLevel: "M" as const, margin: 2, color: { dark: "#1a0066", light: "#ffffff" } };
   const qr = {
@@ -31,9 +61,26 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
         locale={locale}
         holderName={typeof name === "string" ? name : locale === "ar" ? "منى أحمد عبد الرحمن" : "Mona Ahmed"}
         reference="BSL-7KQ4-M2XD"
-        status="active"
-        qr={qr}
-        eventTitle={locale === "ar" ? "قمة بوصلة" : "Bousla Summit"}
+        status={pending ? "pending_payment" : "active"}
+        qr={pending ? null : qr}
+        days={days}
+        sideTop={
+          pending ? (
+            <PaymentPanel
+              t={t}
+              locale={locale}
+              amount={350}
+              status="awaiting_payment"
+              orderText={`${t.days.workshop} + ${t.payment.withBus} · ${t.days.summit}`}
+              holdExpiresAt={holdUntil}
+              holdText="14 Dec, 10:00"
+              receiptSentText={null}
+              reviewNote={null}
+              instapay={{ address: "bousla@instapay", accountName: "Bousla Events", phone: null, note: null }}
+            />
+          ) : null
+        }
+        eventTitle={twoDays ? t.days.both : locale === "ar" ? "قمة بوصلة" : "Bousla Summit"}
         dateText={formatEventDate("2027-02-04T22:00:00.000Z", locale, false) ?? ""}
         venueText={locale === "ar" ? "مدرسة سفن بيلارز الدولية" : "Seven Pillars International School"}
         checkedInText={null}

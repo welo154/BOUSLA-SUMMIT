@@ -49,7 +49,7 @@ export function TicketArt({
               </span>
             </div>
             <div className="flex items-end gap-[2cqw]">
-              <span className="font-display text-[15cqw] font-bold uppercase leading-[0.8] text-ink">{t.common.free}</span>
+              <span className="font-display text-[15cqw] font-bold uppercase leading-[0.8] text-ink">{t.ticketArt.twoDays}</span>
               <span className="mb-[1cqw] rounded-lg bg-ink px-[1.6cqw] py-[0.5cqw] font-display text-[3.4cqw] font-semibold text-blush">
                 {t.ticketArt.price}
               </span>

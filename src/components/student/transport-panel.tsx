@@ -27,6 +27,9 @@ export function TransportPanel({
   locked,
   save,
   variant = "card",
+  title,
+  extra,
+  pointOnly = false,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -36,6 +39,12 @@ export function TransportPanel({
   locked: boolean;
   save: (input: unknown) => Promise<TransportActionResult>;
   variant?: "card" | "plain";
+  /** Card heading (defaults to "Transportation"). */
+  title?: string;
+  /** Merged into what `save` receives (e.g. which day). */
+  extra?: Record<string, string>;
+  /** Students can only switch pickup point while on the bus. */
+  pointOnly?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState(false);
@@ -65,7 +74,7 @@ export function TransportPanel({
     setMessage(null);
     start(async () => {
       try {
-        const r = await save(values);
+        const r = await save({ ...values, ...extra });
         if (r.ok) {
           setEditing(false);
           setMessage({ tone: "success", text: t.transport.saved });
@@ -81,6 +90,8 @@ export function TransportPanel({
             text:
               r.formError === "locked"
                 ? t.transport.locked
+                : r.formError === "bus_locked"
+                  ? t.transport.busLocked
                 : r.formError === "rate_limited"
                   ? t.common.rateLimited
                   : r.formError === "no_registration"
@@ -115,9 +126,13 @@ export function TransportPanel({
             {summary}
           </p>
           {details ? <p className="text-sm text-ink/80">{details}</p> : null}
-          {variant === "card" && !locked ? <p className="mt-1 text-sm text-ink/70">{t.transport.dashboardIntro}</p> : null}
+          {variant === "card" && !locked ? (
+            <p className="mt-1 text-sm text-ink/70">
+              {pointOnly ? (needsTransport ? t.transport.pointOnlyIntro : t.transport.busLocked) : t.transport.dashboardIntro}
+            </p>
+          ) : null}
         </div>
-        {!editing && !locked && options.length > 0 ? (
+        {!editing && !locked && options.length > 0 && (!pointOnly || needsTransport === true) ? (
           <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
             <Pencil aria-hidden />
             {t.transport.change}
@@ -136,7 +151,8 @@ export function TransportPanel({
             errorText={errorText}
             needs={needs}
             selectedPointId={pointId}
-            idPrefix="edit-"
+            idPrefix={`edit-${extra?.day ?? ""}-`}
+            pointOnly={pointOnly}
           />
           <div className="flex flex-wrap gap-3">
             <Button type="submit" size="sm" variant="dark" disabled={pending}>
@@ -168,7 +184,7 @@ export function TransportPanel({
   if (variant === "plain") return <div>{body}</div>;
   return (
     <Card className="p-6" data-reveal="end" style={{ "--d": "225ms" } as React.CSSProperties}>
-      <h2 className="mb-4 font-display text-2xl font-bold uppercase">{t.transport.title}</h2>
+      <h2 className="mb-4 font-display text-2xl font-bold uppercase">{title ?? t.transport.title}</h2>
       {body}
     </Card>
   );

@@ -2,13 +2,15 @@ import { Bus, CircleHelp, Footprints } from "lucide-react";
 import { TransportManager } from "@/components/admin/transport-manager";
 import { Alert, Card } from "@/components/ui/card";
 import { getI18n } from "@/lib/i18n/server";
-import { getCurrentEvent } from "@/lib/services/events";
+import { DayTabs } from "@/components/admin/day-tabs";
+import { resolveAdminDay } from "@/lib/services/admin-day";
 import { getTransportSummary, listTransportPoints, transportSchemaReady } from "@/lib/services/transport";
 
-export default async function TransportPage() {
+export default async function TransportPage(props: PageProps<"/admin/transport">) {
   const { locale, t } = await getI18n();
-  const event = await getCurrentEvent();
-  if (!event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
+  const sel = await resolveAdminDay((await props.searchParams).day);
+  const event = sel?.event;
+  if (!sel || !event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
   if (!(await transportSchemaReady())) return <Alert tone="warning">{t.admin.transportPage.schemaMissing}</Alert>;
   const [points, summary] = await Promise.all([listTransportPoints(event.id, true), getTransportSummary(event.id)]);
 
@@ -20,6 +22,7 @@ export default async function TransportPage() {
 
   return (
     <div className="space-y-8">
+      <DayTabs t={t} path="/admin/transport" current={sel.day} available={sel.available} />
       <ul className="grid gap-4 sm:grid-cols-3">
         {cards.map(({ label, value, icon: Icon }) => (
           <li key={label}>
@@ -36,6 +39,8 @@ export default async function TransportPage() {
         ))}
       </ul>
       <TransportManager
+        key={sel.day}
+        day={sel.day}
         t={t}
         locale={locale}
         points={points.map((p) => ({ ...p, riders: summary?.points[p.id] ?? 0 }))}

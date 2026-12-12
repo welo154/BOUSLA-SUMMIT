@@ -50,7 +50,7 @@ test.describe("staff scanner", () => {
     });
     await startScanning(page);
     await expect(page.getByTestId("scan-valid")).toBeVisible({ timeout: 15_000 });
-    expect(calls.lookup[0]).toEqual({ qr: QR_PAYLOAD });
+    expect(calls.lookup[0]).toEqual({ qr: QR_PAYLOAD, day: "summit" });
     await expect(page.getByTestId("scan-name")).toHaveText("Mona Ahmed");
     await expect(page.getByText("Check that this name matches")).toBeVisible();
 
@@ -61,7 +61,7 @@ test.describe("staff scanner", () => {
 
     await page.getByTestId("approve-entry").click();
     await expect(page.getByTestId("scan-approved")).toBeVisible();
-    expect(calls.approve).toEqual([{ qr: QR_PAYLOAD }]);
+    expect(calls.approve).toEqual([{ qr: QR_PAYLOAD, day: "summit" }]);
     await expect(page.getByTestId("approve-entry")).toHaveCount(0);
 
     await page.getByTestId("scan-next").click();
@@ -132,10 +132,48 @@ test.describe("staff scanner", () => {
     await page.getByPlaceholder("BSL-XXXX-XXXX").fill("bsl-7kq4-m2xd");
     await page.getByRole("button", { name: "Look up" }).click();
     await expect(page.getByTestId("scan-valid")).toBeVisible();
-    expect(calls.lookup[0]).toEqual({ reference: "bsl-7kq4-m2xd" });
+    expect(calls.lookup[0]).toEqual({ reference: "bsl-7kq4-m2xd", day: "summit" });
     await page.getByTestId("approve-entry").click();
     await expect(page.getByTestId("scan-approved")).toBeVisible();
-    expect(calls.approve[0]).toEqual({ reference: "bsl-7kq4-m2xd" });
+    expect(calls.approve[0]).toEqual({ reference: "bsl-7kq4-m2xd", day: "summit" });
+  });
+
+  test("scans for the chosen day and shows the days, faculty and bus on the ticket", async ({ page }) => {
+    const calls = await mockApi(page, {
+      lookup: () => ({ outcome: "valid", ...person, days: ["workshop", "summit"], facultyEn: "Engineering", facultyAr: "الهندسة", needsTransport: true, pickupEn: "Maadi" }),
+    });
+    await page.goto("/dev/scanner-preview");
+    await page.getByTestId("scan-day").getByText("Workshop day").click();
+    await page.getByPlaceholder("BSL-XXXX-XXXX").fill("BSL-7KQ4-M2XD");
+    await page.getByRole("button", { name: "Look up" }).click();
+    await expect(page.getByTestId("scan-valid")).toBeVisible();
+    expect(calls.lookup[0]).toEqual({ reference: "BSL-7KQ4-M2XD", day: "workshop" });
+    await expect(page.getByTestId("scan-valid-for")).toHaveText("Workshop day + Bousla Summit");
+    await expect(page.getByTestId("scan-faculty")).toHaveText("Engineering");
+    await expect(page.getByTestId("scan-valid")).toContainText("Maadi");
+
+    // The door's day is remembered on this device.
+    await page.reload();
+    await expect(page.getByTestId("scan-day").getByRole("radio", { name: /Workshop day/ })).toBeChecked();
+  });
+
+  test("an unpaid booking and a ticket for the other day can't be admitted", async ({ page }) => {
+    let n = 0;
+    await mockApi(page, {
+      lookup: () => (n++ === 0 ? { outcome: "unpaid", ...person } : { outcome: "wrong_event", ...person, days: ["summit"] }),
+    });
+    await page.goto("/dev/scanner-preview");
+    await page.getByPlaceholder("BSL-XXXX-XXXX").fill("BSL-7KQ4-M2XD");
+    await page.getByRole("button", { name: "Look up" }).click();
+    await expect(page.getByTestId("scan-unpaid")).toContainText("Not paid yet");
+    await expect(page.getByTestId("approve-entry")).toHaveCount(0);
+
+    await page.getByTestId("scan-next").click();
+    await page.getByPlaceholder("BSL-XXXX-XXXX").fill("BSL-7KQ4-M2XD");
+    await page.getByRole("button", { name: "Look up" }).click();
+    await expect(page.getByTestId("scan-wrong-day")).toContainText("This ticket is for: Bousla Summit.");
+    await expect(page.getByTestId("scan-name")).toHaveText("Mona Ahmed");
+    await expect(page.getByTestId("approve-entry")).toHaveCount(0);
   });
 
   test("camera tracks stop when leaving the page", async ({ page }) => {

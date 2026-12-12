@@ -1,0 +1,58 @@
+import { expect, test } from "@playwright/test";
+
+/*
+ * Booking form against the dev preview (sample days, faculties and the
+ * organisers' price list; no backend). Server-side pricing and seat rules
+ * are covered by tests/db/booking.test.ts.
+ */
+test.describe("booking form (dev preview)", () => {
+  test("prices the days, buses and both-days bundle as you pick", async ({ page }) => {
+    await page.goto("/dev/register-preview");
+    const total = page.getByTestId("booking-total");
+    await expect(page.getByTestId("day-workshop")).toContainText("from EGP 250");
+    await expect(page.getByTestId("day-summit")).toContainText("from EGP 100");
+
+    await page.getByTestId("day-workshop").click();
+    await expect(total).toHaveText("EGP 250");
+    await page.getByTestId("bus-workshop").getByText("Yes, take the bus").click();
+    await expect(total).toHaveText("EGP 300");
+
+    await page.getByTestId("day-summit").click();
+    await page.getByTestId("bus-summit").getByText("Yes, take the bus").click();
+    await expect(total).toHaveText("EGP 400");
+    await expect(page.getByTestId("booking-summary")).toContainText("you save EGP 50");
+    await page.getByTestId("bus-summit").getByText("No, I’ll get there myself").click();
+    await expect(total).toHaveText("EGP 350");
+    await expect(page.getByRole("button", { name: "Reserve my seat · EGP 350" })).toBeVisible();
+  });
+
+  test("asks for a day, a faculty and the grade before booking", async ({ page }) => {
+    await page.goto("/dev/register-preview");
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    await expect(page.getByTestId("booking-form")).toContainText("Pick at least one day.");
+
+    await page.getByTestId("day-workshop").click();
+    await expect(page.getByTestId("faculty-option")).toHaveCount(3);
+    // A full faculty can't be picked.
+    await expect(page.getByTestId("faculty-option").nth(2).locator("input")).toBeDisabled();
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    await expect(page.getByTestId("booking-form")).toContainText("Choose a faculty.");
+    await page.getByTestId("faculty-option").first().click();
+    await expect(page.getByTestId("booking-form")).not.toContainText("Choose a faculty.");
+
+    // Grades 10–12 only; certificate types are the five agreed ones.
+    await expect(page.locator("#schoolYear option")).toHaveText(["Select…", /^Grade 10/, /^Grade 11/, /^Grade 12/]);
+    await expect(page.locator("#certificateType option")).toHaveCount(6);
+  });
+
+  test("works in Arabic on a phone without sideways scrolling", async ({ page, context }) => {
+    await context.addCookies([{ name: "bousla_locale", value: "ar", url: "http://localhost:3100" }]);
+    await page.setViewportSize({ width: 360, height: 760 });
+    await page.goto("/dev/register-preview");
+    await page.getByTestId("day-workshop").click();
+    await page.getByTestId("day-summit").click();
+    await expect(page.getByTestId("booking-total")).toHaveText("300 جنيه");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});

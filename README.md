@@ -105,6 +105,7 @@ See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTIO
 1. **Create a project** and copy the URL, publishable key and secret (service_role) key into the env.
 2. **Apply the schema**: paste `supabase/setup.sql` (all migrations combined, one transaction) into **SQL Editor → New query → Run**. Alternatively `supabase link` + `supabase db push` with `supabase/migrations/`.
    - **Already set up before transportation was added?** Run only `supabase/migrations/20261208000100_transport.sql` in the SQL Editor (it adds the pickup points table, the transport answer on registrations and the 8 pickup points).
+   - **Already set up before the workshop day and paid tickets (12 Dec 2026)?** Run `supabase/upgrade-2026-12-12.sql` in the SQL Editor right before deploying that version. It adds the workshop day (30 Jan 2027), the 7 faculties, the price list, orders with 48-hour seat holds, the private `payment-receipts` storage bucket and one QR for both days.
 3. **Auth → Providers → Email**: enabled, "Confirm email" on. Disable password sign-ups if you only want links/codes.
 4. **Auth → URL Configuration**: Site URL = `NEXT_PUBLIC_SITE_URL`. Add `https://<your-domain>/auth/callback` (and preview URLs) to Redirect URLs.
 5. **Auth → Email Templates**: paste `supabase/templates/magic-link.html` into **Magic Link** and **Confirm signup**. It uses `token_hash` (works across devices) plus the 6-digit `{{ .Token }}` code.
@@ -138,7 +139,16 @@ Roles are stored only in `public.user_roles` and are never derived from user met
 
 ### Configure the event
 
-Go to **/admin/settings** and set the capacity, open registration, and optionally the time (check "Time of day is confirmed"), map link, contact details and check-in window. Times are entered in **Africa/Cairo** time. Capacity can't be lowered below seats already allocated.
+There are two days, each its own event row: the **workshop day** (30 Jan 2027, University of Hertfordshire, one faculty per student) and the **summit** (5 Feb 2027). Use the day switcher at the top of the admin pages to pick which one you're editing.
+
+Before opening bookings:
+1. **/admin/payments**: fill in the InstaPay address and account name students pay to, check the seat-hold time (48 h) and the prices of each combination (both days, with or without buses).
+2. **/admin/faculties**: check the faculties and their specialisations, and set a seat limit per faculty if you want one.
+3. **/admin/transport**: check the meeting points for each day.
+
+**Payments.** A student books, sees the amount and the InstaPay details, pays, and uploads a screenshot. Their seat is held meanwhile. In **/admin/payments → Receipts to check**, open the receipt, check the amount and name, then **Approve** (the QR ticket is issued and emailed), **Ask for a new receipt** (with a note; the student gets a fresh hold), or **Cancel**. Unpaid holds expire and release their seats. A student with one day can add the other later and pays the difference; it goes on the same QR.
+
+Then go to **/admin/settings** and, for each day, set the capacity, open registration, and optionally the time (check "Time of day is confirmed"), map link, contact details and check-in window. Times are entered in **Africa/Cairo** time. Capacity can't be lowered below seats already allocated.
 
 ---
 
@@ -176,7 +186,7 @@ Security headers (CSP, HSTS, `Permissions-Policy: camera=(self)`, `X-Frame-Optio
 - Check `Failed emails` on the admin overview; resend from the student detail page if needed.
 
 **At the door**
-1. Open **/staff/scan** → **Enable camera** (rear camera preferred; *Switch camera* if needed).
+1. Open **/staff/scan**, check **Scanning for** shows today's day (workshop or summit), then **Enable camera** (rear camera preferred; *Switch camera* if needed).
 2. Scan → the screen shows the student's name, reference and status. **Nothing is recorded yet.**
 3. **Check the name** against the student (a QR screenshot can be shared — see below).
 4. Tap **Approve entry**. Only this records admission, with your staff ID and the server time.
@@ -188,6 +198,8 @@ Security headers (CSP, HSTS, `Permissions-Policy: camera=(self)`, `X-Frame-Optio
 | Entry approved | Admitted |
 | Already checked in (with time) | Do **not** admit again; escalate if disputed |
 | Cancelled / Revoked | Do not admit; send to the help desk |
+| Not paid yet | Booking isn't paid: do not admit, send to the organisers' desk |
+| Not valid today (with its days) | A real ticket for the other day only |
 | Invalid / Different event | Not a Bousla ticket |
 | Check-in not open | Outside the configured window |
 | No network | **Nothing recorded**; reconnect and tap Approve again |

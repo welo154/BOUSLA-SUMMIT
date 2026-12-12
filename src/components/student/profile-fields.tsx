@@ -2,7 +2,7 @@
 
 import type { FieldErrors as RhfErrors, UseFormRegister } from "react-hook-form";
 import { Field, Input, Select } from "@/components/ui/form-controls";
-import { GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, type Locale } from "@/lib/constants";
+import { CERTIFICATE_LABELS, CERTIFICATE_TYPES, GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, type Locale, type SchoolYear } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
 import type { TransportFormValues } from "./transport-fields";
 
@@ -14,6 +14,7 @@ export interface ProfileFormValues extends TransportFormValues {
   phone: string;
   marketingOptIn: boolean;
   privacyAck?: boolean;
+  certificateType?: string;
 }
 
 /** Shared registration/profile fields with accessible errors. */
@@ -23,12 +24,18 @@ export function ProfileFields({
   register,
   errors,
   errorText,
+  years = SCHOOL_YEARS,
+  certificate = false,
 }: {
   t: Dictionary;
   locale: Locale;
   register: UseFormRegister<ProfileFormValues>;
   errors: RhfErrors<ProfileFormValues>;
   errorText: (key?: string) => string | undefined;
+  /** Grades offered (booking only offers 10–12). */
+  years?: readonly SchoolYear[];
+  /** Show the certificate type question. */
+  certificate?: boolean;
 }) {
   const a11y = (name: keyof ProfileFormValues, hint = false) => ({
     "aria-invalid": errors[name] ? true : undefined,
@@ -47,13 +54,25 @@ export function ProfileFields({
       <Field id="schoolYear" label={t.register.schoolYear} error={errorText(errors.schoolYear?.message)}>
         <Select id="schoolYear" {...register("schoolYear")} {...a11y("schoolYear")}>
           <option value="">{t.register.select}</option>
-          {SCHOOL_YEARS.map((y) => (
+          {years.map((y) => (
             <option key={y} value={y}>
               {SCHOOL_YEAR_LABELS[y][locale]}
             </option>
           ))}
         </Select>
       </Field>
+      {certificate ? (
+        <Field id="certificateType" label={t.booking.certificate} error={errorText(errors.certificateType?.message)}>
+          <Select id="certificateType" {...register("certificateType")} {...a11y("certificateType")}>
+            <option value="">{t.register.select}</option>
+            {CERTIFICATE_TYPES.map((c) => (
+              <option key={c} value={c}>
+                {CERTIFICATE_LABELS[c][locale]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
       <Field id="governorate" label={t.register.governorate} error={errorText(errors.governorate?.message)}>
         <Select id="governorate" {...register("governorate")} {...a11y("governorate")}>
           <option value="">{t.register.select}</option>

@@ -1,0 +1,562 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Bus, Check, CheckCircle2, Footprints, GraduationCap, MapPin, Ticket } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
+import { bookAction, type BookActionResult } from "@/app/actions/student";
+import { Button } from "@/components/ui/button";
+import { Alert, Badge, Card } from "@/components/ui/card";
+import { Checkbox, Field, FieldError, Select } from "@/components/ui/form-controls";
+import { BOOKING_SCHOOL_YEARS, type Day, type Locale } from "@/lib/constants";
+import { formatClockTime } from "@/lib/format";
+import { fmt, type Dictionary } from "@/lib/i18n";
+import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
+import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
+import { cn } from "@/lib/utils";
+import { bookingSchemaFor, type BookingOptions } from "@/lib/validation";
+import { ProfileFields, type ProfileFormValues } from "./profile-fields";
+
+export type PickupOption = PickupPointLabel & { id: string };
+
+/** One bookable (or not) day, as the form needs it. Serializable. */
+export interface BookingDay {
+  day: Day;
+  title: string;
+  dateText: string;
+  venueText: string;
+  bookable: boolean;
+  /** Why it can't be booked: "held" (already on the ticket), "pending", or a closed/sold-out message. */
+  unavailable: { kind: "held" | "pending" | "closed"; text: string } | null;
+  points: PickupOption[];
+}
+
+export interface FacultyOption {
+  id: string;
+  name: string;
+  description: string | null;
+  specialisations: string[];
+  seatsLeft: number | null;
+}
+
+interface BookingValues extends ProfileFormValues {
+  wantSummit: boolean;
+  wantWorkshop: boolean;
+  summitBus: "" | "yes" | "no";
+  summitPointId: string;
+  workshopBus: "" | "yes" | "no";
+  workshopPointId: string;
+  facultyId: string;
+}
+
+export function BookingForm({
+  t,
+  locale,
+  days,
+  faculties,
+  packages,
+  held,
+  options,
+  holdHours,
+  initial,
+}: {
+  t: Dictionary;
+  locale: Locale;
+  days: BookingDay[];
+  faculties: FacultyOption[];
+  packages: TicketPackage[];
+  held: DaySelection;
+  options: BookingOptions;
+  holdHours: number;
+  /** Prefill from an existing profile (adding a day later). */
+  initial?: Partial<ProfileFormValues>;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [formError, setFormError] = useState<string | null>(null);
+  const alertRef = useRef<HTMLDivElement>(null);
+  const schema = useMemo(() => bookingSchemaFor(options), [options]);
+  const onlyDay = days.filter((d) => d.bookable).length === 1 ? days.find((d) => d.bookable)!.day : null;
+
+  const {
+    register,
+    handleSubmit,
+    setError,
+    setFocus,
+    setValue,
+    control,
+    formState: { errors },
+  } = useForm<BookingValues>({
+    resolver: zodResolver(schema) as never,
+    defaultValues: {
+      fullName: initial?.fullName ?? "",
+      schoolName: initial?.schoolName ?? "",
+      schoolYear: initial?.schoolYear && (BOOKING_SCHOOL_YEARS as readonly string[]).includes(initial.schoolYear) ? initial.schoolYear : "",
+      certificateType: initial?.certificateType ?? "",
+      governorate: initial?.governorate ?? "",
+      phone: initial?.phone ?? "",
+      marketingOptIn: initial?.marketingOptIn ?? false,
+      privacyAck: false,
+      wantSummit: onlyDay === "summit",
+      wantWorkshop: onlyDay === "workshop",
+      summitBus: "",
+      summitPointId: "",
+      workshopBus: "",
+      workshopPointId: "",
+      facultyId: "",
+    },
+    shouldFocusError: true,
+  });
+
+  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId] = useWatch({
+    control,
+    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId"],
+  });
+
+  const want: DaySelection = {
+    summit: !!wantSummit && options.summitOpen,
+    summitBus: summitBus === "yes",
+    workshop: !!wantWorkshop && options.workshopOpen,
+    workshopBus: workshopBus === "yes",
+  };
+  const total = bookingPrice(packages, want, held);
+  const saving = bundleSaving(packages, {
+    summit: want.summit || held.summit,
+    summitBus: want.summit ? want.summitBus : held.summitBus,
+    workshop: want.workshop || held.workshop,
+    workshopBus: want.workshop ? want.workshopBus : held.workshopBus,
+  });
+  const nothingChosen = !want.summit && !want.workshop;
+  const price = (n: number | null) => (n === null ? "—" : n === 0 ? t.booking.free : formatEgp(n, locale));
+  const errorText = (key?: string) => (key ? ((t.validation as Record<string, string>)[key] ?? t.common.genericError) : undefined);
+  const dayTitle = (d: Day) => days.find((x) => x.day === d)?.title ?? t.days[d];
+
+  let step = 1;
+  const facultyStep = want.workshop && faculties.length > 0 ? ++step : null;
+  const transportDays = days.filter((d) => d.points.length > 0 && (d.day === "summit" ? want.summit : want.workshop));
+  const transportStep = transportDays.length > 0 ? ++step : null;
+  const aboutStep = ++step;
+
+  const submitValues = (values: BookingValues) => {
+    setFormError(null);
+    startTransition(async () => {
+      let result: BookActionResult;
+      try {
+        result = await bookAction(values);
+      } catch {
+        result = { ok: false, formError: "failed" };
+      }
+      if (result.ok) {
+        router.push(result.orderStatus === "paid" ? "/dashboard?welcome=1" : "/dashboard?booked=1");
+        router.refresh();
+        return;
+      }
+      if (result.fieldErrors) {
+        const entries = Object.entries(result.fieldErrors);
+        for (const [name, message] of entries) setError(name as keyof BookingValues, { message });
+        if (entries[0]) setFocus(entries[0][0] as keyof BookingValues);
+      }
+      const d = result.day ? dayTitle(result.day) : "";
+      const text =
+        result.formError === "closed"
+          ? d
+            ? fmt(t.booking.closedDay, { day: d })
+            : t.register.closed
+          : result.formError === "sold_out"
+            ? d
+              ? fmt(t.booking.soldOutDay, { day: d })
+              : t.register.soldOut
+            : result.formError === "rate_limited"
+              ? t.common.rateLimited
+              : result.formError === "auth"
+                ? t.auth.expiredBody
+                : result.formError === "transport_changed"
+                  ? t.register.transportChanged
+                  : result.formError === "pending_order"
+                    ? t.booking.pendingOrder
+                    : result.formError === "already_registered"
+                      ? fmt(t.booking.alreadyRegistered, { day: d })
+                      : result.formError === "faculty_full"
+                        ? t.booking.facultyGone
+                        : result.formError === "grade_not_allowed"
+                          ? t.booking.gradeNotAllowed
+                          : result.formError === "price_unavailable"
+                            ? t.booking.priceUnavailable
+                            : result.formError
+                              ? t.register.failed
+                              : null;
+      setFormError(text);
+      if (text) requestAnimationFrame(() => alertRef.current?.focus());
+      if (result.formError === "faculty_full" || result.formError === "sold_out" || result.formError === "closed") router.refresh();
+    });
+  };
+  const onSubmit = (e: React.FormEvent<HTMLFormElement>) => handleSubmit(submitValues)(e);
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-10" data-testid="booking-form">
+      {formError ? (
+        <div ref={alertRef} tabIndex={-1} className="outline-none">
+          <Alert tone="danger" live>
+            {formError}{" "}
+            {formError === t.booking.pendingOrder ? (
+              <Link href="/dashboard" className="font-semibold underline">
+                {t.booking.goToTicket}
+              </Link>
+            ) : null}
+          </Alert>
+        </div>
+      ) : null}
+
+      {/* 1. Days */}
+      <fieldset aria-describedby={errors.wantWorkshop ? "wantWorkshop-error" : "days-hint"}>
+        <legend className="font-display text-2xl font-bold uppercase">{t.booking.daysTitle}</legend>
+        <p id="days-hint" className="mb-4 mt-1 text-sm text-ink/70">
+          {t.booking.daysHint}
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {days.map((d) => {
+            const name = d.day === "summit" ? "wantSummit" : "wantWorkshop";
+            const checked = d.day === "summit" ? !!wantSummit : !!wantWorkshop;
+            const from = dayPrice(packages, d.day, false);
+            return (
+              <label
+                key={d.day}
+                data-testid={`day-${d.day}`}
+                className={cn(
+                  "relative flex flex-col gap-2 rounded-2xl border-brand bg-white p-5 shadow-brutal-sm transition-colors",
+                  d.bookable ? "cursor-pointer has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50" : "opacity-80",
+                  errors.wantWorkshop && d.bookable && "border-danger",
+                )}
+              >
+                <input type="checkbox" className="peer sr-only" disabled={!d.bookable} {...register(name)} />
+                <span className="flex items-start justify-between gap-3">
+                  <span className="font-display text-2xl font-bold uppercase leading-tight">{d.title}</span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-white",
+                      checked && d.bookable && "bg-ink text-blush",
+                    )}
+                  >
+                    {checked && d.bookable ? <Check className="size-5" /> : null}
+                  </span>
+                </span>
+                <span className="text-sm font-semibold">{d.dateText}</span>
+                <span className="text-sm text-ink/75">{d.venueText}</span>
+                <span className="text-sm text-ink/80">{d.day === "summit" ? t.booking.summitBody : t.booking.workshopBody}</span>
+                <span className="mt-auto pt-2">
+                  {d.unavailable ? (
+                    <Badge tone={d.unavailable.kind === "held" ? "active" : d.unavailable.kind === "pending" ? "pending_payment" : "neutral"}>
+                      {d.unavailable.kind === "held" ? <CheckCircle2 aria-hidden className="size-3.5" /> : null}
+                      {d.unavailable.text}
+                    </Badge>
+                  ) : from !== null ? (
+                    <span className="font-display text-lg font-semibold">{fmt(t.booking.priceFrom, { price: price(from) })}</span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <FieldError id="wantWorkshop-error" message={errorText(errors.wantWorkshop?.message)} />
+        {options.summitOpen && options.workshopOpen ? (
+          <p className="mt-3 text-sm font-semibold text-violet" aria-live="polite">
+            {saving > 0 ? fmt(t.booking.bundleApplied, { amount: price(saving) }) : bundleHint(t, packages, locale)}
+          </p>
+        ) : null}
+      </fieldset>
+
+      {/* 2. Faculty */}
+      {facultyStep ? (
+        <fieldset className="anim-page" aria-describedby={errors.facultyId ? "facultyId-error" : "faculty-hint"}>
+          <legend className="font-display text-2xl font-bold uppercase">
+            {fmt(t.booking.facultyTitle, { n: num(facultyStep, locale) })}
+          </legend>
+          <p id="faculty-hint" className="mb-4 mt-1 text-sm text-ink/70">
+            {t.booking.facultyHint}
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2" role="radiogroup">
+            {faculties.map((f) => {
+              const full = f.seatsLeft !== null && f.seatsLeft <= 0;
+              return (
+                <label
+                  key={f.id}
+                  data-testid="faculty-option"
+                  className={cn(
+                    "flex gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm transition-colors",
+                    full ? "cursor-not-allowed opacity-60" : "cursor-pointer has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50",
+                    errors.facultyId && "border-danger",
+                  )}
+                >
+                  <input type="radio" value={f.id} disabled={full} className="peer sr-only" {...register("facultyId")} />
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white">
+                    <GraduationCap aria-hidden className="size-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                      <span className="font-semibold" dir="auto">
+                        {f.name}
+                      </span>
+                      {full ? (
+                        <span className="text-xs font-semibold uppercase text-danger">{t.booking.facultyFull}</span>
+                      ) : f.seatsLeft !== null && f.seatsLeft <= 20 ? (
+                        <span className="text-xs font-semibold text-warning">{fmt(t.booking.seatsLeft, { count: f.seatsLeft })}</span>
+                      ) : null}
+                    </span>
+                    {f.description ? <span className="block text-sm text-ink/75">{f.description}</span> : null}
+                    {f.specialisations.length > 0 ? (
+                      <span className="mt-1 block text-sm text-ink/70">
+                        <span className="sr-only">{t.booking.specialisations}: </span>
+                        {f.specialisations.join(" · ")}
+                      </span>
+                    ) : null}
+                  </span>
+                  {facultyId === f.id ? <CheckCircle2 aria-hidden className="size-6 shrink-0 text-success" /> : null}
+                </label>
+              );
+            })}
+          </div>
+          <FieldError id="facultyId-error" message={errorText(errors.facultyId?.message)} />
+        </fieldset>
+      ) : null}
+
+      {/* 3. Getting there */}
+      {transportStep ? (
+        <section className="anim-page space-y-6" aria-labelledby="transport-title">
+          <h2 id="transport-title" className="font-display text-2xl font-bold uppercase">
+            {fmt(t.booking.transportTitle, { n: num(transportStep, locale) })}
+          </h2>
+          {transportDays.map((d) => (
+            <BusQuestion
+              key={d.day}
+              t={t}
+              locale={locale}
+              day={d}
+              register={register as unknown as UseFormRegister<Record<string, unknown>>}
+              busName={d.day === "summit" ? "summitBus" : "workshopBus"}
+              pointName={d.day === "summit" ? "summitPointId" : "workshopPointId"}
+              bus={d.day === "summit" ? summitBus : workshopBus}
+              pointId={d.day === "summit" ? summitPointId : workshopPointId}
+              busPrice={busExtra(packages, d.day)}
+              busError={errorText((d.day === "summit" ? errors.summitBus : errors.workshopBus)?.message)}
+              pointError={errorText((d.day === "summit" ? errors.summitPointId : errors.workshopPointId)?.message)}
+              onPickBus={() => setValue(d.day === "summit" ? "summitPointId" : "workshopPointId", "")}
+            />
+          ))}
+        </section>
+      ) : null}
+
+      {/* 4. About you */}
+      <section aria-labelledby="about-title" className="space-y-5">
+        <h2 id="about-title" className="font-display text-2xl font-bold uppercase">
+          {fmt(t.booking.aboutTitle, { n: num(aboutStep, locale) })}
+        </h2>
+        <ProfileFields
+          t={t}
+          locale={locale}
+          register={register as unknown as UseFormRegister<ProfileFormValues>}
+          errors={errors}
+          errorText={errorText}
+          years={BOOKING_SCHOOL_YEARS}
+          certificate
+        />
+      </section>
+
+      <fieldset className="space-y-4 rounded-2xl border-2 border-dashed border-ink p-4">
+        <legend className="sr-only">Consent</legend>
+        <div>
+          <label className="flex cursor-pointer gap-3">
+            <Checkbox
+              {...register("privacyAck")}
+              aria-invalid={errors.privacyAck ? true : undefined}
+              aria-describedby={errors.privacyAck ? "privacyAck-error" : undefined}
+              required
+            />
+            <span className="text-sm leading-relaxed">{t.register.privacyAck}</span>
+          </label>
+          <FieldError id="privacyAck-error" message={errorText(errors.privacyAck?.message)} />
+        </div>
+        <label className="flex cursor-pointer gap-3">
+          <Checkbox {...register("marketingOptIn")} />
+          <span className="text-sm leading-relaxed">{t.register.marketing}</span>
+        </label>
+      </fieldset>
+
+      {/* Summary */}
+      <Card className="p-5 sm:p-6" data-testid="booking-summary">
+        <h2 className="font-display text-2xl font-bold uppercase">{t.booking.summaryTitle}</h2>
+        <ul className="mt-3 space-y-1.5">
+          {days
+            .filter((d) => d.unavailable?.kind === "held")
+            .map((d) => (
+              <li key={d.day} className="flex items-center gap-2 text-sm text-ink/70">
+                <CheckCircle2 aria-hidden className="size-4 text-success" />
+                {d.title} · {t.booking.alreadyHave}
+              </li>
+            ))}
+          {(["workshop", "summit"] as const)
+            .filter((d) => want[d])
+            .map((d) => (
+              <li key={d} className="flex items-center gap-2 font-semibold">
+                <Ticket aria-hidden className="size-4" />
+                <span>
+                  {dayTitle(d)}
+                  {(d === "summit" ? want.summitBus : want.workshopBus) ? ` · ${t.payment.withBus}` : ""}
+                </span>
+              </li>
+            ))}
+          {nothingChosen ? <li className="text-sm text-ink/70">{t.validation.day_required}</li> : null}
+        </ul>
+        <div className="mt-4 flex items-baseline justify-between gap-3 border-t-2 border-dashed border-ink pt-4">
+          <span className="font-display text-xl uppercase">{t.booking.total}</span>
+          <span className="ltr-iso font-display text-3xl font-bold tabular-nums" data-testid="booking-total" aria-live="polite">
+            {nothingChosen ? "—" : price(total)}
+          </span>
+        </div>
+        {saving > 0 && !nothingChosen ? <p className="mt-1 text-sm text-violet">{fmt(t.booking.bundleApplied, { amount: price(saving) })}</p> : null}
+        {total !== null && total > 0 ? (
+          <p className="mt-3 text-sm text-ink/80">{fmt(t.booking.payNote, { hours: holdHours })}</p>
+        ) : null}
+      </Card>
+
+      <Button type="submit" size="lg" className="w-full" disabled={pending}>
+        <Ticket aria-hidden />
+        {pending
+          ? t.booking.submitting
+          : total === 0 || nothingChosen || total === null
+            ? t.booking.submitFree
+            : fmt(t.booking.submit, { price: price(total) })}
+      </Button>
+    </form>
+  );
+}
+
+const num = (n: number, locale: Locale) => (locale === "ar" ? String(n).replace(/[0-9]/g, (c) => "٠١٢٣٤٥٦٧٨٩"[+c]) : String(n));
+
+function busExtra(packages: TicketPackage[], day: Day): number | null {
+  const withBus = dayPrice(packages, day, true);
+  const without = dayPrice(packages, day, false);
+  return withBus === null || without === null ? null : withBus - without;
+}
+
+function bundleHint(t: Dictionary, packages: TicketPackage[], locale: Locale): string | null {
+  const s = bundleSaving(packages, { ...NOTHING, summit: true, workshop: true });
+  return s > 0 ? fmt(t.booking.bundleHint, { amount: formatEgp(s, locale) }) : null;
+}
+
+function BusQuestion({
+  t,
+  locale,
+  day,
+  register,
+  busName,
+  pointName: pointField,
+  bus,
+  pointId,
+  busPrice,
+  busError,
+  pointError,
+  onPickBus,
+}: {
+  t: Dictionary;
+  locale: Locale;
+  day: BookingDay;
+  register: UseFormRegister<Record<string, unknown>>;
+  busName: string;
+  pointName: string;
+  bus: string;
+  pointId: string;
+  busPrice: number | null;
+  busError?: string;
+  pointError?: string;
+  onPickBus: () => void;
+}) {
+  const selected = day.points.find((p) => p.id === pointId);
+  const time = selected ? formatClockTime(selected.pickup_time, locale) : null;
+  const details = selected ? pointDetails(selected, locale) : null;
+  const options = [
+    {
+      value: "yes",
+      label: t.booking.busYes,
+      hint: busPrice ? fmt(t.booking.busYesHint, { price: formatEgp(busPrice, locale) }) : t.transport.yesHint,
+      Icon: Bus,
+    },
+    { value: "no", label: t.booking.busNo, hint: t.booking.busNoHint, Icon: Footprints },
+  ] as const;
+  const busReg = register(busName);
+  return (
+    <fieldset
+      className="space-y-3"
+      aria-invalid={busError ? true : undefined}
+      aria-describedby={busError ? `${busName}-error` : undefined}
+      data-testid={`bus-${day.day}`}
+    >
+      <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">
+        {fmt(t.booking.busQuestion, { day: day.title })} <span aria-hidden className="text-danger">*</span>
+      </legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {options.map(({ value, label, hint, Icon }) => (
+          <label
+            key={value}
+            className={cn(
+              "flex cursor-pointer items-start gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm transition-colors",
+              "has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50",
+              busError && "border-danger",
+            )}
+          >
+            <input
+              type="radio"
+              value={value}
+              className="peer sr-only"
+              {...busReg}
+              onChange={(e) => {
+                void busReg.onChange(e);
+                if (value === "no") onPickBus();
+              }}
+            />
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white">
+              <Icon aria-hidden className="size-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-semibold">{label}</span>
+              <span className="block text-sm text-ink/70">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <FieldError id={`${busName}-error`} message={busError} />
+      {bus === "yes" ? (
+        <Field id={pointField} label={t.booking.pickupPoint} error={pointError} className="anim-page">
+          <Select
+            id={pointField}
+            {...register(pointField)}
+            aria-invalid={pointError ? true : undefined}
+            aria-describedby={pointError ? `${pointField}-error` : undefined}
+          >
+            <option value="">{t.register.select}</option>
+            {day.points.map((p) => {
+              const tm = formatClockTime(p.pickup_time, locale);
+              return (
+                <option key={p.id} value={p.id}>
+                  {pointName(p, locale)}
+                  {tm ? ` · ${tm}` : ""}
+                </option>
+              );
+            })}
+          </Select>
+        </Field>
+      ) : null}
+      {bus === "yes" && selected && (time || details) ? (
+        <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm" aria-live="polite">
+          <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>
+            {details ? <span className="block">{details}</span> : null}
+            {time ? <span className="block font-semibold">{fmt(t.booking.pickupAt, { time })}</span> : null}
+          </span>
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}

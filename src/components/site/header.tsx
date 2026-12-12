@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { signOutAction } from "@/app/actions/auth";
 import { BouslaLogo } from "@/components/brand/logo";
+import { InstallAppButton } from "@/components/pwa/install-app";
 import { Button } from "@/components/ui/button";
 import { getI18n } from "@/lib/i18n/server";
 import { getViewer } from "@/lib/services/auth";
@@ -102,6 +103,7 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
             closeLabel={t.nav.closeMenu}
             footer={
               <>
+                <InstallAppButton t={t.pwa} />
                 {langSwitch}
                 {authActions}
               </>

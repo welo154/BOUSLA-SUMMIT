@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import QRCode from "qrcode";
+import { InstallAppCard } from "@/components/pwa/install-app";
 import { DashboardTicketSection } from "@/components/student/dashboard-view";
 import { Alert } from "@/components/ui/card";
 import { formatEventDate } from "@/lib/format";
@@ -39,6 +40,7 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
         transportText={locale === "ar" ? "مدينة نصر · 7:30 ص" : "Nasr City · 7:30 am"}
         canResend={false}
       />
+      <InstallAppCard t={t.pwa} className="mt-12 max-w-2xl" />
     </div>
   );
 }

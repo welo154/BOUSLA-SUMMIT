@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Sticker } from "@/components/brand/stickers";
+import { InstallAppCard } from "@/components/pwa/install-app";
+import { OfflineTicketSync } from "@/components/pwa/offline-ticket-sync";
 import { DashboardTicketSection } from "@/components/student/dashboard-view";
 import { ProfileForm } from "@/components/student/profile-form";
 import { TransportPanel } from "@/components/student/transport-panel";
@@ -41,6 +43,13 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
   ]);
   const ar = locale === "ar";
   const name = profile?.full_name ?? viewer.email;
+  const qr = ticket?.status === "active" ? await getOwnerTicketQr(viewer.user.id, ticket.id) : null;
+  const eventTitle = ar ? event.title_ar : event.title_en;
+  const dateText = formatEventDate(event.starts_at, locale, event.time_confirmed) ?? t.common.tba;
+  const venueText = (ar ? event.venue_name_ar : event.venue_name_en) ?? t.common.tba;
+  const transportText = transport
+    ? ticketTransportText(transport.needsTransport, transport.point, locale, t.transport.ownTransport)
+    : null;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
@@ -75,16 +84,14 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           holderName={name}
           reference={ticket.reference}
           status={ticket.status}
-          qr={ticket.status === "active" ? await getOwnerTicketQr(viewer.user.id, ticket.id) : null}
-          eventTitle={ar ? event.title_ar : event.title_en}
-          dateText={formatEventDate(event.starts_at, locale, event.time_confirmed) ?? t.common.tba}
-          venueText={(ar ? event.venue_name_ar : event.venue_name_en) ?? t.common.tba}
+          qr={qr}
+          eventTitle={eventTitle}
+          dateText={dateText}
+          venueText={venueText}
           checkedInText={ticket.checked_in_at ? fmt(t.dashboard.checkedInAt, { time: formatDateTime(ticket.checked_in_at, locale) }) : null}
           canResend={ticket.status === "active" || ticket.status === "checked_in"}
           mapUrl={event.map_url}
-          transportText={
-            transport ? ticketTransportText(transport.needsTransport, transport.point, locale, t.transport.ownTransport) : null
-          }
+          transportText={transportText}
           transportPanel={
             transport && (points.length > 0 || transport.needsTransport !== null) ? (
               <TransportPanel
@@ -100,6 +107,18 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           }
         />
       )}
+
+      {/* Active ticket whose QR failed to load: keep whatever copy the device already has. */}
+      {ticket?.status === "active" && !qr ? null : (
+        <OfflineTicketSync
+          ticket={
+            ticket && qr
+              ? { holderName: name, reference: ticket.reference, qrSvg: qr.svg, eventTitle, dateText, venueText, transportText, locale }
+              : null
+          }
+        />
+      )}
+      {ticket ? <InstallAppCard t={t.pwa} className="mt-12 max-w-2xl" /> : null}
 
       {profile ? (
         <section aria-labelledby="profile-heading" className="no-print mt-14 max-w-2xl">

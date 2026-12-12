@@ -266,7 +266,8 @@ describe("payments", () => {
       "select count(*)::int as n from public.email_outbox where user_id = $1 and kind = 'registration_confirmation'",
       [user.id],
     );
-    expect(rows[0].n).toBe(2);
+    // One confirmation for the whole order (the email lists both days).
+    expect(rows[0].n).toBe(1);
     expect((await review(a.id, r.order_id!, "approve")).outcome).toBe("invalid_state");
   });
 

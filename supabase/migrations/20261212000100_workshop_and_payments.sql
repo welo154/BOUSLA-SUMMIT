@@ -331,12 +331,16 @@ language sql
 security definer
 set search_path = ''
 as $$
+  -- One email per order: it shows the shared QR and lists every day it covers.
   insert into public.email_outbox (kind, user_id, ticket_id, to_email, locale, idempotency_key)
   select 'registration_confirmation', t.user_id, t.id, p.email, p.preferred_locale, 'confirmation:' || t.id::text
   from public.registrations r
   join public.tickets t on t.registration_id = r.id
   join public.profiles p on p.id = t.user_id
+  join public.events e on e.id = r.event_id
   where r.order_id = p_order_id and t.status = 'active'
+  order by e.starts_at nulls last, e.kind desc
+  limit 1
   on conflict (idempotency_key) do nothing;
 $$;
 revoke all on function private.enqueue_order_confirmations(uuid) from public;

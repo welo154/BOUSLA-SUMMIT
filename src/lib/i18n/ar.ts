@@ -110,7 +110,7 @@ export const ar: Dictionary = {
     label: "تذكير بالتذاكر",
     title: "المقاعد محدودة",
     seats: "المقاعد المتبقية: {remaining} من {capacity}",
-    fewSeats: "تبقّى {remaining} مقعد فقط",
+    fewSeats: "تبقّى {remaining} فقط من المقاعد",
     noCount: "الأماكن محدودة — احجز مكانك قبل نفادها",
     takes: "التسجيل يستغرق دقيقتين تقريبًا",
     cta: "احجز مقعدي",

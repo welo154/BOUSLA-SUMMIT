@@ -165,10 +165,15 @@ export interface BookingOptions {
 }
 
 export function bookingSchemaFor(o: BookingOptions) {
-  return profileFieldsSchema
-    .extend({
-      schoolYear: z.enum(BOOKING_SCHOOL_YEARS, "grade_not_allowed"),
-      certificateType: z.enum(CERTIFICATE_TYPES, "required"),
+  const about = profileFieldsSchema.extend({
+    schoolYear: z.enum(BOOKING_SCHOOL_YEARS, "grade_not_allowed"),
+    certificateType: z.enum(CERTIFICATE_TYPES, "required"),
+    privacyAck: z.literal(true, "privacy_required"),
+  });
+  // Parsed separately so the day / bus / faculty checks run (and show) even
+  // while "about you" still has errors: one submit shows every problem.
+  const choices = z
+    .object({
       wantSummit: z.boolean().default(false),
       wantWorkshop: z.boolean().default(false),
       summitBus: yesNo.optional().catch(undefined),
@@ -176,7 +181,6 @@ export function bookingSchemaFor(o: BookingOptions) {
       workshopBus: yesNo.optional().catch(undefined),
       workshopPointId: optionalUuid("transport_point_required"),
       facultyId: optionalUuid("faculty_required"),
-      privacyAck: z.literal(true, "privacy_required"),
     })
     .superRefine((v, ctx) => {
       const want = { summit: v.wantSummit && o.summitOpen, workshop: v.wantWorkshop && o.workshopOpen };
@@ -194,6 +198,7 @@ export function bookingSchemaFor(o: BookingOptions) {
       if (want.workshop && o.faculties && !v.facultyId)
         ctx.addIssue({ code: "custom", path: ["facultyId"], message: "faculty_required" });
     });
+  return z.intersection(about, choices);
 }
 
 export type BookingInput = z.input<ReturnType<typeof bookingSchemaFor>>;

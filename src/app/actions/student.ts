@@ -14,7 +14,7 @@ import { EVENT_STATS_CACHE_TAG, getEventDays, getEventForDay } from "@/lib/servi
 import { bookTickets } from "@/lib/services/booking";
 import { getBookingContext } from "@/lib/services/booking-context";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
-import { getTransportChoice, listTransportPoints, setTransportChoice } from "@/lib/services/transport";
+import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
 import { bookingSchemaFor, profileUpdateSchema, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
 

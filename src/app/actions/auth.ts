@@ -6,6 +6,7 @@ import { getLocale } from "@/lib/i18n/server";
 import { sendSignInEmail } from "@/lib/services/email/auth-email";
 import { log } from "@/lib/log";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { isLikelyBot } from "@/lib/security/bot";
 import { clientIp, safeNextPath } from "@/lib/security/request";
 import { createUserClient } from "@/lib/supabase/server";
 import { describeProviderLimit, type SendLimitReason } from "@/lib/auth-limits";
@@ -37,12 +38,22 @@ export async function requestSignInAction(_prev: SignInState, formData: FormData
   const { email } = parsed.data;
   const next = safeNextPath(parsed.data.next);
   if (!isBackendConfigured()) return { status: "error", error: "not_configured", email };
+  if (await isLikelyBot("auth.request_email")) return { status: "error", error: "generic", email };
 
   const ip = await clientIp();
-  const [byIp, byEmail] = await Promise.all([rateLimit("authIp", ip), rateLimit("authEmail", email)]);
-  if (!byIp.allowed || !byEmail.allowed) {
-    const wait = Math.max(byIp.allowed ? 0 : byIp.retryAfterSeconds, byEmail.allowed ? 0 : byEmail.retryAfterSeconds);
-    log.warn("auth.otp_app_limited", { byIp: !byIp.allowed, byEmail: !byEmail.allowed });
+  const [byIp, byEmail, global] = await Promise.all([
+    rateLimit("authIp", ip),
+    rateLimit("authEmail", email),
+    // Site-wide ceiling so a distributed flood can't burn the email quota.
+    rateLimit("authGlobal", "all"),
+  ]);
+  if (!byIp.allowed || !byEmail.allowed || !global.allowed) {
+    const wait = Math.max(
+      byIp.allowed ? 0 : byIp.retryAfterSeconds,
+      byEmail.allowed ? 0 : byEmail.retryAfterSeconds,
+      global.allowed ? 0 : global.retryAfterSeconds,
+    );
+    log.warn("auth.otp_app_limited", { byIp: !byIp.allowed, byEmail: !byEmail.allowed, global: !global.allowed });
     return { status: "limited", email, next, reason: "too_many", retryAfterSeconds: wait || 15 * 60 };
   }
 
@@ -83,9 +94,16 @@ export async function verifyCodeAction(_prev: SignInState, formData: FormData): 
   const parsed = otpSchema.safeParse({ email, code: formData.get("code"), next });
   if (!parsed.success) return { status: "code_error", error: "invalid_code", email, next };
 
+  if (await isLikelyBot("auth.verify_code")) return { status: "code_error", error: "invalid_code", email, next };
+
+  // Per network+address, and per address alone so guessing a 6-digit code
+  // from many IPs is capped too.
   const ip = await clientIp();
-  const limit = await rateLimit("otpVerify", `${ip}:${parsed.data.email}`);
-  if (!limit.allowed) return { status: "code_error", error: "rate_limited", email, next };
+  const [byIp, byEmail] = await Promise.all([
+    rateLimit("otpVerify", `${ip}:${parsed.data.email}`),
+    rateLimit("otpVerifyEmail", parsed.data.email),
+  ]);
+  if (!byIp.allowed || !byEmail.allowed) return { status: "code_error", error: "rate_limited", email, next };
 
   const supabase = await createUserClient();
   const { error } = await supabase.auth.verifyOtp({ email: parsed.data.email, token: parsed.data.code, type: "email" });
@@ -111,6 +129,7 @@ export async function passwordSignInAction(_prev: PasswordSignInState, formData:
   if (!parsed.success) return { status: "error", error: "invalid", email };
   if (!isBackendConfigured()) return { status: "error", error: "not_configured", email };
   const next = safeNextPath(parsed.data.next, "/admin");
+  if (await isLikelyBot("auth.password")) return { status: "error", error: "invalid", email };
 
   const ip = await clientIp();
   const [byIp, byEmail] = await Promise.all([

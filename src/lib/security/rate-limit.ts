@@ -10,7 +10,9 @@ import { pseudonymize } from "./keys";
 export const LIMITS = {
   authEmail: { limit: 5, windowSeconds: 15 * 60 }, // per email
   authIp: { limit: 30, windowSeconds: 15 * 60 }, // per IP
-  otpVerify: { limit: 10, windowSeconds: 15 * 60 },
+  authGlobal: { limit: 600, windowSeconds: 60 * 60 }, // all sign-in emails, site-wide
+  otpVerify: { limit: 10, windowSeconds: 15 * 60 }, // per IP + email
+  otpVerifyEmail: { limit: 15, windowSeconds: 15 * 60 }, // per email, any IP
   passwordEmail: { limit: 8, windowSeconds: 15 * 60 }, // password sign-in, per email
   passwordIp: { limit: 20, windowSeconds: 15 * 60 }, // password sign-in, per IP
   passwordChange: { limit: 10, windowSeconds: 60 * 60 },

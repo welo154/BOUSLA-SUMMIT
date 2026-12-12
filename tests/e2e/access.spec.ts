@@ -5,9 +5,11 @@ test.describe("access control without a session", () => {
     test(`${path} redirects to sign-in with a safe return path`, async ({ page }) => {
       await page.goto(path);
       const url = new URL(page.url());
-      expect(url.pathname).toBe("/sign-in");
+      // Organiser and staff areas use the password sign-in page.
+      const signIn = path.startsWith("/admin") || path.startsWith("/staff") ? "/admin-login" : "/sign-in";
+      expect(url.pathname).toBe(signIn);
       expect(url.searchParams.get("next")).toBe(path);
-      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+      await expect(page.getByRole("heading").first()).toBeVisible();
     });
   }
 

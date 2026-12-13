@@ -237,6 +237,8 @@ export interface PaymentEmailData {
   /** The organisers' note (payment_rejected). */
   note?: string | null;
   instapay?: string | null;
+  /** InstaPay "pay me" link (https only). */
+  payLink?: string | null;
   dashboardUrl: string;
 }
 
@@ -253,6 +255,7 @@ const payCopy = {
     holdUntil: "Seat held until",
     note: "From the organisers",
     cta: "Upload my receipt",
+    payNow: "Pay {amount} with InstaPay",
     after: "We check receipts by hand, usually within a day, and email you your QR ticket.",
     ignore: "If you didn’t book with Bousla, you can ignore this email.",
   },
@@ -268,6 +271,7 @@ const payCopy = {
     holdUntil: "المقعد محجوز حتى",
     note: "ملاحظة من المنظمين",
     cta: "ارفع الإيصال",
+    payNow: "ادفع {amount} عبر إنستاباي",
     after: "نراجع الإيصالات يدويًا، عادةً خلال يوم، ونرسل لك تذكرتك بكود QR.",
     ignore: "إذا لم تحجز في بوصلة، يمكنك تجاهل هذه الرسالة.",
   },
@@ -282,6 +286,7 @@ export function renderPaymentEmail(d: PaymentEmailData): { subject: string; html
   const font = "'Oswald','Arial Narrow',Arial,sans-serif";
   const vars = { name: d.name, amount: d.amountText };
   const subject = fill(d.kind === "payment_rejected" ? c.subjectRejected : c.subjectPending, vars);
+  const payLink = d.payLink && /^https:\/\/[^\s"'<>]+$/.test(d.payLink) ? d.payLink : null;
   const intro = fill(d.kind === "payment_rejected" ? c.rejected : c.pending, vars);
   const rows: [string, string][] = [
     [c.booking, d.orderText],
@@ -313,6 +318,13 @@ ${label(c.note)}<div style="font-weight:bold;">${esc(d.note)}</div></td></tr></t
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:2px dashed #5b069f;border-radius:14px;"><tr><td style="padding:16px 18px;">
 ${rows.map(([k, v], i) => `${i ? '<div style="height:8px;"></div>' : ""}${label(k)}<div style="font-weight:bold;">${esc(v)}</div>`).join("\n")}
 </td></tr></table>
+${
+    payLink
+      ? `<p style="margin:24px 0 0;text-align:center;">
+<a href="${esc(payLink)}" style="display:inline-block;background:#1a0066;color:#ffbcff;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(fill(c.payNow, vars))}</a>
+</p>`
+      : ""
+  }
 <p style="margin:24px 0 8px;text-align:center;">
 <a href="${esc(d.dashboardUrl)}" style="display:inline-block;background:#ffbcff;color:#1a0066;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(c.cta)}</a>
 </p>
@@ -330,6 +342,7 @@ ${rows.map(([k, v], i) => `${i ? '<div style="height:8px;"></div>' : ""}${label(
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
+    ...(payLink ? [`${fill(c.payNow, vars)}: ${payLink}`] : []),
     `${c.cta}: ${d.dashboardUrl}`,
     c.after,
     "",

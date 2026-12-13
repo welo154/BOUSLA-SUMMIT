@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, Clock, Copy, Hourglass, ImageUp, Upload } from "lucide-react";
+import { AlertTriangle, Check, Clock, Copy, ExternalLink, Hourglass, ImageUp, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,16 @@ export interface PaymentPanelProps {
   holdText: string | null;
   receiptSentText: string | null;
   reviewNote: string | null;
-  instapay: { address: string | null; accountName: string | null; phone: string | null; note: string | null };
+  instapay: {
+    address: string | null;
+    accountName: string | null;
+    phone: string | null;
+    note: string | null;
+    /** InstaPay "pay me" link (opens the app on a phone). */
+    link?: string | null;
+    /** QR code of the link as SVG markup, for paying from a computer. */
+    linkQrSvg?: string | null;
+  };
 }
 
 /** Shrinks big photos to a light JPEG before upload; returns the original when it can't. */
@@ -204,11 +213,38 @@ export function PaymentPanel(p: PaymentPanelProps) {
             ) : null}
           </div>
 
+          {p.instapay.link ? (
+            <div className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl border-2 border-ink bg-white p-4" data-testid="instapay-link">
+              <div className="min-w-0 flex-1 basis-56">
+                <Button asChild size="lg" className="w-full sm:w-auto">
+                  <a href={p.instapay.link} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink aria-hidden />
+                    {fmt(t.payment.payNow, { amount: amountText })}
+                  </a>
+                </Button>
+                <p className="mt-2 text-sm text-ink/75">{t.payment.payNowHint}</p>
+              </div>
+              {p.instapay.linkQrSvg ? (
+                <figure className="hidden items-center gap-3 sm:flex">
+                  <div
+                    className="size-28 shrink-0 overflow-hidden rounded-xl border-2 border-ink [&>svg]:size-full"
+                    role="img"
+                    aria-label={t.payment.scanToPay}
+                    dangerouslySetInnerHTML={{ __html: p.instapay.linkQrSvg }}
+                  />
+                  <figcaption className="max-w-40 text-xs text-ink/75">{t.payment.scanToPay}</figcaption>
+                </figure>
+              ) : null}
+            </div>
+          ) : null}
+
           {p.instapay.address ? (
             <dl className="mt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.payment.sendTo}</dt>
+                  <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">
+                    {p.instapay.link ? t.payment.orSendTo : t.payment.sendTo}
+                  </dt>
                   <dd className="ltr-iso break-all font-mono text-xl font-bold" data-testid="instapay-address">
                     {p.instapay.address}
                   </dd>
@@ -224,7 +260,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
                 </div>
               ) : null}
             </dl>
-          ) : (
+          ) : p.instapay.link ? null : (
             <Alert tone="info" className="mt-4">
               {t.payment.detailsSoon}
             </Alert>

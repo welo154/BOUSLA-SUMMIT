@@ -162,6 +162,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
           notes_en: settings.notes_en ?? "",
           notes_ar: settings.notes_ar ?? "",
           hold_hours: String(settings.hold_hours),
+          payment_link: settings.payment_link ?? "",
         }}
       />
       <PricesForm t={t} locale={locale} packages={packages} />

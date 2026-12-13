@@ -185,7 +185,8 @@ async function buildMessage(row: OutboxRow) {
     if (!orderId) return null;
     const [{ data: order }, { data: settings }] = await Promise.all([
       db.from("orders").select("amount_egp, status, hold_expires_at, review_note").eq("id", orderId).maybeSingle(),
-      db.from("payment_settings").select("instapay_address").maybeSingle(),
+      // "*": works before and after payment_link was added (13 Dec upgrade).
+      db.from("payment_settings").select("*").maybeSingle(),
     ]);
     if (!order) return null;
     // A reminder for an order that's already settled would only confuse.
@@ -206,6 +207,7 @@ async function buildMessage(row: OutboxRow) {
       holdText: order.hold_expires_at ? formatDateTime(order.hold_expires_at as string, row.locale) : null,
       note: row.kind === "payment_rejected" ? ((order.review_note as string | null) ?? null) : null,
       instapay: (settings?.instapay_address as string | null | undefined) ?? null,
+      payLink: (settings?.payment_link as string | null | undefined) ?? null,
       dashboardUrl,
     });
   }

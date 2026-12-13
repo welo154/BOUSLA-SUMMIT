@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarPlus, Hourglass } from "lucide-react";
@@ -173,6 +174,16 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
     accountName: settings.account_name,
     phone: settings.phone,
     note: (ar ? settings.notes_ar : settings.notes_en) ?? null,
+    link: settings.payment_link,
+    linkQrSvg:
+      settings.payment_link && openOrder
+        ? await QRCode.toString(settings.payment_link, {
+            type: "svg",
+            margin: 1,
+            errorCorrectionLevel: "M",
+            color: { dark: "#1a0066", light: "#ffffff" },
+          }).catch(() => null)
+        : null,
   };
 
   const sideTop = (

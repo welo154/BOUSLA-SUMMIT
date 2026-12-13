@@ -255,12 +255,20 @@ export function PaymentSettingsForm({
   initial,
 }: {
   t: Dictionary;
-  initial: { instapay_address: string; account_name: string; phone: string; notes_en: string; notes_ar: string; hold_hours: string };
+  initial: {
+    instapay_address: string;
+    account_name: string;
+    phone: string;
+    notes_en: string;
+    notes_ar: string;
+    hold_hours: string;
+    payment_link: string;
+  };
 }) {
   const { pending, state, run } = useRun();
   const [v, setV] = useState(initial);
   const p = t.admin.paymentsPage;
-  const fields = ["instapay_address", "account_name", "phone", "notes_en", "notes_ar", "hold_hours"] as const;
+  const fields = ["instapay_address", "payment_link", "account_name", "phone", "notes_en", "notes_ar", "hold_hours"] as const;
   const message = state.outcome === "updated" ? { tone: "success" as const, text: p.saved } : state.outcome === "invalid" ? null : outcomeMessage(t, state);
   return (
     <Card className="p-5 shadow-brutal-sm">
@@ -290,7 +298,8 @@ export function PaymentSettingsForm({
                 id={`pay-${k}`}
                 value={v[k]}
                 onChange={(e) => setV({ ...v, [k]: e.target.value })}
-                inputMode={k === "hold_hours" || k === "phone" ? "numeric" : undefined}
+                inputMode={k === "hold_hours" || k === "phone" ? "numeric" : k === "payment_link" ? "url" : undefined}
+                type={k === "payment_link" ? "url" : "text"}
                 dir="ltr"
                 className="shadow-none"
               />

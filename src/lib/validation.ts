@@ -246,6 +246,8 @@ export const paymentSettingsSchema = z.object({
   notes_en: optionalText(500),
   notes_ar: optionalText(500),
   hold_hours: z.coerce.number().int("invalid_number").min(1, "invalid_number").max(336, "invalid_number"),
+  /** InstaPay "pay me" link, e.g. https://ipn.eg/S/name/instapay/abc123. */
+  payment_link: optionalText(300).refine((v) => v === null || /^https:\/\/[^\s]+$/.test(v), "invalid_url"),
 });
 export type PaymentSettingsInput = z.output<typeof paymentSettingsSchema>;
 

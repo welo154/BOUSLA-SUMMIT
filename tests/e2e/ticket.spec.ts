@@ -69,6 +69,10 @@ test.describe("two-day ticket and payment (dev preview fixture)", () => {
     await expect(page.getByRole("article")).toContainText("Waiting for payment");
     await expect(page.getByText("EGP 350").first()).toBeVisible();
     await expect(page.getByText("bousla@instapay")).toBeVisible();
+    const pay = page.getByTestId("instapay-link").getByRole("link", { name: "Pay EGP 350 with InstaPay" });
+    await expect(pay).toHaveAttribute("href", "https://ipn.eg/S/bousla.tajan/instapay/65XG5c");
+    await expect(pay).toHaveAttribute("target", "_blank");
+    await expect(page.getByRole("img", { name: /scan with your phone camera/i })).toBeVisible();
     await expect(page.getByText(/left to pay/)).toBeVisible();
     await expect(page.getByRole("button", { name: /choose screenshot/i })).toBeVisible();
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, packagePrice, type TicketPackage } from "@/lib/pricing";
 import { renderPaymentEmail, renderTicketEmail } from "@/lib/services/email/templates";
-import { bookingSchemaFor, orderReviewSchema, profileUpdateSchema, scanRequestSchema, studentFilterSchema, transportChoiceSchema } from "@/lib/validation";
+import { bookingSchemaFor, orderReviewSchema, paymentSettingsSchema, profileUpdateSchema, scanRequestSchema, studentFilterSchema, transportChoiceSchema } from "@/lib/validation";
 
 const P = (code: string, s: number, sb: number, w: number, wb: number, price: number): TicketPackage => ({
   code,
@@ -83,6 +83,16 @@ describe("booking validation", () => {
   // The browser form submits the resolver's *parsed* values (empty → null) and
   // the server action parses them again: that second parse must pass too.
   // Regression: an empty optional phone failed with "Something went wrong".
+  it("takes an https InstaPay link or nothing", () => {
+    const ok = paymentSettingsSchema.safeParse({ hold_hours: "48", payment_link: " https://ipn.eg/S/bousla.tajan/instapay/65XG5c " });
+    expect(ok.success && ok.data.payment_link).toBe("https://ipn.eg/S/bousla.tajan/instapay/65XG5c");
+    expect(paymentSettingsSchema.parse({ hold_hours: "48", payment_link: "" }).payment_link).toBeNull();
+    for (const bad of ["http://ipn.eg/x", "javascript:alert(1)", "ipn.eg/S/x"]) {
+      const r = paymentSettingsSchema.safeParse({ hold_hours: "48", payment_link: bad });
+      expect(r.success ? [] : r.error.issues.map((i) => i.message)).toEqual(["invalid_url"]);
+    }
+  });
+
   it("accepts its own parsed output (client parse, then server parse)", () => {
     const s = bookingSchemaFor(open);
     const forms = [
@@ -180,6 +190,12 @@ describe("emails", () => {
     expect(pending.subject).toContain("EGP 300");
     expect(pending.html).toContain("bousla@instapay");
     expect(pending.html).toContain("14 Dec, 10:00");
+    expect(pending.html).not.toContain("ipn.eg");
+    const withLink = renderPaymentEmail({ ...base, kind: "payment_pending", payLink: "https://ipn.eg/S/bousla.tajan/instapay/65XG5c" });
+    expect(withLink.html).toContain('href="https://ipn.eg/S/bousla.tajan/instapay/65XG5c"');
+    expect(withLink.html).toContain("Pay EGP 300 with InstaPay");
+    expect(withLink.text).toContain("Pay EGP 300 with InstaPay: https://ipn.eg/S/bousla.tajan/instapay/65XG5c");
+    expect(renderPaymentEmail({ ...base, kind: "payment_pending", payLink: "javascript:alert(1)" }).html).not.toContain("javascript:");
     const rejected = renderPaymentEmail({ ...base, kind: "payment_rejected", note: "<b>Wrong amount</b>" });
     expect(rejected.html).toContain("&lt;b&gt;Wrong amount&lt;/b&gt;");
     expect(rejected.text).toContain("From the organisers: <b>Wrong amount</b>");

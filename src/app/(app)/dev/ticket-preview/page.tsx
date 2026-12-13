@@ -12,6 +12,8 @@ import { getI18n } from "@/lib/i18n/server";
  * export and print styles without a Supabase backend. Returns 404 in
  * production builds. The QR encodes a fixed, non-functional sample value.
  */
+const PAY_LINK = "https://ipn.eg/S/bousla.tajan/instapay/65XG5c";
+
 export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
   const { locale, t } = await getI18n();
@@ -76,7 +78,14 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
               holdText="14 Dec, 10:00"
               receiptSentText={null}
               reviewNote={null}
-              instapay={{ address: "bousla@instapay", accountName: "Bousla Events", phone: null, note: null }}
+              instapay={{
+                address: "bousla@instapay",
+                accountName: "Bousla Events",
+                phone: null,
+                note: null,
+                link: PAY_LINK,
+                linkQrSvg: await QRCode.toString(PAY_LINK, { type: "svg", margin: 1, color: { dark: "#1a0066", light: "#ffffff" } }),
+              }}
             />
           ) : null
         }

@@ -82,22 +82,30 @@ export interface PaymentSettings {
   notes_en: string | null;
   notes_ar: string | null;
   hold_hours: number;
+  /** InstaPay "pay me" link; null until set (or before the 13 Dec upgrade). */
+  payment_link: string | null;
 }
 
+const PAYMENT_SETTINGS_COLUMNS = "instapay_address, account_name, phone, notes_en, notes_ar, hold_hours";
+
 export const getPaymentSettings = cache(async (): Promise<PaymentSettings> => {
-  const { data, error } = await adminClient()
+  const db = adminClient();
+  let { data, error } = await db
     .from("payment_settings")
-    .select("instapay_address, account_name, phone, notes_en, notes_ar, hold_hours")
+    .select(`${PAYMENT_SETTINGS_COLUMNS}, payment_link`)
     .maybeSingle();
+  // 42703: payment_link not added yet (upgrade-2026-12-13-instapay-link.sql).
+  if (error?.code === "42703") ({ data, error } = await db.from("payment_settings").select(PAYMENT_SETTINGS_COLUMNS).maybeSingle());
   if (error) log.error("payments.settings_failed", { error: error.message });
   return (
-    (data as PaymentSettings | null) ?? {
+    (data ? { payment_link: null, ...(data as object) } as PaymentSettings : null) ?? {
       instapay_address: null,
       account_name: null,
       phone: null,
       notes_en: null,
       notes_ar: null,
       hold_hours: 48,
+      payment_link: null,
     }
   );
 });

@@ -249,6 +249,30 @@ describe("book_tickets", () => {
 });
 
 describe("payments", () => {
+  it("saves the InstaPay link, keeps it when an older admin page omits it, and rejects non-https links", async () => {
+    const a = await admin();
+    const save = (data: object) => rpc("select public.save_payment_settings($1, $2::jsonb) as r", [a.id, JSON.stringify(data)]);
+    const read = async () => (await pool.query("select instapay_address, payment_link, hold_hours from public.payment_settings")).rows[0];
+    const before = await read();
+    // Seeded by the migration.
+    expect(before.payment_link).toMatch(/^https:\/\/ipn\.eg\//);
+    try {
+      expect((await save({ instapay_address: "x@instapay", hold_hours: 48, payment_link: "https://ipn.eg/S/x/instapay/abc" })).outcome).toBe("updated");
+      expect(await read()).toMatchObject({ instapay_address: "x@instapay", payment_link: "https://ipn.eg/S/x/instapay/abc" });
+      await save({ instapay_address: "x@instapay", hold_hours: 48 });
+      expect((await read()).payment_link).toBe("https://ipn.eg/S/x/instapay/abc");
+      await expect(save({ instapay_address: "x@instapay", hold_hours: 48, payment_link: "javascript:alert(1)" })).rejects.toThrow();
+      expect((await save({ payment_link: "", hold_hours: 48 })).outcome).toBe("updated");
+      expect((await read()).payment_link).toBeNull();
+    } finally {
+      await pool.query("update public.payment_settings set instapay_address = $1, payment_link = $2, hold_hours = $3", [
+        before.instapay_address,
+        before.payment_link,
+        before.hold_hours,
+      ]);
+    }
+  });
+
   it("receipt → review → approve activates every ticket and queues confirmations", async () => {
     const ev = await twoDays();
     const faculty = await createFaculty(ev.workshop);

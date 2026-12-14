@@ -55,6 +55,21 @@ test.describe("booking form (dev preview)", () => {
     await expect(page.locator("#certificateType option")).toHaveCount(6);
   });
 
+  test("asks for the email in the form, with no verification step", async ({ page }) => {
+    await page.goto("/dev/register-preview");
+    const email = page.getByLabel("Email address");
+    await expect(email).toBeVisible();
+    await expect(page.getByText("No account, password or code needed.")).toBeVisible();
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    await expect(page.locator("#email-error")).toHaveText("Enter a valid email address.");
+    await email.fill("student@example.com");
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    await expect(page.locator("#email-error")).toHaveCount(0);
+    // A signed-in student isn't asked again.
+    await page.goto("/dev/register-preview?signed_in=1");
+    await expect(page.getByLabel("Email address")).toHaveCount(0);
+  });
+
   test("works in Arabic on a phone without sideways scrolling", async ({ page, context }) => {
     await context.addCookies([{ name: "bousla_locale", value: "ar", url: "http://localhost:3100" }]);
     await page.setViewportSize({ width: 360, height: 760 });

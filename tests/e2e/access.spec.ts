@@ -88,6 +88,12 @@ test.describe("access control without a session", () => {
     await expect(page.locator("main form")).toHaveCount(0);
   });
 
+  test("a broken ticket link falls back to sign-in with an explanation", async ({ page }) => {
+    await page.goto("/my-ticket/not-a-real-token");
+    await expect(page).toHaveURL(/\/sign-in\?next=%2Fdashboard&link=invalid/);
+    await expect(page.locator("main")).toContainText("That ticket link didn’t work");
+  });
+
   test("sign-in validates email inline and reports unconfigured backend honestly", async ({ page }) => {
     await page.goto("/sign-in");
     await page.getByLabel("Email address").fill("not-an-email");

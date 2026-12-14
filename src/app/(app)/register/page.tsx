@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { SignInForm } from "@/components/auth/sign-in-form";
 import { AuthPanel } from "@/components/site/page-shell";
 import { BookingForm } from "@/components/student/booking-form";
 import { Button } from "@/components/ui/button";
@@ -37,19 +36,14 @@ export default async function RegisterPage(props: PageProps<"/register">) {
     );
   }
 
+  // No sign-up or email verification first: a visitor without a session gets
+  // the same form plus an email field, and books in one step.
   const user = await getCurrentUser();
-  if (!user) {
-    return (
-      <AuthPanel title={t.auth.registerTitle} intro={t.auth.registerBody}>
-        <SignInForm t={t} next={preselect ? `/register?day=${preselect}` : "/register"} />
-      </AuthPanel>
-    );
-  }
 
   // A booking waiting for payment is finished on the dashboard first.
-  if (await getOpenOrder(user.id)) redirect("/dashboard");
+  if (user && (await getOpenOrder(user.id))) redirect("/dashboard");
 
-  const [ctx, settings] = await Promise.all([getBookingContext(user.id), getPaymentSettings()]);
+  const [ctx, settings] = await Promise.all([getBookingContext(user?.id ?? null), getPaymentSettings()]);
   const anyHeld = ctx.days.some((d) => d.held);
   const anyBookable = ctx.days.some((d) => d.bookable);
   // Everything is booked already → the dashboard holds the ticket.
@@ -79,11 +73,13 @@ export default async function RegisterPage(props: PageProps<"/register">) {
   }
 
   // Prefill from an existing profile (students adding the other day).
-  const { data: profile } = await (await createUserClient())
-    .from("profiles")
-    .select("full_name, school_name, school_year, governorate, phone, marketing_opt_in, certificate_type")
-    .eq("id", user.id)
-    .maybeSingle();
+  const { data: profile } = user
+    ? await (await createUserClient())
+        .from("profiles")
+        .select("full_name, school_name, school_year, governorate, phone, marketing_opt_in, certificate_type")
+        .eq("id", user.id)
+        .maybeSingle()
+    : { data: null };
 
   const days = ctx.days.map((d) => {
     const time = d.event.time_confirmed ? formatEventTimeRange(d.event.starts_at, d.event.ends_at, locale) : null;
@@ -139,9 +135,23 @@ export default async function RegisterPage(props: PageProps<"/register">) {
     <AuthPanel
       wide
       title={anyHeld ? t.booking.addTitle : t.booking.title}
-      intro={anyHeld ? t.booking.addIntro : fmt(t.booking.intro, { email: "⁨" + (user.email ?? "") + "⁩" })}
+      intro={
+        anyHeld
+          ? t.booking.addIntro
+          : user
+            ? fmt(t.booking.intro, { email: "⁨" + (user.email ?? "") + "⁩" })
+            : t.booking.introGuest
+      }
       sticker="pencil"
     >
+      {user ? null : (
+        <p className="-mt-2 mb-8 text-sm" data-testid="have-ticket">
+          {t.booking.haveTicket}{" "}
+          <Link href="/sign-in?next=%2Fdashboard" className="font-semibold underline underline-offset-4">
+            {t.booking.haveTicketLink}
+          </Link>
+        </p>
+      )}
       <BookingForm
         t={t}
         locale={locale}
@@ -152,6 +162,7 @@ export default async function RegisterPage(props: PageProps<"/register">) {
         options={ctx.options}
         holdHours={settings.hold_hours}
         preselect={preselect}
+        guest={!user}
         initial={
           profile
             ? {

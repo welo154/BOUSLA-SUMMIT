@@ -17,6 +17,9 @@ export const LIMITS = {
   passwordIp: { limit: 20, windowSeconds: 15 * 60 }, // password sign-in, per IP
   passwordChange: { limit: 10, windowSeconds: 60 * 60 },
   register: { limit: 10, windowSeconds: 60 * 60 },
+  registerIp: { limit: 60, windowSeconds: 60 * 60 }, // registrations without a session, per IP
+  registerEmail: { limit: 5, windowSeconds: 60 * 60 }, // registrations without a session, per email
+  ticketLink: { limit: 30, windowSeconds: 15 * 60 }, // "Open my ticket" link opens, per IP
   resend: { limit: 5, windowSeconds: 60 * 60 },
   receipt: { limit: 10, windowSeconds: 60 * 60 },
   profile: { limit: 30, windowSeconds: 60 * 60 },

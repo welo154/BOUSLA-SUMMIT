@@ -69,3 +69,45 @@ export async function sendSignInEmail(email: string, next: string, locale: Local
   }
   return { ok: true };
 }
+
+const linkCopy = {
+  en: {
+    subject: "Your Bousla ticket link · رابط تذكرتك في بوصلة",
+    title: "You’re already registered",
+    body: "Someone (probably you) just tried to register for Bousla with this email. You already have a booking, so nothing new was booked. Tap the button to open your ticket.",
+    button: "Open my ticket",
+    keep: "Keep this email: the button always opens your ticket. Don’t forward it.",
+    ignore: "If this wasn’t you, you can ignore this email. Your ticket hasn’t changed.",
+  },
+  ar: {
+    subject: "رابط تذكرتك في بوصلة · Your Bousla ticket link",
+    title: "أنت مسجّل بالفعل",
+    body: "حاول أحدهم (غالبًا أنت) التسجيل في بوصلة بهذا البريد الآن. لديك حجز بالفعل، لذلك لم نحجز شيئًا جديدًا. اضغط الزر لفتح تذكرتك.",
+    button: "افتح تذكرتي",
+    keep: "احتفظ بهذه الرسالة: الزر يفتح تذكرتك دائمًا. لا تعِد إرسالها لأحد.",
+    ignore: "إذا لم تكن أنت، تجاهل هذه الرسالة. تذكرتك لم تتغير.",
+  },
+} as const;
+
+export function renderTicketLinkEmail(locale: Locale, link: string) {
+  const c = linkCopy[locale];
+  const dir = locale === "ar" ? "rtl" : "ltr";
+  const html = `<!doctype html><html lang="${locale}" dir="${dir}"><body style="margin:0;background:#faf7ff">
+<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;padding:28px 20px;color:#1a0066;text-align:${dir === "rtl" ? "right" : "left"}">
+  <p style="font-weight:bold;letter-spacing:2px;text-transform:uppercase;margin:0 0 16px">Bousla · بوصلة</p>
+  <h1 style="font-size:24px;margin:0 0 12px">${esc(c.title)}</h1>
+  <p style="line-height:1.6;margin:0 0 24px">${esc(c.body)}</p>
+  <p style="text-align:center;margin:0 0 28px"><a href="${esc(link)}" style="display:inline-block;background:#ffbcff;color:#1a0066;border:3px solid #1a0066;border-radius:999px;padding:14px 28px;font-weight:bold;text-decoration:none;text-transform:uppercase">${esc(c.button)}</a></p>
+  <p style="font-size:13px;line-height:1.5;margin:0 0 8px">${esc(c.keep)}</p>
+  <p style="font-size:12px;color:#6b5a8e;margin:0">${esc(c.ignore)}</p>
+</div></body></html>`;
+  const text = `${c.title}\n\n${c.body}\n${link}\n\n${c.keep}\n${c.ignore}`;
+  return { subject: c.subject, html, text };
+}
+
+/** Emails a returning student their personal ticket link (no new booking was made). */
+export async function sendTicketLinkEmail(email: string, link: string, locale: Locale): Promise<boolean> {
+  const sent = await sendViaResend({ to: email, ...renderTicketLinkEmail(locale, link) }, `ticketlink-${randomUUID()}`);
+  if (!sent.ok) log.warn("guest.ticket_link_email_failed", { error: sent.error });
+  return sent.ok;
+}

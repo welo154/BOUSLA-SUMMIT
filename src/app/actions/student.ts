@@ -3,25 +3,35 @@
 import { revalidatePath, updateTag } from "next/cache";
 import { after } from "next/server";
 import { RESEND_COOLDOWN_SECONDS, type Day } from "@/lib/constants";
-import { isEmailConfigured } from "@/lib/env";
+import { isBackendConfigured, isEmailConfigured } from "@/lib/env";
 import { getLocale } from "@/lib/i18n/server";
 import { log } from "@/lib/log";
 import { isLikelyBot } from "@/lib/security/bot";
 import { rateLimit } from "@/lib/security/rate-limit";
+import { clientIp } from "@/lib/security/request";
 import { getCurrentUser } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
 import { EVENT_STATS_CACHE_TAG, getEventDays, getEventForDay } from "@/lib/services/events";
-import { bookTickets } from "@/lib/services/booking";
+import { bookTickets, getOpenOrder } from "@/lib/services/booking";
+import { sendTicketLinkEmail } from "@/lib/services/email/auth-email";
+import { findOrCreateStudentAccount, startSession, ticketLinkUrl } from "@/lib/services/student-access";
+import { adminClient } from "@/lib/supabase/admin";
 import { getBookingContext } from "@/lib/services/booking-context";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
-import { bookingSchemaFor, profileUpdateSchema, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
+import { bookingSchemaFor, emailSchema, profileUpdateSchema, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
 
 export type FieldErrors = Partial<Record<string, string>>;
 
 export type BookActionResult =
-  | { ok: true; orderStatus: "paid" | "awaiting_payment" }
+  | {
+      ok: true;
+      orderStatus: "paid" | "awaiting_payment";
+      /** False when the email already had an account: the ticket link is in their inbox instead. */
+      signedIn: boolean;
+      email: string;
+    }
   | {
       ok: false;
       fieldErrors?: FieldErrors;
@@ -36,8 +46,11 @@ export type BookActionResult =
         | "already_registered"
         | "faculty_full"
         | "grade_not_allowed"
-        | "price_unavailable";
+        | "price_unavailable"
+        /** This email already has a booking; we emailed them their ticket link. */
+        | "email_registered";
       day?: Day;
+      email?: string;
     };
 
 function toFieldErrors(issues: { path: PropertyKey[]; message: string }[]): FieldErrors {
@@ -61,13 +74,17 @@ function deliverSoon() {
   });
 }
 
-export async function bookAction(input: unknown): Promise<BookActionResult> {
-  const user = await getCurrentUser();
-  // Only verified email addresses can book.
-  if (!user?.email || !user.email_confirmed_at) return { ok: false, formError: "auth" };
-  if (await isLikelyBot("registration.submit")) return { ok: false, formError: "failed" };
+type BookingFailure = Extract<BookActionResult, { ok: false }>;
 
-  const ctx = await getBookingContext(user.id);
+/**
+ * Books for one account. Used both for a signed-in student and for a new
+ * registration straight from the form (no session yet).
+ */
+async function bookFor(
+  account: { id: string; email: string },
+  input: unknown,
+): Promise<{ ok: true; orderStatus: "paid" | "awaiting_payment" } | BookingFailure> {
+  const ctx = await getBookingContext(account.id);
   if (ctx.days.length === 0) return { ok: false, formError: "failed" };
 
   const parsed = bookingSchemaFor(ctx.options).safeParse(input);
@@ -79,11 +96,11 @@ export async function bookAction(input: unknown): Promise<BookActionResult> {
     wantWorkshop: parsed.data.wantWorkshop && ctx.options.workshopOpen,
   };
 
-  const limit = await rateLimit("register", user.id);
+  const limit = await rateLimit("register", account.id);
   if (!limit.allowed) return { ok: false, formError: "rate_limited" };
 
   const result = await bookTickets(
-    { id: user.id, email: user.email },
+    account,
     ctx.events,
     data,
     { summit: ctx.options.summitTransport, workshop: ctx.options.workshopTransport },
@@ -130,6 +147,72 @@ export async function bookAction(input: unknown): Promise<BookActionResult> {
     default:
       return { ok: false, formError: "failed" };
   }
+}
+
+export async function bookAction(input: unknown): Promise<BookActionResult> {
+  if (!isBackendConfigured()) return { ok: false, formError: "failed" };
+  if (await isLikelyBot("registration.submit")) return { ok: false, formError: "failed" };
+
+  const user = await getCurrentUser();
+  if (user?.email) {
+    const r = await bookFor({ id: user.id, email: user.email }, input);
+    return r.ok ? { ...r, signedIn: true, email: user.email } : r;
+  }
+  return registerWithEmail(input);
+}
+
+/**
+ * One-step registration: the email comes with the rest of the form. No
+ * verification link or code; the confirmation email carries a personal
+ * "Open my ticket" link for coming back later.
+ */
+async function registerWithEmail(input: unknown): Promise<BookActionResult> {
+  const rawEmail = typeof input === "object" && input !== null ? (input as { email?: unknown }).email : undefined;
+  const parsedEmail = emailSchema.safeParse(rawEmail ?? "");
+  // Check every other field first (with no account yet) so one submit shows every problem.
+  const preview = bookingSchemaFor((await getBookingContext(null)).options).safeParse(input);
+  if (!parsedEmail.success || !preview.success) {
+    const fieldErrors = preview.success ? {} : toFieldErrors(preview.error.issues);
+    if (!parsedEmail.success) fieldErrors.email = rawEmail ? "invalid_email" : "required";
+    return { ok: false, fieldErrors };
+  }
+  const email = parsedEmail.data;
+
+  const ip = await clientIp();
+  const [byIp, byEmail] = await Promise.all([rateLimit("registerIp", ip), rateLimit("registerEmail", email)]);
+  if (!byIp.allowed || !byEmail.allowed) {
+    log.warn("guest.register_limited", { byIp: !byIp.allowed, byEmail: !byEmail.allowed });
+    return { ok: false, formError: "rate_limited" };
+  }
+
+  const account = await findOrCreateStudentAccount(email);
+  if (!account) return { ok: false, formError: "failed" };
+
+  if (!account.created) {
+    // Never book on top of, or reveal, someone's existing booking from an
+    // anonymous form: email the owner their ticket link instead.
+    const [ctx, open] = await Promise.all([getBookingContext(account.userId), getOpenOrder(account.userId)]);
+    if (open || ctx.held.some((h) => h.status !== "cancelled" && h.status !== "revoked")) {
+      const limit = await rateLimit("resend", account.userId);
+      if (limit.allowed && isEmailConfigured()) {
+        await sendTicketLinkEmail(account.email, await ticketLinkUrl(account.userId), await getLocale());
+      }
+      log.info("guest.email_already_registered");
+      return { ok: false, formError: "email_registered", email: account.email };
+    }
+  }
+
+  const r = await bookFor({ id: account.userId, email: account.email }, input);
+  if (!r.ok) {
+    // Don't leave an empty account behind when the booking itself failed.
+    if (account.created) await adminClient().auth.admin.deleteUser(account.userId).catch(() => null);
+    return r;
+  }
+  // Only a brand-new account is signed in here; an existing one gets back in
+  // through the ticket link in the email it just received.
+  const signedIn = account.created ? await startSession(account.email) : false;
+  log.info("guest.registered", { created: account.created, signedIn });
+  return { ...r, signedIn, email: account.email };
 }
 
 export type ProfileActionResult = { ok: true } | { ok: false; fieldErrors?: FieldErrors; formError?: "rate_limited" | "failed" | "auth" };

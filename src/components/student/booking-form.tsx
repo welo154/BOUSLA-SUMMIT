@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Bus, Check, CheckCircle2, Footprints, GraduationCap, MailCheck, MapPin, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
 import { bookAction, type BookActionResult } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
@@ -91,6 +91,13 @@ export function BookingForm({
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [done, setDone] = useState<{ email: string; paid: boolean } | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
+  // Form-level messages sit right above the submit button; bring them into
+  // view (and focus for screen readers) once they've rendered.
+  useEffect(() => {
+    if (!formNotice && !formError) return;
+    alertRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    alertRef.current?.focus({ preventScroll: true });
+  }, [formNotice, formError]);
   const schema = useMemo(
     () => (guest ? z.intersection(bookingSchemaFor(options), z.object({ email: emailSchema })) : bookingSchemaFor(options)),
     [options, guest],
@@ -181,7 +188,6 @@ export function BookingForm({
       }
       if (!result.ok && result.formError === "email_registered") {
         setFormNotice(fmt(t.booking.emailRegistered, { email: "\u2068" + (result.email ?? "") + "\u2069" }));
-        requestAnimationFrame(() => alertRef.current?.focus());
         return;
       }
       if (result.fieldErrors) {
@@ -219,7 +225,6 @@ export function BookingForm({
                               ? t.register.failed
                               : null;
       setFormError(text);
-      if (text) requestAnimationFrame(() => alertRef.current?.focus());
       if (result.formError === "faculty_full" || result.formError === "sold_out" || result.formError === "closed") router.refresh();
     });
   };
@@ -245,26 +250,6 @@ export function BookingForm({
 
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-10" data-testid="booking-form">
-      {formNotice ? (
-        <div ref={alertRef} tabIndex={-1} className="outline-none" data-testid="email-registered">
-          <Alert tone="info" live>
-            {formNotice}
-          </Alert>
-        </div>
-      ) : null}
-      {formError ? (
-        <div ref={alertRef} tabIndex={-1} className="outline-none">
-          <Alert tone="danger" live>
-            {formError}{" "}
-            {formError === t.booking.pendingOrder ? (
-              <Link href="/dashboard" className="font-semibold underline">
-                {t.booking.goToTicket}
-              </Link>
-            ) : null}
-          </Alert>
-        </div>
-      ) : null}
-
       {/* 1. Days */}
       <fieldset aria-describedby={errors.wantWorkshop ? "wantWorkshop-error" : "days-hint"}>
         <legend className="font-display text-2xl font-bold uppercase">{t.booking.daysTitle}</legend>
@@ -494,6 +479,29 @@ export function BookingForm({
           <p className="mt-3 text-sm text-ink/80">{fmt(t.booking.payNote, { hours: holdHours })}</p>
         ) : null}
       </Card>
+
+      {formNotice ? (
+        <div ref={alertRef} tabIndex={-1} className="outline-none" data-testid="email-registered">
+          <Alert tone="info" live>
+            {formNotice}{" "}
+            <Link href="/sign-in?next=%2Fdashboard" className="font-semibold underline">
+              {t.booking.haveTicketLink}
+            </Link>
+          </Alert>
+        </div>
+      ) : null}
+      {formError ? (
+        <div ref={alertRef} tabIndex={-1} className="outline-none">
+          <Alert tone="danger" live>
+            {formError}{" "}
+            {formError === t.booking.pendingOrder ? (
+              <Link href="/dashboard" className="font-semibold underline">
+                {t.booking.goToTicket}
+              </Link>
+            ) : null}
+          </Alert>
+        </div>
+      ) : null}
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
         <Ticket aria-hidden />

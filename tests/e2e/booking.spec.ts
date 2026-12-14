@@ -70,6 +70,25 @@ test.describe("booking form (dev preview)", () => {
     await expect(page.getByLabel("Email address")).toHaveCount(0);
   });
 
+  test("an already-registered email gets a visible answer next to the button", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/dev/register-preview?result=registered");
+    await page.getByTestId("day-summit").click();
+    await page.locator("[data-testid=bus-summit] input[value=no]").check({ force: true });
+    await page.locator("#email").fill("mona@example.com");
+    await page.locator("#fullName").fill("Mona Ali");
+    await page.locator("#schoolName").fill("Cairo Language School");
+    await page.locator("#schoolYear").selectOption("grade_11");
+    await page.locator("#certificateType").selectOption("igcse");
+    await page.locator("#governorate").selectOption("cairo");
+    await page.locator("input[name=privacyAck]").check({ force: true });
+    await page.getByTestId("booking-form").locator("button[type=submit]").click();
+    const notice = page.getByTestId("email-registered");
+    await expect(notice).toContainText("is already registered");
+    await expect(notice).toBeInViewport();
+    await expect(notice.getByRole("link", { name: "Open my ticket" })).toHaveAttribute("href", "/sign-in?next=%2Fdashboard");
+  });
+
   test("works in Arabic on a phone without sideways scrolling", async ({ page, context }) => {
     await context.addCookies([{ name: "bousla_locale", value: "ar", url: "http://localhost:3100" }]);
     await page.setViewportSize({ width: 360, height: 760 });

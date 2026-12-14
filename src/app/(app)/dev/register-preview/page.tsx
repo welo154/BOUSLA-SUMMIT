@@ -63,7 +63,9 @@ const SAMPLE_FACULTIES: FacultyOption[] = [
 
 export default async function RegisterPreviewPage(props: PageProps<"/dev/register-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
-  const { day } = await props.searchParams;
+  const { day, signed_in, result, shot } = await props.searchParams;
+  // Default: a visitor with no session (email field shown). ?signed_in=1: a signed-in student.
+  const guest = signed_in !== "1";
   const { locale, t } = await getI18n();
   const ar = locale === "ar";
   const days: BookingDay[] = [
@@ -87,10 +89,12 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
     },
   ];
   return (
-    <AuthPanel wide title={t.register.title} sticker="pencil">
-      <Alert tone="warning" className="mb-6">
-        Development preview — sample data, submitting does nothing.
-      </Alert>
+    <AuthPanel wide title={t.booking.title} intro={guest ? t.booking.introGuest : undefined} sticker="pencil">
+      {result || shot ? null : (
+        <Alert tone="warning" className="mb-6">
+          Development preview — sample data, submitting does nothing.
+        </Alert>
+      )}
       <BookingForm
         t={t}
         locale={locale}
@@ -100,6 +104,14 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
         held={NOTHING}
         holdHours={48}
         preselect={day === "workshop" || day === "summit" ? day : undefined}
+        guest={guest}
+        previewResult={
+          result === "done" || result === "done_pay"
+            ? { ok: true, orderStatus: result === "done" ? "paid" : "awaiting_payment", signedIn: false, email: "mona@example.com" }
+            : result === "registered"
+              ? { ok: false, formError: "email_registered", email: "mona@example.com" }
+              : undefined
+        }
         options={{ summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true }}
       />
     </AuthPanel>

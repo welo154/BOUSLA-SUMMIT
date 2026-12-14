@@ -8,6 +8,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { ticketTransportText, type PickupPointLabel } from "@/lib/transport";
 import { venueDirectionsUrl } from "@/lib/venue";
 import { getOwnerTicketQr } from "@/lib/services/tickets";
+import { ticketLinkUrl } from "@/lib/services/student-access";
 import { ownTransportLabel, renderPaymentEmail, renderTicketEmail } from "./templates";
 
 const QR_CID = "bousla-ticket-qr";
@@ -174,9 +175,9 @@ async function buildMessage(row: OutboxRow) {
   const event = events.get(ticket.event_id);
   if (!profile || !event) return null;
   const ar = row.locale === "ar";
-  const site = serverEnv().NEXT_PUBLIC_SITE_URL.replace(/\/$/, "");
-  // No secrets in links: the student signs in to see the QR.
-  const dashboardUrl = `${site}/sign-in?next=%2Fdashboard`;
+  // The student's personal "Open my ticket" link: opens their ticket page
+  // signed in, with no code (they registered without verifying their email).
+  const dashboardUrl = await ticketLinkUrl(ticket.user_id);
   const dayTitle = (e: EventInfo) =>
     e.kind === "workshop" || e.kind === "summit" ? DAY_TITLES[row.locale][e.kind] : ar ? e.title_ar : e.title_en;
 

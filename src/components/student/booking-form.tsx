@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Bus, Check, CheckCircle2, Footprints, GraduationCap, MapPin, Ticket } from "lucide-react";
+import { Bus, Check, CheckCircle2, Footprints, GraduationCap, MailCheck, MapPin, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
@@ -9,14 +9,15 @@ import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
 import { bookAction, type BookActionResult } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
-import { Checkbox, Field, FieldError, Select } from "@/components/ui/form-controls";
+import { Checkbox, Field, FieldError, Input, Select } from "@/components/ui/form-controls";
 import { BOOKING_SCHOOL_YEARS, type Day, type Locale } from "@/lib/constants";
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
 import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
-import { bookingSchemaFor, type BookingOptions } from "@/lib/validation";
+import { z } from "zod";
+import { bookingSchemaFor, emailSchema, type BookingOptions } from "@/lib/validation";
 import { ProfileFields, type ProfileFormValues } from "./profile-fields";
 
 export type PickupOption = PickupPointLabel & { id: string };
@@ -49,6 +50,8 @@ interface BookingValues extends ProfileFormValues {
   workshopBus: "" | "yes" | "no";
   workshopPointId: string;
   facultyId: string;
+  /** Only when registering without a session (guest). */
+  email: string;
 }
 
 export function BookingForm({
@@ -62,6 +65,8 @@ export function BookingForm({
   holdHours,
   initial,
   preselect,
+  guest = false,
+  previewResult,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -75,12 +80,21 @@ export function BookingForm({
   initial?: Partial<ProfileFormValues>;
   /** Day to tick on arrival (e.g. from the landing page's "Book the workshop day"). */
   preselect?: "summit" | "workshop";
+  /** No session yet: the form asks for the email too and books in one step. */
+  guest?: boolean;
+  /** Development preview only: answer submits with this instead of calling the server. */
+  previewResult?: BookActionResult;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
+  const [formNotice, setFormNotice] = useState<string | null>(null);
+  const [done, setDone] = useState<{ email: string; paid: boolean } | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
-  const schema = useMemo(() => bookingSchemaFor(options), [options]);
+  const schema = useMemo(
+    () => (guest ? z.intersection(bookingSchemaFor(options), z.object({ email: emailSchema })) : bookingSchemaFor(options)),
+    [options, guest],
+  );
   const onlyDay = days.filter((d) => d.bookable).length === 1 ? days.find((d) => d.bookable)!.day : null;
   const startDay = onlyDay ?? (preselect && days.some((d) => d.day === preselect && d.bookable) ? preselect : null);
 
@@ -110,6 +124,7 @@ export function BookingForm({
       workshopBus: "",
       workshopPointId: "",
       facultyId: "",
+      email: "",
     },
     shouldFocusError: true,
   });
@@ -145,16 +160,28 @@ export function BookingForm({
 
   const submitValues = (values: BookingValues) => {
     setFormError(null);
+    setFormNotice(null);
     startTransition(async () => {
       let result: BookActionResult;
       try {
-        result = await bookAction(values);
+        result = previewResult ?? (await bookAction(values));
       } catch {
         result = { ok: false, formError: "failed" };
+      }
+      if (result.ok && !result.signedIn) {
+        // The email already had an account: their ticket link is in their inbox.
+        setDone({ email: result.email, paid: result.orderStatus === "paid" });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
       }
       if (result.ok) {
         router.push(result.orderStatus === "paid" ? "/dashboard?welcome=1" : "/dashboard?booked=1");
         router.refresh();
+        return;
+      }
+      if (!result.ok && result.formError === "email_registered") {
+        setFormNotice(fmt(t.booking.emailRegistered, { email: "\u2068" + (result.email ?? "") + "\u2069" }));
+        requestAnimationFrame(() => alertRef.current?.focus());
         return;
       }
       if (result.fieldErrors) {
@@ -198,8 +225,33 @@ export function BookingForm({
   };
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => handleSubmit(submitValues)(e);
 
+  if (done) {
+    return (
+      <div className="anim-page space-y-5 text-center" data-testid="booking-done" role="status">
+        <span className="mx-auto flex size-16 items-center justify-center rounded-full border-brand bg-blush shadow-brutal-sm">
+          <MailCheck aria-hidden className="size-8" />
+        </span>
+        <h2 className="font-display text-3xl font-bold uppercase">{t.booking.doneTitle}</h2>
+        <p className="mx-auto max-w-md text-lg">
+          {fmt(done.paid ? t.booking.doneBody : t.booking.donePayBody, { email: "\u2068" + done.email + "\u2069" })}
+        </p>
+        <p className="text-sm text-ink/70">{t.booking.doneSpam}</p>
+        <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+          {t.booking.doneAnother}
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={onSubmit} noValidate className="space-y-10" data-testid="booking-form">
+      {formNotice ? (
+        <div ref={alertRef} tabIndex={-1} className="outline-none" data-testid="email-registered">
+          <Alert tone="info" live>
+            {formNotice}
+          </Alert>
+        </div>
+      ) : null}
       {formError ? (
         <div ref={alertRef} tabIndex={-1} className="outline-none">
           <Alert tone="danger" live>
@@ -357,6 +409,24 @@ export function BookingForm({
         <h2 id="about-title" className="font-display text-2xl font-bold uppercase">
           {fmt(t.booking.aboutTitle, { n: num(aboutStep, locale) })}
         </h2>
+        {guest ? (
+          <Field id="email" label={t.booking.email} hint={t.booking.emailHint} error={errorText(errors.email?.message)}>
+            <Input
+              id="email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoCapitalize="none"
+              spellCheck={false}
+              dir="ltr"
+              maxLength={254}
+              placeholder={t.auth.emailPlaceholder}
+              {...register("email")}
+              aria-invalid={errors.email ? true : undefined}
+              aria-describedby={errors.email ? "email-error" : "email-hint"}
+            />
+          </Field>
+        ) : null}
         <ProfileFields
           t={t}
           locale={locale}

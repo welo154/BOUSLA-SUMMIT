@@ -247,7 +247,6 @@ export type ParentFieldsData = z.output<typeof parentFieldsSchema>;
 
 export function parentBookingSchemaFor(o: Pick<BookingOptions, "summitOpen" | "summitTransport">) {
   const about = parentFieldsSchema.extend({
-    childEmail: emailSchema,
     privacyAck: z.literal(true, "privacy_required"),
   });
   const choices = z

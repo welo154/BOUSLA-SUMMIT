@@ -49,7 +49,7 @@ test.describe("grade 9 and parents (dev preview)", () => {
     await expect(page.locator("#schoolName")).toHaveCount(0);
     await page.getByTestId("booking-form").locator("button[type=submit]").click();
     const form = page.getByTestId("booking-form");
-    for (const id of ["relation", "childName", "childEmail", "phone"]) {
+    for (const id of ["relation", "childName", "phone"]) {
       await expect(page.locator(`#${id}`)).toHaveAttribute("aria-invalid", "true");
     }
     await expect(form).toContainText("Choose your pickup point.");
@@ -58,19 +58,19 @@ test.describe("grade 9 and parents (dev preview)", () => {
     await expect(page.locator("#occupation")).not.toHaveAttribute("aria-invalid", "true");
   });
 
-  test("tells a third parent the student already has two", async ({ page }) => {
-    await page.goto("/dev/register-preview?as=parent&result=parent_limit");
+  test("a parent books with only the required answers, no child email or limit", async ({ page }) => {
+    await page.goto("/dev/register-preview?as=parent&result=done_pay");
     await page.locator("#email").fill("hoda@example.com");
     await page.locator("#fullName").fill("Hoda Ali");
     await page.locator("#phone").fill("01012345678");
     await page.locator("#governorate").selectOption("giza");
     await page.locator("#relation").selectOption("mother");
     await page.locator("#childName").fill("Mona Ali");
-    await page.locator("#childEmail").fill("mona@example.com");
+    await expect(page.locator("#childEmail")).toHaveCount(0);
     await page.getByTestId("bus-summit").getByText("No, I’ll get there myself").click();
     await page.getByTestId("booking-form").getByText("I understand my details").click();
     await page.getByTestId("booking-form").locator("button[type=submit]").click();
-    await expect(page.getByTestId("booking-form")).toContainText("Two parents are already registered for this student");
+    await expect(page.getByTestId("booking-done")).toBeVisible();
   });
 });
 

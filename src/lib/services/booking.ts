@@ -329,7 +329,6 @@ export async function bookParentTicket(
       p_governorate: data.governorate,
       p_relation: data.relation,
       p_child_name: data.childName,
-      p_child_email: data.childEmail,
       p_child_school: data.childSchool,
       p_child_grade: data.childGrade,
       p_occupation: data.occupation,

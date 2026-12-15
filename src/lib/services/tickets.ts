@@ -30,7 +30,6 @@ export interface StudentProfile {
   attendee_type: AttendeeType;
   relation?: string | null;
   child_name?: string | null;
-  child_email?: string | null;
   child_school?: string | null;
   child_grade?: string | null;
   occupation?: string | null;
@@ -41,7 +40,7 @@ export interface StudentProfile {
 
 /** Parent columns of profiles (15 Dec upgrade). */
 export const PARENT_PROFILE_COLUMNS =
-  "attendee_type, relation, child_name, child_email, child_school, child_grade, occupation, education_level, heard_from, interests";
+  "attendee_type, relation, child_name, child_school, child_grade, occupation, education_level, heard_from, interests";
 
 export interface StudentTicket {
   id: string;

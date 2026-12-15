@@ -162,7 +162,6 @@ export interface StudentDetail extends StudentRow {
   status_changed_at: string | null;
   checkin_method: string | null;
   checked_in_by: string | null;
-  child_email?: string | null;
   child_school?: string | null;
   child_grade?: SchoolYear | null;
   occupation?: string | null;
@@ -174,7 +173,7 @@ export interface StudentDetail extends StudentRow {
 /** One registration (any day). `eventId` narrows it to one event when given. */
 export async function getStudentDetail(eventId: string | null, registrationId: string) {
   const DETAIL = "event_id, user_id, phone, marketing_opt_in, preferred_locale, status_reason, status_changed_at, checkin_method, checked_in_by";
-  const PARENT_DETAIL = `${PARENT_COLUMNS}, child_email, child_school, child_grade, occupation, education_level, heard_from, interests`;
+  const PARENT_DETAIL = `${PARENT_COLUMNS}, child_school, child_grade, occupation, education_level, heard_from, interests`;
   const run = async (columns: string) => {
     let q = adminClient().from("admin_students").select(`${columns}, ${DETAIL}` as "*").eq("registration_id", registrationId);
     if (eventId) q = q.eq("event_id", eventId);
@@ -338,7 +337,6 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
     "Attendee type",
     "Relation",
     "Child name",
-    "Child email",
     "Child school",
     "Child grade",
     "Occupation",
@@ -352,7 +350,7 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
   let withTransport = true;
   let withPayment = true;
   let withParents = true;
-  const parentCols = "attendee_type, relation, child_name, child_email, child_school, child_grade, occupation, education_level, heard_from, interests";
+  const parentCols = "attendee_type, relation, child_name, child_school, child_grade, occupation, education_level, heard_from, interests";
   for (let from = 0; ; from += batch) {
     const run = async () =>
       (await applyFilters(
@@ -407,7 +405,6 @@ export async function exportStudentsCsv(eventId: string, filters: StudentFilters
         r.attendee_type,
         r.relation ? (PARENT_RELATION_LABELS[r.relation as ParentRelation]?.en ?? r.relation) : null,
         r.child_name,
-        r.child_email,
         r.child_school,
         r.child_grade ? (SCHOOL_YEAR_LABELS[r.child_grade as SchoolYear]?.en ?? r.child_grade) : null,
         r.occupation,

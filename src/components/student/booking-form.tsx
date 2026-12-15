@@ -141,7 +141,6 @@ export function BookingForm({
       email: "",
       relation: "",
       childName: "",
-      childEmail: "",
       childSchool: "",
       childGrade: "",
       occupation: "",
@@ -245,8 +244,6 @@ export function BookingForm({
                             ? t.booking.gradeLocked
                           : result.formError === "transport_full"
                             ? t.booking.transportFull
-                          : result.formError === "parent_limit"
-                            ? t.parent.limitReached
                           : result.formError === "wrong_audience"
                             ? result.registeredAs === "parent"
                               ? t.parent.registeredAsParent
@@ -470,7 +467,6 @@ export function BookingForm({
             register={register as unknown as UseFormRegister<ParentFormValues>}
             errors={errors}
             errorText={errorText}
-            withChildEmail
           />
         ) : (
           <ProfileFields

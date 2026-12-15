@@ -24,8 +24,6 @@ export interface ParentFormValues {
   governorate: string;
   relation: string;
   childName: string;
-  /** Only when booking (the parent limit is counted on it, so it isn't editable later). */
-  childEmail?: string;
   childSchool: string;
   childGrade: string;
   occupation: string;
@@ -42,14 +40,12 @@ export function ParentFields({
   register,
   errors,
   errorText,
-  withChildEmail = false,
 }: {
   t: Dictionary;
   locale: Locale;
   register: UseFormRegister<ParentFormValues>;
   errors: RhfErrors<ParentFormValues>;
   errorText: (key?: string) => string | undefined;
-  withChildEmail?: boolean;
 }) {
   const p = t.parent;
   const a11y = (name: keyof ParentFormValues, hint = false) => ({
@@ -90,21 +86,6 @@ export function ParentFields({
         <Field id="childName" label={p.childName} error={errorText(errors.childName?.message)}>
           <Input id="childName" maxLength={120} {...register("childName")} {...a11y("childName")} />
         </Field>
-        {withChildEmail ? (
-          <Field id="childEmail" label={p.childEmail} hint={p.childEmailHint} error={errorText(errors.childEmail?.message)} className="sm:col-span-2">
-            <Input
-              id="childEmail"
-              type="email"
-              inputMode="email"
-              autoCapitalize="none"
-              spellCheck={false}
-              dir="ltr"
-              maxLength={254}
-              {...register("childEmail")}
-              {...a11y("childEmail", true)}
-            />
-          </Field>
-        ) : null}
       </div>
 
       <fieldset className="space-y-5">

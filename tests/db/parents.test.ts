@@ -67,7 +67,6 @@ function bookStudent(user: { id: string; email: string }, ev: { summit: string; 
 }
 
 interface ParentOpts {
-  childEmail?: string;
   bus?: boolean | null;
   point?: string | null;
   interests?: string[] | null;
@@ -75,14 +74,13 @@ interface ParentOpts {
 
 function bookParent(user: { id: string; email: string }, summit: string, o: ParentOpts = {}) {
   return rpc<BookResult>(
-    `select public.book_parent_ticket($1, $2, $3, 'Test Parent', '01012345678', 'giza', 'mother', 'Test Child', $4,
-       'Test School', 'grade_11', 'Engineer', 'bachelor', 'school', $5, 'en', false, true, $6, $7, $8, $9,
+    `select public.book_parent_ticket($1, $2, $3, 'Test Parent', '01012345678', 'giza', 'mother', 'Test Child',
+       'Test School', 'grade_11', 'Engineer', 'bachelor', 'school', $4, 'en', false, true, $5, $6, $7, $8,
        'v1.ciphertext') as r`,
     [
       user.id,
       user.email,
       summit,
-      o.childEmail ?? "child@example.test",
       o.interests ?? ["fees", "majors"],
       o.bus ?? null,
       o.point ?? null,
@@ -160,7 +158,7 @@ describe("book_parent_ticket", () => {
     expect(await bookParent(parent, ev.summit)).toMatchObject({ outcome: "booked", amount_egp: 100, order_status: "awaiting_payment" });
 
     const { rows } = await pool.query(
-      "select attendee_type, school_name, school_year, relation, child_name, child_email, interests from public.profiles where id = $1",
+      "select attendee_type, school_name, school_year, relation, child_name, interests from public.profiles where id = $1",
       [parent.id],
     );
     expect(rows[0]).toEqual({
@@ -169,7 +167,6 @@ describe("book_parent_ticket", () => {
       school_year: null,
       relation: "mother",
       child_name: "Test Child",
-      child_email: "child@example.test",
       interests: ["fees", "majors"],
     });
     const t = await pool.query("select status from public.tickets where user_id = $1", [parent.id]);
@@ -186,22 +183,11 @@ describe("book_parent_ticket", () => {
     expect(await bookParent(await createUser(), ev.summit, { bus: null })).toMatchObject({ outcome: "transport_required" });
   });
 
-  it("allows at most two parents per child email (case-insensitive), counting only seats held", async () => {
+  it("has no limit on parents per child", async () => {
     const ev = await twoDays();
-    const p1 = await createUser();
-    expect(await bookParent(p1, ev.summit, { childEmail: "kid@example.test" })).toMatchObject({ outcome: "booked" });
-    expect(await bookParent(await createUser(), ev.summit, { childEmail: "KID@example.test" })).toMatchObject({ outcome: "booked" });
-    expect(await bookParent(await createUser(), ev.summit, { childEmail: "kid@example.test" })).toMatchObject({ outcome: "parent_limit" });
-
-    // A cancelled parent frees the slot.
-    await pool.query("update public.tickets set status = 'cancelled' where user_id = $1", [p1.id]);
-    expect(await bookParent(await createUser(), ev.summit, { childEmail: "kid@example.test" })).toMatchObject({ outcome: "booked" });
-  });
-
-  it("rejects the parent's own email as the child's", async () => {
-    const ev = await twoDays();
-    const parent = await createUser();
-    expect(await bookParent(parent, ev.summit, { childEmail: parent.email.toUpperCase() })).toMatchObject({ outcome: "own_email" });
+    for (let i = 0; i < 3; i++) {
+      expect(await bookParent(await createUser(), ev.summit)).toMatchObject({ outcome: "booked" });
+    }
   });
 
   it("shares the summit capacity with students", async () => {
@@ -240,7 +226,7 @@ describe("book_parent_ticket", () => {
     const parent = await createUser();
     await expect(
       asRole("authenticated", parent.id, (c) =>
-        c.query("select public.book_parent_ticket($1, $2, $3, 'P', '010', 'giza', 'mother', 'C', 'c@x.test', null, null, null, null, null, null, 'en', false, true, null, null, 'BSL-AAAA-AAAA', '\\x00', 'x')", [
+        c.query("select public.book_parent_ticket($1, $2, $3, 'P', '010', 'giza', 'mother', 'C', null, null, null, null, null, null, 'en', false, true, null, null, 'BSL-AAAA-AAAA', '\\x00', 'x')", [
           parent.id,
           parent.email,
           ev.summit,
@@ -250,7 +236,7 @@ describe("book_parent_ticket", () => {
 
     const tokenHash = newTokenHash();
     await rpc(
-      `select public.book_parent_ticket($1, $2, $3, 'Test Parent', '01012345678', 'giza', 'father', 'Mona', 'mona@example.test',
+      `select public.book_parent_ticket($1, $2, $3, 'Test Parent', '01012345678', 'giza', 'father', 'Mona',
          null, null, null, null, null, null, 'en', false, true, null, null, $4, $5, 'v1.ciphertext') as r`,
       [parent.id, parent.email, ev.summit, randomReference(), tokenHash],
     );

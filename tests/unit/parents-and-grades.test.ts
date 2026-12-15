@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workshopAllows } from "@/lib/constants";
-import { bookingSchemaFor, parentBookingSchemaFor, parentFieldsSchema, studentFilterSchema, transportPointSchema } from "@/lib/validation";
+import { bookingSchemaFor, parentBookingSchemaFor, studentFilterSchema, transportPointSchema } from "@/lib/validation";
 
 const open = { summitOpen: true, workshopOpen: true, summitTransport: false, workshopTransport: false, faculties: false };
 const student = {
@@ -42,7 +42,6 @@ const parent = {
   governorate: "giza",
   relation: "mother",
   childName: "Mona Ali",
-  childEmail: "Mona@Example.com",
   privacyAck: true,
 };
 
@@ -52,7 +51,6 @@ describe("parent booking", () => {
     expect(r.success).toBe(true);
     expect(r.data).toMatchObject({
       phone: "01012345678",
-      childEmail: "mona@example.com",
       childSchool: null,
       childGrade: null,
       occupation: null,
@@ -62,9 +60,9 @@ describe("parent booking", () => {
     });
   });
 
-  it("requires phone, relation, child name and child email", () => {
+  it("requires phone, relation and child name", () => {
     const r = parentBookingSchemaFor(open).safeParse({ fullName: "Hoda Ali", governorate: "giza", privacyAck: true, phone: "" });
-    expect(Object.keys(issues(r)).sort()).toEqual(["childEmail", "childName", "phone", "relation"]);
+    expect(Object.keys(issues(r)).sort()).toEqual(["childName", "phone", "relation"]);
   });
 
   it("keeps optional answers and drops duplicate interests", () => {
@@ -89,13 +87,6 @@ describe("parent booking", () => {
     expect(issues(parentBookingSchemaFor({ summitOpen: false, summitTransport: false }).safeParse(parent)).wantSummit).toBe("day_required");
   });
 
-  it("the profile edit schema has no child email", () => {
-    const rest = { ...parent } as Partial<typeof parent>;
-    delete rest.childEmail;
-    delete rest.privacyAck;
-    expect(parentFieldsSchema.safeParse(rest).success).toBe(true);
-    expect("childEmail" in (parentFieldsSchema.parse({ ...rest, childEmail: "x@y.z" }) as object)).toBe(false);
-  });
 });
 
 describe("admin", () => {

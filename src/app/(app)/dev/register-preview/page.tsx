@@ -123,9 +123,7 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
             ? { ok: true, orderStatus: result === "done" ? "paid" : "awaiting_payment", signedIn: false, email: "mona@example.com" }
             : result === "registered"
               ? { ok: false, formError: "email_registered", email: "mona@example.com" }
-              : result === "parent_limit"
-                ? { ok: false, formError: "parent_limit", fieldErrors: { childEmail: "parent_limit" } }
-                : undefined
+              : undefined
         }
         options={{ summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true }}
       />

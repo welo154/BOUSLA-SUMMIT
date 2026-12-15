@@ -59,8 +59,6 @@ export type BookActionResult =
         | "transport_full"
         /** This email is registered as the other kind of attendee (student vs parent). */
         | "wrong_audience"
-        /** Two parents already registered for this child. */
-        | "parent_limit"
         | "price_unavailable"
         /** This email already has a booking; we emailed them their ticket link. */
         | "email_registered";
@@ -154,10 +152,6 @@ function mapBookOutcome(result: BookOutcome): { ok: true; orderStatus: "paid" | 
         formError: "wrong_audience",
         registeredAs: (result as { attendee_type?: string }).attendee_type === "parent" ? "parent" : "student",
       };
-    case "parent_limit":
-      return { ok: false, fieldErrors: { childEmail: "parent_limit" }, formError: "parent_limit" };
-    case "own_email":
-      return { ok: false, fieldErrors: { childEmail: "own_email" } };
     case "faculty_required":
     case "invalid_faculty":
       return { ok: false, fieldErrors: { facultyId: "faculty_unavailable" }, formError: "faculty_full" };

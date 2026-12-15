@@ -76,7 +76,6 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
               <>
                 {s.relation ? row(t.parent.relation, PARENT_RELATION_LABELS[s.relation]?.[locale] ?? s.relation) : null}
                 {row(t.parent.childName, <span dir="auto">{s.child_name ?? "—"}</span>)}
-                {row(t.parent.childEmail, s.child_email ? <span className="ltr-iso">{s.child_email}</span> : "—")}
                 {s.child_school ? row(t.parent.childSchool, <span dir="auto">{s.child_school}</span>) : null}
                 {s.child_grade ? row(t.parent.childGrade, SCHOOL_YEAR_LABELS[s.child_grade]?.[locale] ?? s.child_grade) : null}
                 {s.occupation ? row(t.parent.occupation, <span dir="auto">{s.occupation}</span>) : null}

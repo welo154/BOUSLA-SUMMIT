@@ -5,8 +5,8 @@
 --   (e.g. grade 9 while holding a workshop ticket): organisers fix that.
 -- * Parents: profiles.attendee_type = 'parent'. A parent books the summit
 --   only (with or without the bus) through book_parent_ticket, at the same
---   prices as students, from the summit's shared capacity. At most two
---   parents per child (counted by the child's email). Parents have no
+--   prices as students, from the summit's shared capacity. There is no
+--   limit per child and no link to a student account. Parents have no
 --   school fields; they give their relation, their child's name and a few
 --   optional demographics.
 -- * transport_points.seat_limit: optional seat limit per pickup point, for
@@ -22,7 +22,6 @@ alter table public.profiles
   add column attendee_type   text not null default 'student' check (attendee_type in ('student', 'parent')),
   add column relation        text check (relation is null or relation in ('father', 'mother', 'guardian', 'other')),
   add column child_name      text check (child_name is null or char_length(btrim(child_name)) between 2 and 120),
-  add column child_email     text check (child_email is null or char_length(child_email) <= 254),
   add column child_school    text check (child_school is null or char_length(btrim(child_school)) between 2 and 160),
   add column child_grade     text check (child_grade is null or child_grade in ('grade_9', 'grade_10', 'grade_11', 'grade_12', 'other')),
   add column occupation      text check (occupation is null or char_length(btrim(occupation)) between 2 and 120),
@@ -36,15 +35,13 @@ alter table public.profiles alter column school_year drop not null;
 alter table public.profiles add constraint profiles_attendee_fields check (
   case attendee_type
     when 'student' then school_name is not null and school_year is not null
-    else relation is not null and child_name is not null and child_email is not null and phone is not null
+    else relation is not null and child_name is not null and phone is not null
   end
 );
 
 create index profiles_attendee_type_idx on public.profiles (attendee_type);
-create index profiles_child_email_idx on public.profiles (lower(child_email)) where child_email is not null;
 
--- Parents edit their own details like students do (not their type or the
--- child email the parent limit was counted on).
+-- Parents edit their own details like students do (not their type).
 grant update (relation, child_name, child_school, child_grade, occupation, education_level, heard_from, interests)
   on public.profiles to authenticated;
 
@@ -379,7 +376,6 @@ begin
       attendee_type    = 'student',
       relation         = null,
       child_name       = null,
-      child_email      = null,
       child_school     = null,
       child_grade      = null,
       occupation       = null,
@@ -452,12 +448,12 @@ $$;
 -- book_parent_ticket: a parent books the summit (optionally with the bus).
 --
 -- Same flow as book_tickets for one day: expires stale holds, locks the
--- summit row, checks the window, capacity (shared with students), the
--- two-parents-per-child limit and the bus, prices it like a student's
+-- summit row, checks the window, capacity (shared with students) and the
+-- bus, prices it like a student's
 -- summit ticket, and creates the order, registration, ticket and email.
 --
 -- Outcomes: booked | already_registered | pending_order | wrong_audience |
---   closed | sold_out | parent_limit | own_email | transport_required |
+--   closed | sold_out | transport_required |
 --   invalid_transport | transport_full | package_unavailable |
 --   event_not_found | retry
 -- ---------------------------------------------------------------------------
@@ -470,7 +466,6 @@ create or replace function public.book_parent_ticket(
   p_governorate         text,
   p_relation            text,
   p_child_name          text,
-  p_child_email         text,
   p_child_school        text,
   p_child_grade         text,
   p_occupation          text,
@@ -494,7 +489,6 @@ as $$
 declare
   v_event      public.events%rowtype;
   v_type       text;
-  v_child      text := lower(btrim(coalesce(p_child_email, '')));
   v_existing   record;
   v_check      text;
   v_needs      boolean;
@@ -515,11 +509,8 @@ begin
   if not exists (select 1 from auth.users u where u.id = p_user_id) then
     raise exception 'unknown user' using errcode = '22023';
   end if;
-  if v_child = '' or nullif(btrim(coalesce(p_phone, '')), '') is null then
+  if nullif(btrim(coalesce(p_child_name, '')), '') is null or nullif(btrim(coalesce(p_phone, '')), '') is null then
     raise exception 'missing parent details' using errcode = '22023';
-  end if;
-  if v_child = lower(btrim(p_email)) then
-    return jsonb_build_object('outcome', 'own_email');
   end if;
 
   perform private.expire_order_holds();
@@ -567,16 +558,6 @@ begin
     return jsonb_build_object('outcome', 'sold_out', 'day', 'summit');
   end if;
 
-  -- Two parents per child at most (seats held, counted by the child's email).
-  if (
-    select count(*) from public.profiles p
-      join public.tickets t on t.user_id = p.id and t.event_id = v_event.id
-     where p.attendee_type = 'parent' and lower(p.child_email) = v_child and p.id <> p_user_id
-       and t.status in ('active', 'checked_in', 'pending_payment')
-  ) >= 2 then
-    return jsonb_build_object('outcome', 'parent_limit');
-  end if;
-
   -- Transport: asked only when the summit has active pickup points.
   if exists (select 1 from public.transport_points tp where tp.event_id = v_event.id and tp.is_active) then
     v_check := private.check_transport_choice(v_event.id, p_bus, p_point_id);
@@ -604,11 +585,11 @@ begin
   begin
     insert into public.profiles as p (
       id, email, attendee_type, full_name, school_name, school_year, certificate_type, governorate, phone,
-      relation, child_name, child_email, child_school, child_grade, occupation, education_level, heard_from, interests,
+      relation, child_name, child_school, child_grade, occupation, education_level, heard_from, interests,
       preferred_locale, marketing_opt_in, privacy_ack_at
     ) values (
       p_user_id, p_email, 'parent', btrim(p_full_name), null, null, null, p_governorate, btrim(p_phone),
-      p_relation, btrim(p_child_name), v_child, nullif(btrim(coalesce(p_child_school, '')), ''), p_child_grade,
+      p_relation, btrim(p_child_name), nullif(btrim(coalesce(p_child_school, '')), ''), p_child_grade,
       nullif(btrim(coalesce(p_occupation, '')), ''), p_education_level, p_heard_from,
       nullif(p_interests, '{}'::text[]),
       coalesce(p_locale, 'en'), coalesce(p_marketing_opt_in, false), now()
@@ -624,7 +605,6 @@ begin
       phone            = excluded.phone,
       relation         = excluded.relation,
       child_name       = excluded.child_name,
-      child_email      = excluded.child_email,
       child_school     = excluded.child_school,
       child_grade      = excluded.child_grade,
       occupation       = excluded.occupation,
@@ -990,7 +970,6 @@ select
   p.attendee_type,
   p.relation,
   p.child_name,
-  p.child_email,
   p.child_school,
   p.child_grade,
   p.occupation,
@@ -1050,7 +1029,7 @@ declare
   fn text;
 begin
   foreach fn in array array[
-    'public.book_parent_ticket(uuid, text, uuid, text, text, text, text, text, text, text, text, text, text, text, text[], text, boolean, boolean, boolean, uuid, text, bytea, text)',
+    'public.book_parent_ticket(uuid, text, uuid, text, text, text, text, text, text, text, text, text, text, text[], text, boolean, boolean, boolean, uuid, text, bytea, text)',
     'public.transport_point_seats(uuid)'
   ] loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);

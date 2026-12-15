@@ -5,7 +5,6 @@ import {
   DAYS,
   GOVERNORATE_CODES,
   ORDER_STATUSES,
-  PAYMENT_REASONS,
   SCHOOL_YEARS,
   TICKET_STATUSES,
 } from "./constants";
@@ -215,64 +214,20 @@ export function dayChoice(data: BookingData, day: "summit" | "workshop", transpo
   return { bus: bus === "yes", pointId: bus === "yes" ? point : null };
 }
 
-/** Arabic-Indic and Persian digits typed on Arabic keyboards, as ASCII digits. */
-export function asciiDigits(v: string): string {
-  return v.replace(/[٠-٩۰-۹]/g, (d) => String((d.charCodeAt(0) & 0xf) % 10));
-}
-
-/** InstaPay reference number: letters and digits, spaces and dashes ignored, upper-cased. */
-export const instapayReferenceSchema = z
-  .string("reference_required")
-  .transform((v) => asciiDigits(v).replace(/[\s-]/g, "").toUpperCase())
-  .pipe(z.string().min(1, "reference_required").regex(/^[A-Z0-9]{6,30}$/, "invalid_reference"));
-
-/** Transfer details the student types next to the screenshot. */
-export const paymentProofSchema = z.object({
-  reference: instapayReferenceSchema,
-  amount: z
-    .string("invalid_amount")
-    .transform((v) => asciiDigits(v).replace(/[\s,٬]/g, ""))
-    .pipe(z.string().regex(/^[0-9]{1,6}$/, "invalid_amount"))
-    .transform(Number)
-    .pipe(z.number().int().min(1, "invalid_amount").max(100000, "invalid_amount")),
-  payerName: z.string("payer_required").trim().min(2, "payer_required").max(120, "too_long"),
-  payerAccount: z
-    .string()
-    .trim()
-    .max(120, "too_long")
-    .nullish()
-    .transform((v) => (v ? asciiDigits(v) : null)),
-});
-export type PaymentProof = z.output<typeof paymentProofSchema>;
-
-const checkAmount = z.coerce.number("invalid_amount").int("invalid_amount").min(0, "invalid_amount").max(100000, "invalid_amount");
+export const receiptNoteSchema = z
+  .string()
+  .trim()
+  .max(200, "too_long")
+  .nullish()
+  .transform((v) => (v ? v : null));
 
 export const orderReviewSchema = z
   .object({
     orderId: z.uuid(),
     action: z.enum(["approve", "reject", "cancel"]),
-    reason: z.enum(PAYMENT_REASONS).optional(),
     note: z.string().trim().max(300, "too_long").optional(),
-    /** Amount the reviewer saw in the account (approve), or what arrived ("amount_short"). */
-    checkAmount: z.preprocess((v) => (v === "" || v === null ? undefined : typeof v === "string" ? asciiDigits(v) : v), checkAmount.optional()),
-    /** Last 4 characters of the reference as shown in the account (approve). */
-    checkTail: z
-      .string()
-      .transform((v) => asciiDigits(v).replace(/\s/g, "").toUpperCase())
-      .optional(),
   })
-  .superRefine((v, ctx) => {
-    if (v.action === "approve") {
-      if (v.checkAmount === undefined) ctx.addIssue({ code: "custom", path: ["checkAmount"], message: "check_amount_required" });
-      if (v.checkTail && !/^[A-Z0-9]{4}$/.test(v.checkTail)) ctx.addIssue({ code: "custom", path: ["checkTail"], message: "check_tail_invalid" });
-    }
-    if (v.action === "reject") {
-      if (!v.reason || v.reason === "duplicate") ctx.addIssue({ code: "custom", path: ["reason"], message: "reason_required" });
-      else if (v.reason === "other" && !v.note) ctx.addIssue({ code: "custom", path: ["note"], message: "note_required" });
-      else if (v.reason === "amount_short" && v.checkAmount === undefined)
-        ctx.addIssue({ code: "custom", path: ["checkAmount"], message: "check_amount_required" });
-    }
-  });
+  .refine((v) => v.action !== "reject" || (v.note && v.note.length > 0), { path: ["note"], message: "note_required" });
 
 export const orderFilterSchema = z.object({
   q: z.string().trim().max(100).optional().catch(undefined),

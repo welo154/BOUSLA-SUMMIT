@@ -30,10 +30,6 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /** Receipt screenshots: accepted types and the largest upload the server takes. */
 export const RECEIPT_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
-/** Why an organiser sent a payment back or cancelled it (shown to the student). */
-export const PAYMENT_REASONS = ["not_found", "amount_short", "unreadable", "wrong_account", "duplicate", "other"] as const;
-export type PaymentReason = (typeof PAYMENT_REASONS)[number];
-
 export const RECEIPT_MAX_BYTES = 3 * 1024 * 1024;
 
 export const SCHOOL_YEAR_LABELS: Record<SchoolYear, { en: string; ar: string }> = {

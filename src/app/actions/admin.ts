@@ -193,8 +193,7 @@ export async function reviewOrderAction(input: unknown): Promise<AdminActionStat
   if ("error" in g) return g.error;
   const parsed = orderReviewSchema.safeParse(input);
   if (!parsed.success) return { outcome: "invalid", fieldErrors: firstIssues(parsed.error.issues) };
-  const { orderId, ...review } = parsed.data;
-  const r = await reviewOrder(g.adminId, orderId, review);
+  const r = await reviewOrder(g.adminId, parsed.data.orderId, parsed.data.action, parsed.data.note || null);
   // Approving queues the ticket email(s); sending back queues a "new receipt please" email.
   if (isEmailConfigured() && r.outcome === "updated" && parsed.data.action !== "cancel") {
     after(async () => {
@@ -203,18 +202,7 @@ export async function reviewOrderAction(input: unknown): Promise<AdminActionStat
   }
   updateTag(EVENT_STATS_CACHE_TAG);
   revalidatePath("/admin", "layout");
-  if (r.outcome !== "updated") {
-    // The reviewer's check didn't match what the student gave: point at the field.
-    const field: Record<string, string> = {
-      reference_mismatch: "checkTail",
-      amount_short: "checkAmount",
-      check_required: review.action === "approve" && !review.checkTail ? "checkTail" : "checkAmount",
-      note_required: "note",
-      reason_required: "reason",
-    };
-    return field[r.outcome] ? { outcome: "invalid", fieldErrors: { [field[r.outcome]]: r.outcome } } : { outcome: r.outcome };
-  }
-  return { outcome: review.action === "approve" ? "approved" : review.action === "reject" ? "rejected" : "cancelled" };
+  return { outcome: r.outcome === "updated" ? (parsed.data.action === "approve" ? "approved" : parsed.data.action === "reject" ? "rejected" : "cancelled") : r.outcome };
 }
 
 export async function savePricesAction(input: unknown): Promise<AdminActionState> {

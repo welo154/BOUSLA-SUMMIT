@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, ExternalLink, ImageOff, RotateCcw, SearchCheck, X } from "lucide-react";
+import { Check, ExternalLink, ImageOff, RotateCcw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
@@ -12,11 +12,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Field, Input, Select, Textarea } from "@/components/ui/form-controls";
-import { PAYMENT_REASONS, type Locale, type OrderStatus, type PaymentReason } from "@/lib/constants";
+import { Field, Input, Textarea } from "@/components/ui/form-controls";
+import type { Locale, OrderStatus } from "@/lib/constants";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { formatEgp, PACKAGE_ORDER, type TicketPackage } from "@/lib/pricing";
-import { cn } from "@/lib/utils";
 import { outcomeMessage } from "./ticket-controls";
 
 export interface ReviewOrder {
@@ -35,16 +34,6 @@ export interface ReviewOrder {
   hasReceipt: boolean;
   payerNote: string | null;
   reviewNote: string | null;
-  /** Transfer details the student typed (null before the 15 Dec upgrade). */
-  instapayReference?: string | null;
-  paidAmount?: number | null;
-  payerName?: string | null;
-  payerAccount?: string | null;
-  reviewReason?: PaymentReason | null;
-  /** Found on an earlier transfer of a short payment (top-up). */
-  topUpReceived?: number | null;
-  warnings?: string[];
-  history?: { id: string; text: string; current: boolean }[];
 }
 
 const STATUS_TONE: Record<OrderStatus, "active" | "pending_payment" | "neutral" | "revoked" | "cancelled"> = {
@@ -73,25 +62,15 @@ function useRun() {
   return { pending, state, setState, run };
 }
 
-/**
- * One booking with its receipt, the student's transfer details, warnings and
- * the approve (reviewer types what the account shows) / send back (reason) /
- * cancel controls.
- */
+/** One booking with its receipt and the approve / send back / cancel controls. */
 export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary; locale: Locale; order: ReviewOrder; holdHours: number }) {
-  const { pending, state, setState, run } = useRun();
-  const [mode, setMode] = useState<"idle" | "approve" | "reject">("idle");
+  const { pending, state, run } = useRun();
   const [note, setNote] = useState("");
-  const [reason, setReason] = useState<PaymentReason | "">("");
-  const [checkAmount, setCheckAmount] = useState("");
-  const [checkTail, setCheckTail] = useState("");
+  const [rejecting, setRejecting] = useState(false);
   const p = t.admin.paymentsPage;
-  const v = t.validation as Record<string, string>;
   const open = order.status === "awaiting_payment" || order.status === "in_review";
   const receiptUrl = `/api/admin/receipts/${order.id}`;
-  const hasRef = Boolean(order.instapayReference);
-  const fe = state.outcome === "invalid" ? (state.fieldErrors ?? {}) : {};
-  const err = (k: string) => (fe[k] ? (v[fe[k]] ?? t.common.genericError) : undefined);
+
   const message =
     state.outcome === "approved"
       ? { tone: "success" as const, text: p.approved }
@@ -99,30 +78,9 @@ export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary
         ? { tone: "success" as const, text: fmt(p.rejected, { hours: holdHours }) }
         : state.outcome === "cancelled"
           ? { tone: "success" as const, text: p.cancelled }
-          : state.outcome === "invalid"
-            ? null
+          : state.outcome === "invalid" && state.fieldErrors?.note
+            ? { tone: "danger" as const, text: (t.validation as Record<string, string>)[state.fieldErrors.note] ?? t.common.genericError }
             : outcomeMessage(t, state);
-  const reset = (m: typeof mode) => {
-    setMode(m);
-    setState({ outcome: null });
-  };
-  const done = (r: AdminActionState) => {
-    if (r.outcome === "approved" || r.outcome === "rejected" || r.outcome === "cancelled") {
-      setMode("idle");
-      setNote("");
-      setReason("");
-      setCheckAmount("");
-      setCheckTail("");
-    }
-  };
-  const id = (k: string) => `${k}-${order.id}`;
-  const rows: [string, string, boolean?][] = [
-    ...(order.instapayReference ? ([[p.instapayReference, order.instapayReference, true]] as [string, string, boolean][]) : []),
-    ...(order.paidAmount != null ? ([[p.paidAmount, formatEgp(order.paidAmount, locale)]] as [string, string][]) : []),
-    ...(order.payerName ? ([[p.payer, order.payerName]] as [string, string][]) : []),
-    ...(order.payerAccount ? ([[p.payerAccount, order.payerAccount]] as [string, string][]) : []),
-    ...(order.payerNote ? ([[p.paidFrom, order.payerNote]] as [string, string][]) : []),
-  ];
 
   return (
     <Card className="p-5 shadow-brutal-sm" data-testid="order-card">
@@ -161,41 +119,17 @@ export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary
               <dt className="font-semibold text-ink/60">{t.admin.columns.school}</dt>
               <dd dir="auto">{order.school}</dd>
             </div>
+            {order.payerNote ? (
+              <div className="col-span-2 sm:col-span-3">
+                <dt className="font-semibold text-ink/60">{p.paidFrom}</dt>
+                <dd dir="auto">{order.payerNote}</dd>
+              </div>
+            ) : null}
           </dl>
-
-          {rows.length ? (
-            <div className="rounded-xl border-2 border-dashed border-ink/30 p-3" data-testid="order-transfer">
-              <p className="font-display text-xs uppercase tracking-[0.2em] text-plum">{p.transfer}</p>
-              <dl className="mt-1.5 grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">
-                {rows.map(([k, val, mono]) => (
-                  <div key={k} className="min-w-0">
-                    <dt className="font-semibold text-ink/60">{k}</dt>
-                    <dd className={cn("break-all", mono ? "ltr-iso font-mono text-lg font-bold tracking-wider" : "")} dir="auto">
-                      {val}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          ) : null}
-
-          {order.warnings?.length ? (
-            <ul className="space-y-1.5" data-testid="order-warnings">
-              {order.warnings.map((w) => (
-                <li key={w} className="flex items-start gap-2 rounded-lg bg-warning-bg px-3 py-2 text-sm font-semibold text-warning">
-                  <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
-                  {w}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-
           {order.holdText && open ? <p className="text-sm text-ink/70">{fmt(p.holdUntil, { time: order.holdText })}</p> : null}
-          {order.reviewReason && order.reviewReason !== "duplicate" ? (
-            <p className="text-sm text-ink/70">{fmt(p.sentBackFor, { reason: p.reasons[order.reviewReason] })}</p>
-          ) : null}
           {order.reviewNote ? <p className="text-sm text-ink/70">{fmt(p.previousNote, { note: order.reviewNote })}</p> : null}
         </div>
+
         <div>
           <p className="mb-1 text-sm font-semibold text-ink/60">{p.receipt}</p>
           {order.hasReceipt ? (
@@ -219,232 +153,92 @@ export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary
               {p.noReceipt}
             </p>
           )}
-          {order.history && order.history.length > 1 ? (
-            <details className="mt-2 text-sm" data-testid="order-history">
-              <summary className="cursor-pointer font-semibold text-plum">{fmt(p.history, { count: order.history.length })}</summary>
-              <ul className="mt-1 space-y-1">
-                {order.history.map((h) => (
-                  <li key={h.id}>
-                    <a
-                      href={`${receiptUrl}?r=${h.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline-offset-4 hover:underline"
-                    >
-                      {h.text}
-                    </a>
-                    {h.current ? <span className="ms-1 text-xs text-ink/60">({p.historyCurrent})</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          ) : null}
         </div>
       </div>
+
       {message ? (
         <Alert tone={message.tone} live className="mt-4">
           {message.text}
         </Alert>
       ) : null}
+
       {open ? (
         <div className="mt-4 space-y-3 border-t-2 border-dashed border-ink/20 pt-4">
-          {mode === "approve" ? (
-            <form
-              className="space-y-3 rounded-xl border-2 border-success/50 bg-success-bg/40 p-4"
-              data-testid="approve-form"
-              noValidate
-              onSubmit={(e) => {
-                e.preventDefault();
-                run(
-                  () =>
-                    reviewOrderAction({
-                      orderId: order.id,
-                      action: "approve",
-                      checkAmount,
-                      checkTail: hasRef ? checkTail : undefined,
-                      note: note || undefined,
-                    }),
-                  done,
-                );
-              }}
-            >
-              <div>
-                <p className="flex items-center gap-2 font-display text-base font-bold uppercase">
-                  <SearchCheck aria-hidden className="size-5" />
-                  {p.checkTitle}
-                </p>
-                <p className="text-sm text-ink/75">{p.checkIntro}</p>
-              </div>
-              {order.topUpReceived ? (
-                <p className="text-sm font-semibold">
-                  {fmt(p.warnings.topUp, { received: formatEgp(order.topUpReceived, locale) })}
-                </p>
-              ) : null}
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Field id={id("check-amount")} label={p.checkAmount} error={err("checkAmount")}>
-                  <Input
-                    id={id("check-amount")}
-                    value={checkAmount}
-                    onChange={(e) => setCheckAmount(e.target.value)}
-                    inputMode="numeric"
-                    autoComplete="off"
-                    dir="ltr"
-                    className="ltr-iso shadow-none"
-                    data-testid="check-amount"
-                  />
-                </Field>
-                {hasRef ? (
-                  <Field id={id("check-tail")} label={p.checkTail} error={err("checkTail")}>
-                    <Input
-                      id={id("check-tail")}
-                      value={checkTail}
-                      onChange={(e) => setCheckTail(e.target.value)}
-                      maxLength={6}
-                      autoComplete="off"
-                      autoCapitalize="characters"
-                      spellCheck={false}
-                      dir="ltr"
-                      className="ltr-iso font-mono uppercase tracking-widest shadow-none"
-                      data-testid="check-tail"
-                    />
-                  </Field>
-                ) : null}
-              </div>
-              {!hasRef ? (
-                <Field id={id("check-note")} label={p.checkNote} error={err("note")}>
-                  <Textarea
-                    id={id("check-note")}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder={p.checkNotePlaceholder}
-                    maxLength={300}
-                    rows={2}
-                    className="shadow-none"
-                  />
-                </Field>
-              ) : null}
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" size="sm" variant="success" disabled={pending} data-testid="approve-submit">
-                  <Check aria-hidden />
-                  {fmt(p.approveAmount, { amount: formatEgp(order.amount, locale) })}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => reset("idle")}>
-                  {t.common.cancel}
-                </Button>
-              </div>
-            </form>
+          {rejecting ? (
+            <Field id={`note-${order.id}`} label={p.note}>
+              <Textarea
+                id={`note-${order.id}`}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={p.notePlaceholder}
+                maxLength={300}
+                rows={2}
+                className="shadow-none"
+              />
+            </Field>
           ) : null}
-
-          {mode === "reject" ? (
-            <form
-              className="space-y-3 rounded-xl border-2 border-ink/30 p-4"
-              data-testid="reject-form"
-              noValidate
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (reason === "duplicate") {
-                  run(() => reviewOrderAction({ orderId: order.id, action: "cancel", reason, note: note || undefined }), done);
-                  return;
+          <div className="flex flex-wrap gap-2">
+            {!rejecting ? (
+              <ConfirmDialog
+                trigger={
+                  <Button size="sm" variant="success" disabled={pending} data-testid="approve-order">
+                    <Check aria-hidden />
+                    {p.approve}
+                  </Button>
                 }
-                run(
-                  () =>
-                    reviewOrderAction({
-                      orderId: order.id,
-                      action: "reject",
-                      reason: reason || undefined,
-                      note: note || undefined,
-                      checkAmount: reason === "amount_short" ? checkAmount : undefined,
-                    }),
-                  done,
-                );
-              }}
-            >
-              <Field id={id("reason")} label={p.reason} error={err("reason")}>
-                <Select
-                  id={id("reason")}
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value as PaymentReason | "")}
-                  className="shadow-none"
-                  data-testid="reject-reason"
-                >
-                  <option value="">{p.reasonPick}</option>
-                  {PAYMENT_REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {p.reasons[r]}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              {reason === "amount_short" ? (
-                <Field id={id("received")} label={p.receivedAmount} error={err("checkAmount")}>
-                  <Input
-                    id={id("received")}
-                    value={checkAmount}
-                    onChange={(e) => setCheckAmount(e.target.value)}
-                    inputMode="numeric"
-                    dir="ltr"
-                    className="ltr-iso shadow-none"
-                    data-testid="reject-received"
-                  />
-                </Field>
-              ) : null}
-              <Field id={id("note")} label={reason === "other" ? p.note : p.noteOptional} error={err("note")}>
-                <Textarea
-                  id={id("note")}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={p.notePlaceholder}
-                  maxLength={300}
-                  rows={2}
-                  className="shadow-none"
-                />
-              </Field>
-              <div className="flex flex-wrap gap-2">
+                title={fmt(p.confirmApprove, { amount: formatEgp(order.amount, locale) })}
+                description={`${order.fullName} · ${order.daysText}`}
+                confirmLabel={p.approve}
+                cancelLabel={t.common.cancel}
+                onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "approve" }))}
+              />
+            ) : null}
+            {rejecting ? (
+              <>
                 <Button
-                  type="submit"
                   size="sm"
-                  variant={reason === "duplicate" ? "danger" : "dark"}
-                  disabled={pending || !reason}
-                  data-testid="reject-submit"
+                  variant="dark"
+                  disabled={pending || note.trim().length === 0}
+                  onClick={() =>
+                    run(
+                      () => reviewOrderAction({ orderId: order.id, action: "reject", note }),
+                      (r) => {
+                        if (r.outcome === "rejected") {
+                          setRejecting(false);
+                          setNote("");
+                        }
+                      },
+                    )
+                  }
                 >
-                  {reason === "duplicate" ? <X aria-hidden /> : <RotateCcw aria-hidden />}
-                  {reason === "duplicate" ? p.cancelOrder : p.reject}
-                </Button>
-                <Button type="button" size="sm" variant="ghost" onClick={() => reset("idle")}>
-                  {t.common.cancel}
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
-          {mode === "idle" ? (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="success" disabled={pending} onClick={() => reset("approve")} data-testid="approve-order">
-                <SearchCheck aria-hidden />
-                {p.approve}
-              </Button>
-              {order.status === "in_review" ? (
-                <Button size="sm" variant="outline" disabled={pending} onClick={() => reset("reject")} data-testid="reject-order">
                   <RotateCcw aria-hidden />
                   {p.reject}
                 </Button>
-              ) : null}
-              <ConfirmDialog
-                trigger={
-                  <Button size="sm" variant="outline" disabled={pending}>
-                    <X aria-hidden />
-                    {p.cancelOrder}
-                  </Button>
-                }
-                title={p.confirmCancel}
-                description={`${order.fullName} · ${order.daysText}`}
-                confirmLabel={p.cancelOrder}
-                cancelLabel={t.common.cancel}
-                tone="danger"
-                onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "cancel" }))}
-              />
-            </div>
-          ) : null}
+                <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
+                  {t.common.cancel}
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => setRejecting(true)}>
+                <RotateCcw aria-hidden />
+                {p.reject}
+              </Button>
+            )}
+            <ConfirmDialog
+              trigger={
+                <Button size="sm" variant="outline" disabled={pending}>
+                  <X aria-hidden />
+                  {p.cancelOrder}
+                </Button>
+              }
+              title={p.confirmCancel}
+              description={`${order.fullName} · ${order.daysText}`}
+              confirmLabel={p.cancelOrder}
+              cancelLabel={t.common.cancel}
+              tone="danger"
+              onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "cancel" }))}
+            />
+          </div>
         </div>
       ) : null}
     </Card>

@@ -1,21 +1,14 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { cache } from "react";
-import type { Day, Locale, OrderStatus, PaymentReason } from "@/lib/constants";
+import type { Day, Locale, OrderStatus } from "@/lib/constants";
 import { isBackendConfigured } from "@/lib/env";
 import { log } from "@/lib/log";
 import type { DaySelection, TicketPackage } from "@/lib/pricing";
 import { ticketKeys } from "@/lib/security/keys";
 import { encryptToken, generateAdmissionToken, generateReference, hashToken, toByteaHex } from "@/lib/security/tickets";
 import { adminClient } from "@/lib/supabase/admin";
-import {
-  dayChoice,
-  type BookingData,
-  type FacultyInput,
-  type OrderFilters,
-  type PaymentProof,
-  type PaymentSettingsInput,
-} from "@/lib/validation";
+import { dayChoice, type BookingData, type FacultyInput, type OrderFilters, type PaymentSettingsInput } from "@/lib/validation";
 import type { EventRow } from "./events";
 
 /*
@@ -142,16 +135,10 @@ export interface StudentOrder {
   review_note: string | null;
   paid_at: string | null;
   created_at: string;
-  instapay_reference: string | null;
-  paid_amount_egp: number | null;
-  payer_name: string | null;
-  payer_account: string | null;
-  review_reason: PaymentReason | null;
-  verified_amount_egp: number | null;
 }
 
 const ORDER_COLUMNS =
-  "id, includes_summit, summit_bus, includes_workshop, workshop_bus, amount_egp, status, hold_expires_at, receipt_uploaded_at, review_note, paid_at, created_at, instapay_reference, paid_amount_egp, payer_name, payer_account, review_reason, verified_amount_egp";
+  "id, includes_summit, summit_bus, includes_workshop, workshop_bus, amount_egp, status, hold_expires_at, receipt_uploaded_at, review_note, paid_at, created_at";
 
 /** The student's open (unpaid) order, if any. Expires stale holds first. */
 export async function getOpenOrder(userId: string): Promise<StudentOrder | null> {
@@ -329,13 +316,15 @@ export function sniffImage(bytes: Uint8Array): keyof typeof EXT | null {
   return null;
 }
 
-export type ReceiptOutcome = "submitted" | "not_found" | "expired" | "invalid_state" | "invalid_file" | "reference_used" | "error";
+export type ReceiptOutcome = "submitted" | "not_found" | "expired" | "invalid_state" | "invalid_file" | "error";
 
-/**
- * Stores the screenshot privately with the transfer details and moves the
- * order to review. Earlier screenshots are kept as evidence.
- */
-export async function submitReceipt(userId: string, orderId: string, bytes: Uint8Array, proof: PaymentProof): Promise<ReceiptOutcome> {
+/** Stores the receipt privately and moves the order to review. */
+export async function submitReceipt(
+  userId: string,
+  orderId: string,
+  bytes: Uint8Array,
+  payerNote: string | null,
+): Promise<ReceiptOutcome> {
   const mime = sniffImage(bytes);
   if (!mime) return "invalid_file";
   const db = adminClient();
@@ -345,23 +334,21 @@ export async function submitReceipt(userId: string, orderId: string, bytes: Uint
     log.error("receipt.upload_failed", { error: upload.error.message });
     return "error";
   }
-  const { data, error } = await db.rpc("submit_payment_proof", {
+  const { data, error } = await db.rpc("submit_payment_receipt", {
     p_user_id: userId,
     p_order_id: orderId,
     p_receipt_path: path,
-    p_sha256: createHash("sha256").update(bytes).digest("hex"),
-    p_reference: proof.reference,
-    p_paid_amount: proof.amount,
-    p_payer_name: proof.payerName,
-    p_payer_account: proof.payerAccount,
+    p_payer_note: payerNote,
   });
-  const r = (data ?? {}) as { outcome?: string };
+  const r = (data ?? {}) as { outcome?: string; previous_path?: string | null };
   if (error || r.outcome !== "submitted") {
     if (error) log.error("receipt.submit_failed", { error: error.message });
     await db.storage.from(RECEIPT_BUCKET).remove([path]);
-    if (r.outcome === "not_found" || r.outcome === "expired" || r.outcome === "invalid_state" || r.outcome === "reference_used") return r.outcome;
+    if (r.outcome === "not_found" || r.outcome === "expired" || r.outcome === "invalid_state") return r.outcome;
     return "error";
   }
+  // A replaced receipt is no longer needed.
+  if (r.previous_path) await db.storage.from(RECEIPT_BUCKET).remove([r.previous_path]);
   return "submitted";
 }
 
@@ -396,7 +383,7 @@ export interface OrderRow {
 
 export const ORDERS_PAGE_SIZE = 20;
 
-export async function listOrders(filters: OrderFilters, adminId: string) {
+export async function listOrders(filters: OrderFilters) {
   const db = adminClient();
   await db.rpc("expire_order_holds");
   const from = (filters.page - 1) * ORDERS_PAGE_SIZE;
@@ -404,12 +391,7 @@ export async function listOrders(filters: OrderFilters, adminId: string) {
   if (filters.status) q = q.eq("status", filters.status);
   if (filters.q) {
     const safe = filters.q.replace(/["\\%_*]/g, " ").replace(/\s+/g, " ").trim();
-    const or = ["full_name", "email", "phone", "reference"].map((c) => `${c}.ilike."%${safe}%"`);
-    // InstaPay reference numbers, including ones given on earlier uploads.
-    const { data: byRef } = await db.rpc("orders_by_instapay_reference", { p_admin_id: adminId, p_query: filters.q });
-    const ids = ((byRef ?? []) as string[]).filter((id) => /^[0-9a-f-]{36}$/.test(id));
-    if (ids.length) or.push(`order_id.in.(${ids.join(",")})`);
-    q = q.or(or.join(","));
+    q = q.or(["full_name", "email", "phone", "reference"].map((c) => `${c}.ilike."%${safe}%"`).join(","));
   }
   // Receipts waiting for a decision first, oldest first (first come, first served).
   const { data, error, count } = await q
@@ -444,61 +426,12 @@ export async function getPaymentStats(): Promise<PaymentStats | null> {
   return data as PaymentStats;
 }
 
-export interface ReceiptHistoryItem {
-  id: string;
-  created_at: string;
-  reference: string | null;
-  amount: number | null;
-  payer_name: string | null;
-  current: boolean;
-}
-
-export interface PaymentCheck {
-  order_id: string;
-  instapay_reference: string | null;
-  paid_amount_egp: number | null;
-  payer_name: string | null;
-  payer_account: string | null;
-  review_reason: PaymentReason | null;
-  verified_amount_egp: number | null;
-  /** Other bookings that gave the same reference. */
-  reference_used_by: number;
-  /** Other bookings with a byte-identical screenshot. */
-  same_image_orders: number;
-  receipts: ReceiptHistoryItem[];
-}
-
-/** Transfer details, warnings and upload history for the review cards. */
-export async function getPaymentChecks(adminId: string, orderIds: string[]): Promise<Map<string, PaymentCheck>> {
-  const out = new Map<string, PaymentCheck>();
-  if (orderIds.length === 0) return out;
-  const { data, error } = await adminClient().rpc("order_payment_checks", { p_admin_id: adminId, p_order_ids: orderIds });
-  if (error) {
-    // Database not upgraded yet: the cards still work without the checks.
-    log.error("payments.checks_failed", { error: error.message });
-    return out;
-  }
-  for (const row of (data ?? []) as PaymentCheck[]) out.set(row.order_id, row);
-  return out;
-}
-
-export interface ReviewInput {
-  action: "approve" | "reject" | "cancel";
-  reason?: PaymentReason;
-  note?: string;
-  checkAmount?: number;
-  checkTail?: string;
-}
-
-export async function reviewOrder(adminId: string, orderId: string, input: ReviewInput) {
-  const { data, error } = await adminClient().rpc("review_payment", {
+export async function reviewOrder(adminId: string, orderId: string, action: "approve" | "reject" | "cancel", note: string | null) {
+  const { data, error } = await adminClient().rpc("review_order", {
     p_admin_id: adminId,
     p_order_id: orderId,
-    p_action: input.action,
-    p_reason: input.reason ?? null,
-    p_note: input.note || null,
-    p_check_amount: input.checkAmount ?? null,
-    p_check_tail: input.checkTail || null,
+    p_action: action,
+    p_note: note,
   });
   if (error) {
     log.error("orders.review_failed", { error: error.message });
@@ -508,13 +441,10 @@ export async function reviewOrder(adminId: string, orderId: string, input: Revie
 }
 
 /** Receipt image bytes for the admin viewer (streamed through our origin). */
-export async function readReceipt(orderId: string, receiptId?: string): Promise<{ bytes: ArrayBuffer; type: string } | null> {
+export async function readReceipt(orderId: string): Promise<{ bytes: ArrayBuffer; type: string } | null> {
   const db = adminClient();
-  // An earlier upload from the history, or the current screenshot.
-  const { data: row } = receiptId
-    ? await db.from("payment_receipts").select("storage_path").eq("id", receiptId).eq("order_id", orderId).maybeSingle()
-    : await db.from("orders").select("storage_path:receipt_path").eq("id", orderId).maybeSingle();
-  const path = row?.storage_path as string | null | undefined;
+  const { data: order } = await db.from("orders").select("receipt_path").eq("id", orderId).maybeSingle();
+  const path = order?.receipt_path as string | null | undefined;
   if (!path) return null;
   const { data, error } = await db.storage.from(RECEIPT_BUCKET).download(path);
   if (error || !data) {

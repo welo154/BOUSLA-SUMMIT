@@ -65,7 +65,8 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
     fullName: o.full_name,
     email: o.email,
     phone: o.phone,
-    school: o.school_name,
+    // Parents have no school: label them instead.
+    school: o.attendee_type === "parent" ? t.parent.badge : (o.school_name ?? "—"),
     reference: o.reference,
     bookedText: formatDateTime(o.created_at, locale),
     holdText: o.hold_expires_at ? formatDateTime(o.hold_expires_at, locale) : null,

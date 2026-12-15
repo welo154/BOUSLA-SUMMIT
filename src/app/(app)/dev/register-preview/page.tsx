@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { BookingForm, type BookingDay, type FacultyOption } from "@/components/student/booking-form";
-import type { PickupOption } from "@/components/student/transport-fields";
+import { AudienceTabs } from "@/components/student/audience-tabs";
+import { BookingForm, type BookingDay, type FacultyOption, type PickupOption } from "@/components/student/booking-form";
 import { NOTHING, type TicketPackage } from "@/lib/pricing";
 import { AuthPanel } from "@/components/site/page-shell";
 import { Alert } from "@/components/ui/card";
@@ -27,6 +27,8 @@ const SAMPLE_POINTS: PickupOption[] = [
   details_en: name_en === "Nasr City" ? "In front of City Stars, Gate 1" : null,
   details_ar: name_en === "Nasr City" ? "أمام سيتي ستارز، بوابة 1" : null,
   pickup_time: name_en === "Nasr City" ? "07:30:00" : null,
+  // Seat limits: Maadi is full, Heliopolis nearly.
+  seatsLeft: name_en === "Maadi" ? 0 : name_en === "Heliopolis" ? 3 : null,
 }));
 
 const SAMPLE_PACKAGES: TicketPackage[] = (
@@ -63,7 +65,8 @@ const SAMPLE_FACULTIES: FacultyOption[] = [
 
 export default async function RegisterPreviewPage(props: PageProps<"/dev/register-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
-  const { day, signed_in, result, shot } = await props.searchParams;
+  const { day, signed_in, result, shot, as } = await props.searchParams;
+  const parent = as === "parent";
   // Default: a visitor with no session (email field shown). ?signed_in=1: a signed-in student.
   const guest = signed_in !== "1";
   const { locale, t } = await getI18n();
@@ -89,13 +92,22 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
     },
   ];
   return (
-    <AuthPanel wide title={t.booking.title} intro={guest ? t.booking.introGuest : undefined} sticker="pencil">
+    <AuthPanel
+      wide
+      title={parent ? t.parent.title : t.booking.title}
+      intro={guest ? (parent ? t.parent.introGuest : t.booking.introGuest) : undefined}
+      sticker="pencil"
+    >
+      {guest ? (
+        <AudienceTabs t={t} audience={parent ? "parent" : "student"} base="/dev/register-preview" preselect={typeof day === "string" ? day : undefined} />
+      ) : null}
       {result || shot ? null : (
         <Alert tone="warning" className="mb-6">
           Development preview — sample data, submitting does nothing.
         </Alert>
       )}
       <BookingForm
+        key={parent ? "parent" : "student"}
         t={t}
         locale={locale}
         days={days}
@@ -105,12 +117,15 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
         holdHours={48}
         preselect={day === "workshop" || day === "summit" ? day : undefined}
         guest={guest}
+        audience={parent ? "parent" : "student"}
         previewResult={
           result === "done" || result === "done_pay"
             ? { ok: true, orderStatus: result === "done" ? "paid" : "awaiting_payment", signedIn: false, email: "mona@example.com" }
             : result === "registered"
               ? { ok: false, formError: "email_registered", email: "mona@example.com" }
-              : undefined
+              : result === "parent_limit"
+                ? { ok: false, formError: "parent_limit", fieldErrors: { childEmail: "parent_limit" } }
+                : undefined
         }
         options={{ summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true }}
       />

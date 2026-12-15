@@ -132,9 +132,10 @@ describe("booking validation", () => {
     expect(issues(s, { ...base, wantSummit: true, summitBus: "no" })).toEqual([]);
   });
 
-  it("only takes grades 10–12 and the five certificate types", () => {
+  it("only takes grades 9–12 and the five certificate types", () => {
     const s = bookingSchemaFor(open);
-    expect(issues(s, { ...base, wantSummit: true, summitBus: "no", schoolYear: "grade_9" })).toContain("schoolYear:grade_not_allowed");
+    expect(issues(s, { ...base, wantSummit: true, summitBus: "no", schoolYear: "other" })).toContain("schoolYear:grade_not_allowed");
+    expect(issues(s, { ...base, wantSummit: true, summitBus: "no", schoolYear: "grade_9" })).toEqual([]);
     expect(issues(s, { ...base, wantSummit: true, summitBus: "no", certificateType: "french" })).toContain("certificateType:required");
   });
 

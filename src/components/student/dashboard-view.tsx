@@ -36,6 +36,7 @@ export function DashboardTicketSection({
   days = null,
   sideTop = null,
   places = null,
+  parentOf = null,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -59,6 +60,8 @@ export function DashboardTicketSection({
   sideTop?: React.ReactNode;
   /** Venues per booked day; defaults to the summit venue. */
   places?: DashboardPlace[] | null;
+  /** Parent tickets: "Parent of …". */
+  parentOf?: string | null;
 }) {
   const venues: DashboardPlace[] = places ?? [
     {
@@ -102,6 +105,7 @@ export function DashboardTicketSection({
           checkedInText={checkedInText}
           transportText={transportText}
           days={days}
+          parentOf={parentOf}
         />
         <TicketActions t={t} image={image} canResend={canResend} />
       </section>

@@ -48,6 +48,8 @@ interface ScanResult {
   needsTransport?: boolean | null;
   pickupEn?: string | null;
   pickupAr?: string | null;
+  isParent?: boolean;
+  childName?: string | null;
 }
 
 /** A day staff can scan for. */
@@ -596,6 +598,18 @@ function Person({ result, t, locale, dayLabels }: { result: ScanResult; t: Dicti
         <dd className="font-display text-3xl font-bold leading-tight [overflow-wrap:anywhere]" dir="auto" data-testid="scan-name">
           {result.fullName ?? "—"}
         </dd>
+        {result.isParent ? (
+          <dd className="mt-1 flex flex-wrap items-center gap-2" data-testid="scan-parent">
+            <span className="rounded-full border-2 border-ink bg-violet px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-blush">
+              {t.parent.badge}
+            </span>
+            {result.childName ? (
+              <span className="font-semibold" dir="auto">
+                {fmt(t.parent.parentOf, { name: result.childName })}
+              </span>
+            ) : null}
+          </dd>
+        ) : null}
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-1">
         <div>

@@ -7,6 +7,7 @@ import { InstallAppCard } from "@/components/pwa/install-app";
 import { OfflineTicketSync } from "@/components/pwa/offline-ticket-sync";
 import { DashboardTicketSection, type DashboardPlace } from "@/components/student/dashboard-view";
 import { PaymentPanel } from "@/components/student/payment-panel";
+import { ParentProfileForm } from "@/components/student/parent-profile-form";
 import { ProfileForm } from "@/components/student/profile-form";
 import type { TicketDayRow } from "@/components/student/ticket-card";
 import { TransportPanel } from "@/components/student/transport-panel";
@@ -96,6 +97,8 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
   ]);
   const ar = locale === "ar";
   const name = profile?.full_name ?? viewer.email;
+  const isParent = profile?.attendee_type === "parent";
+  const parentOf = isParent && profile?.child_name ? fmt(t.parent.parentOf, { name: profile.child_name }) : null;
 
   // Days on the ticket. A booking whose payment hold ran out is not shown.
   const held = ctx.held.filter((h) => h.status !== "cancelled");
@@ -142,7 +145,8 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           t={t}
           locale={locale}
           title={shown.length > 1 ? fmt(t.transport.titleFor, { day: t.days[h.day] }) : undefined}
-          points={dayCtx.points}
+          // Their own point never shows as full to them.
+          points={dayCtx.points.map((p) => (p.id === h.pointId ? { ...p, seatsLeft: null } : p))}
           needsTransport={h.needsTransport}
           currentPoint={point}
           locked={isTransportLocked(event, h.status)}
@@ -164,7 +168,8 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
 
   // Add the other day, for the difference in price.
   const paidDays = shown.filter((h) => h.status === "active" || h.status === "checked_in");
-  const addable = !openOrder && paidDays.length > 0 ? ctx.days.find((d) => d.bookable) : undefined;
+  // Parents come to the summit only, so there's nothing to add.
+  const addable = !openOrder && !isParent && paidDays.length > 0 ? ctx.days.find((d) => d.bookable) : undefined;
   const addPrice = addable
     ? bookingPrice(ctx.packages, { ...ctx.heldSelection, [addable.day]: true }, ctx.heldSelection)
     : null;
@@ -294,6 +299,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           days={shown.length > 1 || events.workshop ? dayRows : null}
           sideTop={sideTop}
           places={places}
+          parentOf={parentOf}
         />
       )}
 
@@ -318,19 +324,40 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
             {t.auth.email}: <span className="ltr-iso font-semibold">{profile.email}</span>
           </p>
           <Card className="p-6">
+            {isParent ? (
+              <ParentProfileForm
+                t={t}
+                locale={locale}
+                initial={{
+                  fullName: profile.full_name,
+                  phone: profile.phone ?? "",
+                  governorate: profile.governorate,
+                  relation: profile.relation ?? "",
+                  childName: profile.child_name ?? "",
+                  childSchool: profile.child_school ?? "",
+                  childGrade: profile.child_grade ?? "",
+                  occupation: profile.occupation ?? "",
+                  educationLevel: profile.education_level ?? "",
+                  heardFrom: profile.heard_from ?? "",
+                  interests: profile.interests ?? [],
+                  marketingOptIn: profile.marketing_opt_in,
+                }}
+              />
+            ) : (
             <ProfileForm
               t={t}
               locale={locale}
               initial={{
                 fullName: profile.full_name,
-                schoolName: profile.school_name,
-                schoolYear: profile.school_year,
+                schoolName: profile.school_name ?? "",
+                schoolYear: profile.school_year ?? "",
                 governorate: profile.governorate,
                 phone: profile.phone ?? "",
                 marketingOptIn: profile.marketing_opt_in,
                 certificateType: profile.certificate_type ?? "",
               }}
             />
+            )}
           </Card>
         </section>
       ) : null}

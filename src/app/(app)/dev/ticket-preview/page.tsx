@@ -6,6 +6,7 @@ import { PaymentPanel } from "@/components/student/payment-panel";
 import { Alert } from "@/components/ui/card";
 import { formatEventDate } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
+import { fmt } from "@/lib/i18n";
 
 /**
  * DEVELOPMENT-ONLY fixture used by Playwright to test the ticket layout, PNG
@@ -24,6 +25,8 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
   const holdUntil = "2099-01-01T00:00:00.000Z";
   const twoDays = variant === "two-days" || variant === "pending";
   const pending = variant === "pending";
+  // ?variant=parent : a parent's summit ticket.
+  const parent = variant === "parent";
   const workshopDate = formatEventDate("2027-01-30T07:30:00.000Z", locale, true) ?? "";
   const summitDate = formatEventDate("2027-02-05T12:00:00.000Z", locale, true) ?? "";
   const days = twoDays
@@ -61,8 +64,9 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
       <DashboardTicketSection
         t={t}
         locale={locale}
-        holderName={typeof name === "string" ? name : locale === "ar" ? "منى أحمد عبد الرحمن" : "Mona Ahmed"}
+        holderName={typeof name === "string" ? name : parent ? (ar ? "هدى علي" : "Hoda Ali") : ar ? "منى أحمد عبد الرحمن" : "Mona Ahmed"}
         reference="BSL-7KQ4-M2XD"
+        parentOf={parent ? fmt(t.parent.parentOf, { name: ar ? "منى أحمد" : "Mona Ahmed" }) : null}
         status={pending ? "pending_payment" : "active"}
         qr={pending ? null : qr}
         days={days}

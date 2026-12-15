@@ -51,7 +51,7 @@ test.describe("booking form (dev preview)", () => {
     await expect(page.getByTestId("booking-form")).not.toContainText("Choose a faculty.");
 
     // Grades 10–12 only; certificate types are the five agreed ones.
-    await expect(page.locator("#schoolYear option")).toHaveText(["Select…", /^Grade 10/, /^Grade 11/, /^Grade 12/]);
+    await expect(page.locator("#schoolYear option")).toHaveText(["Select…", /^Grade 9/, /^Grade 10/, /^Grade 11/, /^Grade 12/]);
     await expect(page.locator("#certificateType option")).toHaveCount(6);
   });
 

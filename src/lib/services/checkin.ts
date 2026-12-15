@@ -32,6 +32,9 @@ export interface ScanResult {
   needsTransport?: boolean | null;
   pickupEn?: string | null;
   pickupAr?: string | null;
+  /** Parents show as such at the gate ("Parent of Mona"). */
+  isParent?: boolean;
+  childName?: string | null;
 }
 
 type Resolved = { kind: "token"; tokenHash: string } | { kind: "reference"; reference: string };
@@ -60,6 +63,8 @@ function toResult(r: Record<string, unknown>): ScanResult {
     needsTransport: (r.needs_transport as boolean | null | undefined) ?? null,
     pickupEn: (r.pickup_en as string | null | undefined) ?? null,
     pickupAr: (r.pickup_ar as string | null | undefined) ?? null,
+    isParent: r.attendee_type === "parent",
+    childName: (r.child_name as string | null | undefined) ?? null,
   };
 }
 

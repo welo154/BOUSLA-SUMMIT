@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/form-controls";
-import { CERTIFICATE_LABELS, GOVERNORATES, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, TICKET_STATUSES } from "@/lib/constants";
+import { CERTIFICATE_LABELS, GOVERNORATES, PARENT_RELATION_LABELS, SCHOOL_YEAR_LABELS, SCHOOL_YEARS, TICKET_STATUSES } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
@@ -34,6 +34,7 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
     q: filters.q,
     status: filters.status,
     year: filters.year,
+    type: day === "summit" ? filters.type : undefined,
     gov: filters.gov,
     checkin: filters.checkin,
     transport: filters.transport,
@@ -49,13 +50,30 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
   const paymentLabel = (r: (typeof rows)[number]) =>
     r.order_status ? `${t.payment.statuses[r.order_status]}${r.amount_egp ? ` · ${formatEgp(r.amount_egp, locale)}` : ""}` : "—";
   const c = t.admin.columns;
+  const isSummit = day === "summit";
+  // Parents have no school: show who they come for instead.
+  const schoolCell = (r: (typeof rows)[number]) =>
+    r.attendee_type === "parent" ? (r.child_name ? fmt(t.parent.parentOf, { name: r.child_name }) : "—") : (r.school_name ?? "—");
+  const yearCell = (r: (typeof rows)[number]) =>
+    r.attendee_type === "parent"
+      ? r.relation
+        ? PARENT_RELATION_LABELS[r.relation][locale]
+        : t.parent.badge
+      : r.school_year
+        ? SCHOOL_YEAR_LABELS[r.school_year]?.[locale]
+        : "—";
+  const parentBadge = (
+    <span className="ms-2 inline-block rounded-full border-2 border-ink bg-violet px-2 py-px align-middle font-display text-[10px] font-bold uppercase tracking-widest text-blush">
+      {t.parent.badge}
+    </span>
+  );
 
   return (
     <div className="space-y-6">
       <DayTabs t={t} path="/admin/students" current={day} available={sel.available} />
       <form method="get" className="rounded-[var(--radius-card)] border-2 border-ink bg-white p-4" role="search">
         {base.day ? <input type="hidden" name="day" value={base.day} /> : null}
-        <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(5,1fr)]">
+        <div className={isSummit ? "grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(6,1fr)]" : "grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(5,1fr)]"}>
           <label className="relative block">
             <span className="sr-only">{t.admin.search}</span>
             <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-5 text-ink/50" />
@@ -69,6 +87,13 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
               </option>
             ))}
           </Select>
+          {isSummit ? (
+            <Select name="type" defaultValue={filters.type ?? ""} aria-label={t.admin.attendeeType} className="shadow-none" data-testid="filter-type">
+              <option value="">{t.admin.allAttendees}</option>
+              <option value="student">{t.admin.onlyStudents}</option>
+              <option value="parent">{t.admin.onlyParents}</option>
+            </Select>
+          ) : null}
           <Select name="year" defaultValue={filters.year ?? ""} aria-label={c.year} className="shadow-none">
             <option value="">{t.admin.allYears}</option>
             {SCHOOL_YEARS.map((y) => (
@@ -152,13 +177,14 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                       <Link href={`/admin/students/${r.registration_id}`} className="font-semibold underline-offset-4 hover:underline" dir="auto">
                         {r.full_name}
                       </Link>
+                      {r.attendee_type === "parent" ? parentBadge : null}
                       <div className="ltr-iso text-xs text-ink/60">{r.email}</div>
                     </td>
                     <td className="px-4 py-3" dir="auto">
-                      {r.school_name}
+                      {schoolCell(r)}
                     </td>
                     <td className="px-4 py-3">
-                      {SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}
+                      {yearCell(r)}
                       {r.certificate_type ? <div className="text-xs text-ink/60">{CERTIFICATE_LABELS[r.certificate_type]?.[locale]}</div> : null}
                     </td>
                     {isWorkshop ? (
@@ -191,12 +217,13 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold" dir="auto">
                       {r.full_name}
+                      {r.attendee_type === "parent" ? parentBadge : null}
                     </span>
                     <Badge tone={r.ticket_status}>{t.ticketStatus[r.ticket_status]}</Badge>
                   </div>
                   <p className="ltr-iso mt-1 text-xs text-ink/60">{r.email}</p>
                   <p className="mt-2 text-sm" dir="auto">
-                    {r.school_name} · {SCHOOL_YEAR_LABELS[r.school_year]?.[locale]}
+                    {schoolCell(r)} · {yearCell(r)}
                   </p>
                   {isWorkshop && r.faculty_name_en ? (
                     <p className="mt-1 text-sm" dir="auto">

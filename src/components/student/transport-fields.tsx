@@ -9,7 +9,7 @@ import { fmt, type Dictionary } from "@/lib/i18n";
 import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 
-export type PickupOption = PickupPointLabel & { id: string };
+export type PickupOption = PickupPointLabel & { id: string; /** null = no seat limit */ seatsLeft?: number | null };
 
 export interface TransportFormValues {
   needsTransport?: "" | "yes" | "no";
@@ -106,11 +106,15 @@ export function TransportFields<T extends TransportFormValues>({
             aria-describedby={pointError ? id("transportPointId-error") : id("transportPointId-hint")}
           >
             <option value="">{t.register.select}</option>
-            {points.map((p) => (
-              <option key={p.id} value={p.id}>
-                {pointName(p, locale)}
-              </option>
-            ))}
+            {points.map((p) => {
+              const full = p.seatsLeft !== undefined && p.seatsLeft !== null && p.seatsLeft <= 0;
+              return (
+                <option key={p.id} value={p.id} disabled={full}>
+                  {pointName(p, locale)}
+                  {full ? ` · ${t.booking.pointFull}` : ""}
+                </option>
+              );
+            })}
           </Select>
         </Field>
       ) : null}

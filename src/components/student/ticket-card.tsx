@@ -18,6 +18,8 @@ export interface TicketCardProps {
   transportText?: string | null;
   /** Two-day tickets: one row per day (replaces date/venue/transport). */
   days?: TicketDayRow[] | null;
+  /** Parent tickets: "Parent of Mona Ali" (shows the parent badge and colour). */
+  parentOf?: string | null;
 }
 
 export interface TicketDayRow {
@@ -45,6 +47,7 @@ export function TicketCard({
   checkedInText,
   transportText,
   days = null,
+  parentOf = null,
 }: TicketCardProps) {
   const tone = status;
   return (
@@ -53,10 +56,17 @@ export function TicketCard({
       data-reveal="tilt"
       className="print-ticket relative mx-auto w-full max-w-md overflow-visible rounded-[var(--radius-ticket)] border-brand bg-white shadow-brutal-lg"
     >
-      <header className="flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-ticket)-3px)] border-b-[3px] border-ink bg-poster px-5 py-4 [print-color-adjust:exact]">
+      <header
+        className={cn(
+          "flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-ticket)-3px)] border-b-[3px] border-ink px-5 py-4 [print-color-adjust:exact]",
+          parentOf ? "bg-violet" : "bg-poster",
+        )}
+      >
         <BouslaLogo className="h-12 w-auto text-blush" />
         <div className="text-end">
-          <p className="font-display text-xs uppercase tracking-[0.2em] text-blush-50">{t.ticketArt.studentPass}</p>
+          <p className="font-display text-xs uppercase tracking-[0.2em] text-blush-50" data-testid="ticket-pass-kind">
+            {parentOf ? t.parent.pass : t.ticketArt.studentPass}
+          </p>
           <p className="font-display text-lg font-bold uppercase text-blush">{eventTitle}</p>
         </div>
       </header>
@@ -94,6 +104,16 @@ export function TicketCard({
             <dd className="font-display text-3xl font-bold uppercase leading-tight [overflow-wrap:anywhere]" dir="auto">
               {holderName}
             </dd>
+            {parentOf ? (
+              <dd className="mt-2 flex flex-wrap items-center justify-center gap-2" data-testid="ticket-parent">
+                <span className="rounded-full border-2 border-ink bg-violet px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-blush [print-color-adjust:exact]">
+                  {t.parent.badge}
+                </span>
+                <span className="text-sm font-semibold" dir="auto">
+                  {parentOf}
+                </span>
+              </dd>
+            ) : null}
           </div>
           <div>
             <dt className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.dashboard.reference}</dt>

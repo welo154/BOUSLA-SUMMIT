@@ -1,15 +1,16 @@
 "use client";
 
-import { AlertTriangle, Check, Clock, Copy, ExternalLink, Hourglass, ImageUp, Upload } from "lucide-react";
+import { AlertTriangle, Check, Clock, Copy, ExternalLink, HelpCircle, Hourglass, ImageUp, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { Field, FieldError, Input } from "@/components/ui/form-controls";
-import { RECEIPT_MAX_BYTES, type Locale, type OrderStatus } from "@/lib/constants";
+import { RECEIPT_MAX_BYTES, type Locale, type OrderStatus, type PaymentReason } from "@/lib/constants";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { formatEgp } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { asciiDigits } from "@/lib/validation";
 
 export interface PaymentPanelProps {
   t: Dictionary;
@@ -22,6 +23,12 @@ export interface PaymentPanelProps {
   holdText: string | null;
   receiptSentText: string | null;
   reviewNote: string | null;
+  /** Why the organisers sent the payment back (shown with what to do). */
+  reviewReason?: PaymentReason | null;
+  /** What arrived, for a short payment. */
+  verifiedAmount?: number | null;
+  /** Transfer details the student gave last time (prefilled when correcting). */
+  sent?: { reference: string | null; amount: number | null; payerName: string | null; payerAccount: string | null };
   instapay: {
     address: string | null;
     accountName: string | null;
@@ -94,20 +101,76 @@ function CopyButton({ value, t }: { value: string; t: Dictionary }) {
   );
 }
 
+/** A sketch of the InstaPay success screen showing where the reference number is (no real branding). */
+function ReferenceGuide({ t, amountText }: { t: Dictionary; amountText: string }) {
+  const g = t.payment.guide;
+  const row = (label: string, value: string, highlight = false) => (
+    <div
+      className={cn(
+        "flex items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-xs",
+        highlight ? "border-2 border-dashed border-violet bg-amber/60 font-bold" : "text-ink/70",
+      )}
+    >
+      <span>{label}</span>
+      <span className="ltr-iso font-mono">{value}</span>
+    </div>
+  );
+  return (
+    <details className="group mt-2 rounded-xl border-2 border-ink/30 bg-blush-50 px-3 py-2" data-testid="reference-guide">
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold text-plum">
+        <HelpCircle aria-hidden className="size-4" />
+        {t.payment.guideTitle}
+      </summary>
+      <figure className="mt-3 flex flex-col items-center gap-2 pb-1">
+        <div aria-hidden className="w-56 rounded-[1.6rem] border-[3px] border-ink bg-white p-3 shadow-brutal-sm">
+          <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-ink/20" />
+          <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-success/15 text-success">
+            <Check className="size-6" />
+          </div>
+          <p className="mt-1.5 text-center text-sm font-bold">{g.success}</p>
+          <p className="ltr-iso mb-2 text-center font-display text-xl font-bold">{amountText}</p>
+          <div className="space-y-1">
+            {row(g.to, "•••@instapay")}
+            {row(g.reference, "AB12C3456789", true)}
+            {row(g.date, "15/12 10:42")}
+          </div>
+        </div>
+        <figcaption className="max-w-xs text-center text-xs text-ink/70">{g.caption}</figcaption>
+      </figure>
+    </details>
+  );
+}
+
+type ProofField = "reference" | "amount" | "payerName" | "payerAccount";
+
 /** "Complete your payment": InstaPay details, seat-hold countdown and receipt upload. */
 export function PaymentPanel(p: PaymentPanelProps) {
   const { t, locale } = p;
   const router = useRouter();
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
+  const reason = p.status === "awaiting_payment" ? (p.reviewReason ?? null) : null;
+  const sentBack = p.status === "awaiting_payment" && (reason !== null || Boolean(p.reviewNote));
+  const short = reason === "amount_short" && p.verifiedAmount != null && p.verifiedAmount < p.amount;
+  // What is still due: the rest of a short payment, or the whole amount.
+  const due = short ? p.amount - p.verifiedAmount! : p.amount;
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [note, setNote] = useState("");
+  const [fields, setFields] = useState<Record<ProofField, string>>(() => ({
+    // A top-up is a new transfer with its own reference.
+    reference: short ? "" : (p.sent?.reference ?? ""),
+    amount: String(short ? due : (p.sent?.amount ?? p.amount)),
+    payerName: p.sent?.payerName ?? "",
+    payerAccount: p.sent?.payerAccount ?? "",
+  }));
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<ProofField, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   const left = useCountdown(p.status === "awaiting_payment" ? p.holdExpiresAt : null);
   const amountText = formatEgp(p.amount, locale);
+  const dueText = formatEgp(due, locale);
+  const v = t.validation as Record<string, string>;
 
   useEffect(() => {
     if (!file) return;
@@ -117,11 +180,37 @@ export function PaymentPanel(p: PaymentPanelProps) {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  const set = (k: ProofField) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setFields((f) => ({ ...f, [k]: e.target.value }));
+    setFieldErrors((fe) => ({ ...fe, [k]: undefined }));
+  };
+
+  // Checked here for quick feedback; the server checks again.
+  const localErrors = (): Partial<Record<ProofField, string>> => {
+    const out: Partial<Record<ProofField, string>> = {};
+    const ref = asciiDigits(fields.reference).replace(/[\s-]/g, "");
+    if (!ref) out.reference = "reference_required";
+    else if (!/^[A-Za-z0-9]{6,30}$/.test(ref)) out.reference = "invalid_reference";
+    const amt = asciiDigits(fields.amount).replace(/[\s,٬]/g, "");
+    if (!/^[0-9]{1,6}$/.test(amt) || Number(amt) < 1 || Number(amt) > 100000) out.amount = "invalid_amount";
+    if (fields.payerName.trim().length < 2) out.payerName = "payer_required";
+    return out;
+  };
+  const amountTyped = Number(asciiDigits(fields.amount).replace(/[\s,٬]/g, ""));
+  const amountLow = Number.isFinite(amountTyped) && amountTyped > 0 && amountTyped < due;
+
   const upload = async (e: React.FormEvent) => {
     e.preventDefault();
+    const fe = localErrors();
+    setFieldErrors(fe);
     if (!file) {
       setError(t.payment.invalidFile);
       fileRef.current?.focus();
+      return;
+    }
+    if (Object.keys(fe).length) {
+      setError(null);
+      document.getElementById(`${id}-${Object.keys(fe)[0]}`)?.focus();
       return;
     }
     setBusy(true);
@@ -134,13 +223,26 @@ export function PaymentPanel(p: PaymentPanelProps) {
       }
       const body = new FormData();
       body.set("file", blob, "receipt");
-      if (note.trim()) body.set("note", note.trim());
+      body.set("reference", fields.reference);
+      body.set("amount", fields.amount);
+      body.set("payerName", fields.payerName.trim());
+      if (fields.payerAccount.trim()) body.set("payerAccount", fields.payerAccount.trim());
       const res = await fetch("/api/receipts", { method: "POST", body });
-      const data = (await res.json().catch(() => ({}))) as { outcome?: string };
+      const data = (await res.json().catch(() => ({}))) as { outcome?: string; fieldErrors?: Partial<Record<ProofField, string>> };
       if (data.outcome === "submitted") {
         setFile(null);
         setReplacing(false);
         router.refresh();
+        return;
+      }
+      if (data.outcome === "invalid" && data.fieldErrors) {
+        setFieldErrors(data.fieldErrors);
+        setError(t.payment.fixDetails);
+        return;
+      }
+      if (data.outcome === "reference_used") {
+        setFieldErrors({ reference: "reference_used" });
+        document.getElementById(`${id}-reference`)?.focus();
         return;
       }
       setError(
@@ -162,21 +264,49 @@ export function PaymentPanel(p: PaymentPanelProps) {
     }
   };
 
+  const errorFor = (k: ProofField) => {
+    const code = fieldErrors[k];
+    if (!code) return undefined;
+    return code === "reference_used" ? t.payment.referenceUsed : (v[code] ?? t.common.genericError);
+  };
+
   const showUpload = p.status === "awaiting_payment" || replacing;
+  const sentRows: [string, string][] = p.sent
+    ? ([
+        [t.payment.referenceLabel, p.sent.reference ?? ""],
+        [t.payment.amountPaidLabel, p.sent.amount != null ? formatEgp(p.sent.amount, locale) : ""],
+        [t.payment.payerLabel, p.sent.payerName ?? ""],
+      ].filter(([, val]) => val) as [string, string][])
+    : [];
 
   return (
     <Card className="border-violet p-6 sm:p-7" data-testid="payment-panel">
       {p.status === "in_review" && !replacing ? (
         <div className="flex items-start gap-3">
           <Hourglass aria-hidden className="mt-1 size-7 shrink-0 text-violet" />
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-2xl font-bold uppercase">{t.payment.inReviewTitle}</h2>
             <p className="mt-1 text-ink/80">{t.payment.inReviewBody}</p>
-            {p.receiptSentText ? <p className="mt-2 text-sm text-ink/70">{p.receiptSentText}</p> : null}
+            {p.receiptSentText ? <p className="mt-2 text-sm text-ink/70">{fmt(t.payment.receiptSent, { time: p.receiptSentText })}</p> : null}
             <p className="mt-3 text-sm">
               {t.payment.orderFor}: <span className="font-semibold">{p.orderText}</span> ·{" "}
               <span className="ltr-iso font-semibold">{amountText}</span>
             </p>
+            {sentRows.length ? (
+              <div className="mt-3 rounded-xl border-2 border-dashed border-ink/30 p-3" data-testid="payment-sent">
+                <p className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.payment.youSent}</p>
+                <dl className="mt-1 space-y-1 text-sm">
+                  {sentRows.map(([k, val]) => (
+                    <div key={k} className="flex flex-wrap justify-between gap-x-3">
+                      <dt className="text-ink/70">{k}</dt>
+                      <dd className="ltr-iso break-all font-semibold" dir="auto">
+                        {val}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            ) : null}
             <Button type="button" variant="ghost" size="sm" className="mt-3 -ms-3" onClick={() => setReplacing(true)}>
               <ImageUp aria-hidden />
               {t.payment.replace}
@@ -185,20 +315,33 @@ export function PaymentPanel(p: PaymentPanelProps) {
         </div>
       ) : (
         <>
-          <h2 className="font-display text-3xl font-bold uppercase">
-            {p.reviewNote && p.status === "awaiting_payment" ? t.payment.rejectedTitle : t.payment.title}
+          <h2 className="font-display text-3xl font-bold uppercase" data-testid="payment-title">
+            {sentBack ? t.payment.reasonTitles[reason && reason !== "duplicate" ? reason : "other"] : t.payment.title}
           </h2>
-          {p.reviewNote && p.status === "awaiting_payment" ? (
-            <Alert tone="warning" className="mt-3">
-              {fmt(t.payment.rejectedNote, { note: p.reviewNote })}
-            </Alert>
+          {sentBack ? (
+            <div className="mt-3" data-testid="payment-reason">
+              <Alert tone="warning">
+              {reason && reason !== "duplicate" && reason !== "other" && (reason !== "amount_short" || short) ? (
+                <p>
+                  {fmt(t.payment.reasons[reason], {
+                    reference: p.sent?.reference ?? "",
+                    amount: amountText,
+                    received: short ? formatEgp(p.verifiedAmount!, locale) : "",
+                    remaining: dueText,
+                  })}
+                </p>
+              ) : null}
+              {p.reviewNote ? <p className={cn(reason && reason !== "other" && "mt-1")}>{fmt(t.payment.rejectedNote, { note: p.reviewNote })}</p> : null}
+              {!p.reviewNote && (!reason || reason === "other" || reason === "duplicate") ? <p>{t.payment.reasons.other}</p> : null}
+              </Alert>
+            </div>
           ) : null}
 
           <div className="mt-4 flex flex-wrap items-end justify-between gap-4 rounded-2xl border-2 border-ink bg-blush-50 p-4">
             <div>
               <p className="font-display text-xs uppercase tracking-[0.2em] text-plum">{t.payment.amount}</p>
               <p className="ltr-iso font-display text-4xl font-bold tabular-nums" data-testid="payment-amount">
-                {amountText}
+                {dueText}
               </p>
               <p className="text-sm text-ink/75">{p.orderText}</p>
             </div>
@@ -219,7 +362,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
                 <Button asChild size="lg" className="w-full sm:w-auto">
                   <a href={p.instapay.link} target="_blank" rel="noopener noreferrer">
                     <ExternalLink aria-hidden />
-                    {fmt(t.payment.payNow, { amount: amountText })}
+                    {fmt(short ? t.payment.payRemaining : t.payment.payNow, { amount: dueText })}
                   </a>
                 </Button>
                 <p className="mt-2 text-sm text-ink/75">{t.payment.payNowHint}</p>
@@ -272,7 +415,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-blush font-display text-sm font-bold">
                   {i + 1}
                 </span>
-                <span className="pt-0.5">{fmt(step, { amount: amountText })}</span>
+                <span className="pt-0.5">{fmt(step, { amount: dueText })}</span>
               </li>
             ))}
           </ol>
@@ -281,7 +424,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
       )}
 
       {showUpload ? (
-        <form onSubmit={upload} className="mt-6 space-y-4 border-t-2 border-dashed border-ink pt-5" noValidate>
+        <form onSubmit={upload} className="mt-6 space-y-4 border-t-2 border-dashed border-ink pt-5" noValidate data-testid="receipt-form">
           <div>
             <p className="font-display text-base font-medium uppercase tracking-wide" id={`${id}-label`}>
               {t.payment.uploadLabel}
@@ -316,16 +459,81 @@ export function PaymentPanel(p: PaymentPanelProps) {
             ) : null}
             <FieldError id={`${id}-error`} message={error ?? undefined} />
           </div>
-          <Field id={`${id}-note`} label={t.payment.noteLabel} hint={t.payment.noteHint}>
-            <Input
-              id={`${id}-note`}
-              value={note}
-              maxLength={200}
-              onChange={(e) => setNote(e.target.value)}
-              aria-describedby={`${id}-note-hint`}
-              dir="auto"
-            />
-          </Field>
+
+          <fieldset className="space-y-4">
+            <legend className="font-display text-base font-medium uppercase tracking-wide">{t.payment.detailsTitle}</legend>
+            <p className="-mt-2 text-sm text-ink/70">{t.payment.detailsIntro}</p>
+            <div>
+              <Field id={`${id}-reference`} label={t.payment.referenceLabel} hint={t.payment.referenceHint} error={errorFor("reference")}>
+                <Input
+                  id={`${id}-reference`}
+                  value={fields.reference}
+                  onChange={set("reference")}
+                  maxLength={40}
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  dir="ltr"
+                  className="ltr-iso font-mono uppercase tracking-wider"
+                  aria-invalid={Boolean(fieldErrors.reference)}
+                  aria-describedby={fieldErrors.reference ? `${id}-reference-error` : `${id}-reference-hint`}
+                  data-testid="receipt-reference"
+                />
+              </Field>
+              <ReferenceGuide t={t} amountText={dueText} />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                id={`${id}-amount`}
+                label={t.payment.amountPaidLabel}
+                error={errorFor("amount")}
+              >
+                <Input
+                  id={`${id}-amount`}
+                  value={fields.amount}
+                  onChange={set("amount")}
+                  inputMode="numeric"
+                  maxLength={8}
+                  dir="ltr"
+                  className="ltr-iso tabular-nums"
+                  aria-invalid={Boolean(fieldErrors.amount)}
+                  aria-describedby={fieldErrors.amount ? `${id}-amount-error` : amountLow ? `${id}-amount-low` : undefined}
+                  data-testid="receipt-amount"
+                />
+              </Field>
+              <Field id={`${id}-payerName`} label={t.payment.payerLabel} hint={t.payment.payerHint} error={errorFor("payerName")}>
+                <Input
+                  id={`${id}-payerName`}
+                  value={fields.payerName}
+                  onChange={set("payerName")}
+                  maxLength={120}
+                  autoComplete="name"
+                  dir="auto"
+                  aria-invalid={Boolean(fieldErrors.payerName)}
+                  aria-describedby={fieldErrors.payerName ? `${id}-payerName-error` : `${id}-payerName-hint`}
+                  data-testid="receipt-payer"
+                />
+              </Field>
+            </div>
+            {amountLow && !fieldErrors.amount ? (
+              <p id={`${id}-amount-low`} className="-mt-2 flex items-start gap-1.5 text-sm font-semibold text-warning" role="status">
+                <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+                {fmt(t.payment.amountLow, { amount: dueText })}
+              </p>
+            ) : null}
+            <Field id={`${id}-payerAccount`} label={t.payment.payerAccountLabel} hint={t.payment.payerAccountHint} error={errorFor("payerAccount")}>
+              <Input
+                id={`${id}-payerAccount`}
+                value={fields.payerAccount}
+                onChange={set("payerAccount")}
+                maxLength={120}
+                dir="ltr"
+                className="ltr-iso"
+                aria-describedby={`${id}-payerAccount-hint`}
+              />
+            </Field>
+          </fieldset>
+
           <div className="flex flex-wrap gap-3">
             <Button type="submit" variant="dark" disabled={busy} data-testid="receipt-submit">
               <Upload aria-hidden />

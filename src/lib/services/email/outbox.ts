@@ -185,7 +185,8 @@ async function buildMessage(row: OutboxRow) {
     const orderId = ticket.registrations?.order_id;
     if (!orderId) return null;
     const [{ data: order }, { data: settings }] = await Promise.all([
-      db.from("orders").select("amount_egp, status, hold_expires_at, review_note").eq("id", orderId).maybeSingle(),
+      // "*": works before and after the payment checks columns (15 Dec upgrade).
+      db.from("orders").select("*").eq("id", orderId).maybeSingle(),
       // "*": works before and after payment_link was added (13 Dec upgrade).
       db.from("payment_settings").select("*").maybeSingle(),
     ]);
@@ -207,6 +208,7 @@ async function buildMessage(row: OutboxRow) {
       orderText,
       holdText: order.hold_expires_at ? formatDateTime(order.hold_expires_at as string, row.locale) : null,
       note: row.kind === "payment_rejected" ? ((order.review_note as string | null) ?? null) : null,
+      ...(row.kind === "payment_rejected" ? rejectionDetails(order, row.locale) : {}),
       instapay: (settings?.instapay_address as string | null | undefined) ?? null,
       payLink: (settings?.payment_link as string | null | undefined) ?? null,
       dashboardUrl,
@@ -310,4 +312,20 @@ export async function processOutbox(limit = 20): Promise<WorkerReport> {
     }
   }
   return { configured: true, claimed: rows.length, sent, failed };
+}
+
+/** Reason, reference and amounts for a "please send a new receipt" email. */
+export function rejectionDetails(order: Record<string, unknown>, locale: Locale) {
+  const reasons = ["not_found", "amount_short", "unreadable", "wrong_account", "other"] as const;
+  const reason = reasons.find((r) => r === order.review_reason) ?? null;
+  const amount = typeof order.amount_egp === "number" ? order.amount_egp : null;
+  const received = typeof order.verified_amount_egp === "number" ? order.verified_amount_egp : null;
+  const short = reason === "amount_short" && amount !== null && received !== null && received < amount;
+  return {
+    // Without the amounts the short-payment text can't be filled: fall back to the note.
+    reason: reason === "amount_short" && !short ? ("other" as const) : reason,
+    reference: typeof order.instapay_reference === "string" ? order.instapay_reference : null,
+    receivedText: short ? formatEgp(received!, locale) : null,
+    remainingText: short ? formatEgp(amount! - received!, locale) : null,
+  };
 }

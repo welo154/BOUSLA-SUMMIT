@@ -106,6 +106,7 @@ See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTIO
 2. **Apply the schema**: paste `supabase/setup.sql` (all migrations combined, one transaction) into **SQL Editor → New query → Run**. Alternatively `supabase link` + `supabase db push` with `supabase/migrations/`.
    - **Already set up before transportation was added?** Run only `supabase/migrations/20261208000100_transport.sql` in the SQL Editor (it adds the pickup points table, the transport answer on registrations and the 8 pickup points).
    - **Already set up before the workshop day and paid tickets (12 Dec 2026)?** Run `supabase/upgrade-2026-12-12.sql` in the SQL Editor right before deploying that version. It adds the workshop day (30 Jan 2027), the 7 faculties, the price list, orders with 48-hour seat holds, the private `payment-receipts` storage bucket and one QR for both days.
+   - **Already set up before the InstaPay payment checks (15 Dec 2026)?** Run `supabase/upgrade-2026-12-15-payment-checks.sql` right before deploying that version. It adds the reference number, amount and sender name to uploads, one booking per InstaPay reference, the upload history and the reviewer's check and reasons.
    - **Already set up before the InstaPay link (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-instapay-link.sql`. It adds the "Pay with InstaPay" link and saves the organisers' InstaPay details. Safe before or after deploying.
    - **Already have live bus tracking but not the tracker app?** Run `supabase/upgrade-2026-12-13-tracker-app.sql` right before deploying that version.
    - **Already set up before live bus tracking (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-bus-tracking.sql` in the SQL Editor right before deploying that version. It adds buses, their moderators and routes, the location trail and checkpoint map positions.
@@ -151,7 +152,7 @@ Before opening bookings:
 
 **Live bus tracking.** In **/admin/buses** (per day) add each bus, the email of its moderator (they must have signed in on the website once) and its checkpoints in pickup order, and paste each checkpoint's coordinates or map link (an empty one is filled in where the bus is when the moderator marks it reached). On the day the moderator opens **My bus** (`/staff/bus`, also in the installed app's menu), taps **Start sharing location**, keeps the page open (it keeps the screen awake; phones stop sending the location when the screen locks or another app is open), taps each checkpoint as the bus reaches it and **Arrived at the venue** at the end. The admin map (OpenStreetMap, no API key) refreshes every 10 seconds and flags buses whose signal is lost. **Reset trip** clears a rehearsal. For tracking that keeps going when the phone is locked, in another app or on a call, use **Tracker app** on a bus (or the card on My bus): it sets up the free Traccar Client app (Android/iPhone) with a one-tap link or QR code. The app sends to `/api/track` with the bus's secret token as its device identifier (only a hash is stored; making a new link cancels the old one). The moderator still taps checkpoints on My bus.
 
-**Payments.** A student books, sees the amount and the InstaPay details, pays, and uploads a screenshot. Their seat is held meanwhile. In **/admin/payments → Receipts to check**, open the receipt, check the amount and name, then **Approve** (the QR ticket is issued and emailed), **Ask for a new receipt** (with a note; the student gets a fresh hold), or **Cancel**. Unpaid holds expire and release their seats. A student with one day can add the other later and pays the difference; it goes on the same QR.
+**Payments.** A student books, sees the amount and the InstaPay details, pays, and uploads a screenshot with the InstaPay **reference number**, the amount sent and the sender's name (often a parent). Their seat is held meanwhile. A screenshot can be edited, so it is never the proof on its own: in **/admin/payments → Checking payment**, search the InstaPay account for the student's reference, then **Approve payment** by typing the amount received and the last 4 characters of the reference *as the account shows them*; a mismatch blocks the approval. **Send back** with a reason (transfer not found, amount short, screenshot unreadable, paid to another account, other); the student sees what to do and gets a fresh hold, and for a short payment they pay only the rest. **Duplicate or fake** cancels the booking. A reference can pay for one live booking only, every uploaded screenshot is kept, and the card warns about references or identical screenshots seen on other bookings. Search also finds InstaPay references. Unpaid holds expire and release their seats. A student with one day can add the other later and pays the difference; it goes on the same QR.
 
 Then go to **/admin/settings** and, for each day, set the capacity, open registration, and optionally the time (check "Time of day is confirmed"), map link, contact details and check-in window. Times are entered in **Africa/Cairo** time. Capacity can't be lowered below seats already allocated.
 
@@ -280,9 +281,9 @@ npm run build
 | --- | --- |
 | ESLint | pass |
 | TypeScript (strict) | pass |
-| Unit tests (Vitest) | 30 passed |
-| DB tests (Vitest + PostgreSQL 16) | 44 passed |
-| E2E (Playwright, Chromium) | 46 passed |
+| Unit tests (Vitest) | 144 passed |
+| DB tests (Vitest + PostgreSQL 16) | 93 passed |
+| E2E (Playwright, Chromium) | 105 passed |
 | Production build | pass; `/dev/*` harness routes return 404 in production; no server secrets in client bundles |
 
 What these cover:

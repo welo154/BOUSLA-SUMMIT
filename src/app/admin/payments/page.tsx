@@ -11,12 +11,14 @@ import { getI18n } from "@/lib/i18n/server";
 import { authorize } from "@/lib/services/auth";
 import {
   bookingSchemaReady,
+  getPaymentChecks,
   getPaymentSettings,
   getPaymentStats,
   listOrders,
   listPackages,
   type OrderRow,
 } from "@/lib/services/booking";
+import { formatEgp } from "@/lib/pricing";
 import { orderFilterSchema } from "@/lib/validation";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +41,8 @@ const TABS: (OrderStatus | "all")[] = ["in_review", "awaiting_payment", "paid", 
 
 export default async function PaymentsPage(props: PageProps<"/admin/payments">) {
   // Defence in depth: the admin layout checks too, but pages render alongside it.
-  if (!(await authorize("admin"))) return null;
+  const viewer = await authorize("admin");
+  if (!viewer) return null;
   const { locale, t } = await getI18n();
   const p = t.admin.paymentsPage;
   if (!(await bookingSchemaReady())) return <Alert tone="warning">{p.schemaMissing}</Alert>;
@@ -51,29 +54,62 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
   const filters = orderFilterSchema.parse({ ...raw, status: tab === "all" ? undefined : tab });
 
   const [{ rows, total, pages }, stats, settings, packages] = await Promise.all([
-    listOrders(filters),
+    listOrders(filters, viewer.user.id),
     getPaymentStats(),
     getPaymentSettings(),
     listPackages(),
   ]);
 
-  const orders: ReviewOrder[] = rows.map((o) => ({
-    id: o.order_id,
-    status: o.status,
-    amount: o.amount_egp,
-    daysText: daysText(o, t),
-    fullName: o.full_name,
-    email: o.email,
-    phone: o.phone,
-    school: o.school_name,
-    reference: o.reference,
-    bookedText: formatDateTime(o.created_at, locale),
-    holdText: o.hold_expires_at ? formatDateTime(o.hold_expires_at, locale) : null,
-    receiptText: o.receipt_uploaded_at ? fmt(t.payment.receiptSent, { time: formatDateTime(o.receipt_uploaded_at, locale) }) : null,
-    hasReceipt: Boolean(o.receipt_path),
-    payerNote: o.payer_note,
-    reviewNote: o.review_note,
-  }));
+  const checks = await getPaymentChecks(viewer.user.id, rows.map((o) => o.order_id));
+  const orders: ReviewOrder[] = rows.map((o) => {
+    const c = checks.get(o.order_id);
+    // A top-up after a short payment: what arrived earlier counts towards the total.
+    const topUp = c?.review_reason === "amount_short" && c.verified_amount_egp ? c.verified_amount_egp : null;
+    const expected = o.amount_egp - (topUp ?? 0);
+    const warnings: string[] = [];
+    if (c) {
+      if (c.reference_used_by > 0) warnings.push(fmt(p.warnings.referenceUsed, { count: c.reference_used_by }));
+      if (c.same_image_orders > 0) warnings.push(fmt(p.warnings.sameImage, { count: c.same_image_orders }));
+      if (c.paid_amount_egp != null && c.paid_amount_egp < expected)
+        warnings.push(fmt(p.warnings.amountLow, { paid: formatEgp(c.paid_amount_egp, locale), amount: formatEgp(expected, locale) }));
+      if (o.receipt_path && !c.instapay_reference) warnings.push(p.warnings.noReference);
+    }
+    return {
+      id: o.order_id,
+      status: o.status,
+      amount: o.amount_egp,
+      daysText: daysText(o, t),
+      fullName: o.full_name,
+      email: o.email,
+      phone: o.phone,
+      school: o.school_name,
+      reference: o.reference,
+      bookedText: formatDateTime(o.created_at, locale),
+      holdText: o.hold_expires_at ? formatDateTime(o.hold_expires_at, locale) : null,
+      receiptText: o.receipt_uploaded_at ? fmt(t.payment.receiptSent, { time: formatDateTime(o.receipt_uploaded_at, locale) }) : null,
+      hasReceipt: Boolean(o.receipt_path),
+      payerNote: o.payer_note,
+      reviewNote: o.review_note,
+      instapayReference: c?.instapay_reference ?? null,
+      paidAmount: c?.paid_amount_egp ?? null,
+      payerName: c?.payer_name ?? null,
+      payerAccount: c?.payer_account ?? null,
+      reviewReason: c?.review_reason ?? null,
+      topUpReceived: o.status === "in_review" ? topUp : null,
+      warnings,
+      history: (c?.receipts ?? []).map((h) => ({
+        id: h.id,
+        current: h.current,
+        text: [
+          fmt(p.historyItem, { time: formatDateTime(h.created_at, locale) }),
+          h.reference,
+          h.amount != null ? formatEgp(h.amount, locale) : null,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    };
+  });
   const count = (s: OrderStatus | "all") =>
     !stats ? null : s === "in_review" ? stats.in_review : s === "awaiting_payment" ? stats.awaiting_payment : s === "paid" ? stats.paid : null;
 

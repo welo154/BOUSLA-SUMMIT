@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, packagePrice, type TicketPackage } from "@/lib/pricing";
 import { renderPaymentEmail, renderTicketEmail } from "@/lib/services/email/templates";
-import { bookingSchemaFor, orderReviewSchema, paymentSettingsSchema, profileUpdateSchema, scanRequestSchema, studentFilterSchema, transportChoiceSchema } from "@/lib/validation";
+import {
+  bookingSchemaFor,
+  orderReviewSchema,
+  paymentProofSchema,
+  paymentSettingsSchema,
+  profileUpdateSchema,
+  scanRequestSchema,
+  studentFilterSchema,
+  transportChoiceSchema,
+} from "@/lib/validation";
 
 const P = (code: string, s: number, sb: number, w: number, wb: number, price: number): TicketPackage => ({
   code,
@@ -138,11 +147,33 @@ describe("booking validation", () => {
     expect(issues(s, { ...base, wantSummit: true, summitBus: "no", certificateType: "french" })).toContain("certificateType:required");
   });
 
-  it("requires a note when sending a receipt back", () => {
+  it("asks for a reason when sending a payment back, and the account check when approving", () => {
     const id = "0b9f3d1c-6a3e-4b4e-9b8e-2f3c4d5e6f70";
-    expect(orderReviewSchema.safeParse({ orderId: id, action: "reject" }).success).toBe(false);
-    expect(orderReviewSchema.safeParse({ orderId: id, action: "reject", note: "Amount is 250, not 300" }).success).toBe(true);
-    expect(orderReviewSchema.safeParse({ orderId: id, action: "approve" }).success).toBe(true);
+    const ok = (v: object) => orderReviewSchema.safeParse({ orderId: id, ...v }).success;
+    expect(ok({ action: "reject" })).toBe(false);
+    expect(ok({ action: "reject", reason: "duplicate" })).toBe(false);
+    expect(ok({ action: "reject", reason: "not_found" })).toBe(true);
+    expect(ok({ action: "reject", reason: "other" })).toBe(false);
+    expect(ok({ action: "reject", reason: "other", note: "Amount is 250, not 300" })).toBe(true);
+    expect(ok({ action: "reject", reason: "amount_short" })).toBe(false);
+    expect(ok({ action: "reject", reason: "amount_short", checkAmount: "200" })).toBe(true);
+    expect(ok({ action: "approve" })).toBe(false);
+    expect(ok({ action: "approve", checkAmount: "300", checkTail: "ab12" })).toBe(true);
+    expect(ok({ action: "approve", checkAmount: "٣٠٠", checkTail: "AB1" })).toBe(false);
+    const parsed = orderReviewSchema.parse({ orderId: id, action: "approve", checkAmount: "٣٠٠", checkTail: " ab ١٢" });
+    expect(parsed).toMatchObject({ checkAmount: 300, checkTail: "AB12" });
+    expect(ok({ action: "cancel", reason: "duplicate" })).toBe(true);
+  });
+
+  it("normalises the student's transfer details (Arabic digits, spaces, case)", () => {
+    const r = paymentProofSchema.safeParse({ reference: " ab-12 ٣٤ 56cd ", amount: "٣٠٠", payerName: "  أحمد علي ", payerAccount: "" });
+    expect(r.success).toBe(true);
+    expect(r.data).toEqual({ reference: "AB123456CD", amount: 300, payerName: "أحمد علي", payerAccount: null });
+    const bad = paymentProofSchema.safeParse({ reference: "12", amount: "abc", payerName: "x" });
+    expect(bad.success).toBe(false);
+    const codes = Object.fromEntries(bad.error!.issues.map((i) => [String(i.path[0]), i.message]));
+    expect(codes).toEqual({ reference: "invalid_reference", amount: "invalid_amount", payerName: "payer_required" });
+    expect(paymentProofSchema.safeParse({ reference: "", amount: "300", payerName: "Mona" }).error!.issues[0].message).toBe("reference_required");
   });
 
   it("lets the scanner name the day and nothing else", () => {
@@ -196,6 +227,18 @@ describe("emails", () => {
     expect(withLink.html).toContain("Pay EGP 300 with InstaPay");
     expect(withLink.text).toContain("Pay EGP 300 with InstaPay: https://ipn.eg/S/bousla.tajan/instapay/65XG5c");
     expect(renderPaymentEmail({ ...base, kind: "payment_pending", payLink: "javascript:alert(1)" }).html).not.toContain("javascript:");
+    const short = renderPaymentEmail({
+      ...base,
+      kind: "payment_rejected",
+      reason: "amount_short",
+      receivedText: "EGP 200",
+      remainingText: "EGP 100",
+      payLink: "https://ipn.eg/S/bousla.tajan/instapay/65XG5c",
+    });
+    expect(short.html).toContain("We received EGP 200 of EGP 300");
+    expect(short.html).toContain("Pay EGP 100 with InstaPay");
+    const notFound = renderPaymentEmail({ ...base, kind: "payment_rejected", reason: "not_found", reference: "AB12CD34" });
+    expect(notFound.text).toContain("reference AB12CD34");
     const rejected = renderPaymentEmail({ ...base, kind: "payment_rejected", note: "<b>Wrong amount</b>" });
     expect(rejected.html).toContain("&lt;b&gt;Wrong amount&lt;/b&gt;");
     expect(rejected.text).toContain("From the organisers: <b>Wrong amount</b>");

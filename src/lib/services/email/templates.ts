@@ -236,6 +236,13 @@ export interface PaymentEmailData {
   holdText: string | null;
   /** The organisers' note (payment_rejected). */
   note?: string | null;
+  /** Why the payment was sent back (payment_rejected); replaces the generic intro. */
+  reason?: "not_found" | "amount_short" | "unreadable" | "wrong_account" | "other" | null;
+  /** The reference number the student gave ("not_found"). */
+  reference?: string | null;
+  /** What arrived and what is left to pay, formatted ("amount_short"). */
+  receivedText?: string | null;
+  remainingText?: string | null;
   instapay?: string | null;
   /** InstaPay "pay me" link (https only). */
   payLink?: string | null;
@@ -258,6 +265,14 @@ const payCopy = {
     payNow: "Pay {amount} with InstaPay",
     after: "We check receipts by hand, usually within a day, and email you your QR ticket.",
     ignore: "If you didn’t book with Bousla, you can ignore this email.",
+    reasons: {
+      not_found:
+        "We couldn’t find a transfer with reference {reference} in our InstaPay account. Check the reference number on your InstaPay success screen and send it again.",
+      amount_short: "We received {received} of {amount}. Please send the remaining {remaining} by InstaPay, then upload a screenshot of the new transfer.",
+      unreadable: "We couldn’t read your screenshot. Please upload a clear, full screenshot of the InstaPay success screen.",
+      wrong_account: "Your transfer didn’t reach our InstaPay account. Please send {amount} to the account below and upload the new screenshot.",
+      other: "We couldn’t confirm your payment yet. Please check the note below and upload a new screenshot.",
+    },
   },
   ar: {
     subjectPending: "أكمل حجزك في بوصلة — ادفع {amount}",
@@ -274,6 +289,13 @@ const payCopy = {
     payNow: "ادفع {amount} عبر إنستاباي",
     after: "نراجع الإيصالات يدويًا، عادةً خلال يوم، ونرسل لك تذكرتك بكود QR.",
     ignore: "إذا لم تحجز في بوصلة، يمكنك تجاهل هذه الرسالة.",
+    reasons: {
+      not_found: "لم نجد تحويلًا برقم المرجع {reference} في حساب إنستاباي الخاص بنا. راجع رقم المرجع في شاشة نجاح التحويل وأرسله مرة أخرى.",
+      amount_short: "وصلنا {received} من {amount}. من فضلك حوّل المبلغ المتبقي {remaining} عبر إنستاباي، ثم ارفع صورة التحويل الجديد.",
+      unreadable: "لم نتمكن من قراءة الصورة. من فضلك ارفع صورة واضحة وكاملة لشاشة نجاح التحويل في إنستاباي.",
+      wrong_account: "تحويلك لم يصل إلى حساب إنستاباي الخاص بنا. من فضلك حوّل {amount} إلى الحساب الموضح بالأسفل وارفع صورة التحويل الجديد.",
+      other: "لم نتمكن من تأكيد الدفع بعد. راجع الملاحظة بالأسفل وارفع صورة جديدة.",
+    },
   },
 } as const;
 
@@ -284,10 +306,19 @@ export function renderPaymentEmail(d: PaymentEmailData): { subject: string; html
   const dir = d.locale === "ar" ? "rtl" : "ltr";
   const align = d.locale === "ar" ? "right" : "left";
   const font = "'Oswald','Arial Narrow',Arial,sans-serif";
-  const vars = { name: d.name, amount: d.amountText };
+  const vars = {
+    name: d.name,
+    amount: d.amountText,
+    reference: d.reference ?? "",
+    received: d.receivedText ?? "",
+    remaining: d.remainingText ?? "",
+  };
+  const reason = d.kind === "payment_rejected" && d.reason ? d.reason : null;
   const subject = fill(d.kind === "payment_rejected" ? c.subjectRejected : c.subjectPending, vars);
   const payLink = d.payLink && /^https:\/\/[^\s"'<>]+$/.test(d.payLink) ? d.payLink : null;
-  const intro = fill(d.kind === "payment_rejected" ? c.rejected : c.pending, vars);
+  const intro = fill(reason ? c.reasons[reason] : d.kind === "payment_rejected" ? c.rejected : c.pending, vars);
+  // A short payment: the button pays what is left.
+  const payVars = reason === "amount_short" && d.remainingText ? { ...vars, amount: d.remainingText } : vars;
   const rows: [string, string][] = [
     [c.booking, d.orderText],
     [c.amount, d.amountText],
@@ -321,7 +352,7 @@ ${rows.map(([k, v], i) => `${i ? '<div style="height:8px;"></div>' : ""}${label(
 ${
     payLink
       ? `<p style="margin:24px 0 0;text-align:center;">
-<a href="${esc(payLink)}" style="display:inline-block;background:#1a0066;color:#ffbcff;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(fill(c.payNow, vars))}</a>
+<a href="${esc(payLink)}" style="display:inline-block;background:#1a0066;color:#ffbcff;border:3px solid #1a0066;border-radius:999px;padding:14px 26px;font-family:${font};font-weight:700;font-size:18px;text-decoration:none;text-transform:uppercase;">${esc(fill(c.payNow, payVars))}</a>
 </p>`
       : ""
   }
@@ -342,7 +373,7 @@ ${
     "",
     ...rows.map(([k, v]) => `${k}: ${v}`),
     "",
-    ...(payLink ? [`${fill(c.payNow, vars)}: ${payLink}`] : []),
+    ...(payLink ? [`${fill(c.payNow, payVars)}: ${payLink}`] : []),
     `${c.cta}: ${d.dashboardUrl}`,
     c.after,
     "",

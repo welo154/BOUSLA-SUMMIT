@@ -199,6 +199,14 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           holdText={openOrder.hold_expires_at ? formatDateTime(openOrder.hold_expires_at, locale) : null}
           receiptSentText={openOrder.receipt_uploaded_at ? formatDateTime(openOrder.receipt_uploaded_at, locale) : null}
           reviewNote={openOrder.review_note}
+          reviewReason={openOrder.review_reason}
+          verifiedAmount={openOrder.verified_amount_egp}
+          sent={{
+            reference: openOrder.instapay_reference,
+            amount: openOrder.paid_amount_egp,
+            payerName: openOrder.payer_name,
+            payerAccount: openOrder.payer_account,
+          }}
           instapay={instapay}
         />
       ) : null}

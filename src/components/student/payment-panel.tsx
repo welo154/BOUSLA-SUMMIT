@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
-import { Field, FieldError, Input } from "@/components/ui/form-controls";
+import { FieldError } from "@/components/ui/form-controls";
 import { RECEIPT_MAX_BYTES, type Locale, type OrderStatus } from "@/lib/constants";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { formatEgp } from "@/lib/pricing";
@@ -102,7 +102,6 @@ export function PaymentPanel(p: PaymentPanelProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
@@ -134,7 +133,6 @@ export function PaymentPanel(p: PaymentPanelProps) {
       }
       const body = new FormData();
       body.set("file", blob, "receipt");
-      if (note.trim()) body.set("note", note.trim());
       const res = await fetch("/api/receipts", { method: "POST", body });
       const data = (await res.json().catch(() => ({}))) as { outcome?: string };
       if (data.outcome === "submitted") {
@@ -172,7 +170,7 @@ export function PaymentPanel(p: PaymentPanelProps) {
           <div>
             <h2 className="font-display text-2xl font-bold uppercase">{t.payment.inReviewTitle}</h2>
             <p className="mt-1 text-ink/80">{t.payment.inReviewBody}</p>
-            {p.receiptSentText ? <p className="mt-2 text-sm text-ink/70">{p.receiptSentText}</p> : null}
+            {p.receiptSentText ? <p className="mt-2 text-sm text-ink/70">{fmt(t.payment.receiptSent, { time: p.receiptSentText })}</p> : null}
             <p className="mt-3 text-sm">
               {t.payment.orderFor}: <span className="font-semibold">{p.orderText}</span> ·{" "}
               <span className="ltr-iso font-semibold">{amountText}</span>
@@ -316,16 +314,6 @@ export function PaymentPanel(p: PaymentPanelProps) {
             ) : null}
             <FieldError id={`${id}-error`} message={error ?? undefined} />
           </div>
-          <Field id={`${id}-note`} label={t.payment.noteLabel} hint={t.payment.noteHint}>
-            <Input
-              id={`${id}-note`}
-              value={note}
-              maxLength={200}
-              onChange={(e) => setNote(e.target.value)}
-              aria-describedby={`${id}-note-hint`}
-              dir="auto"
-            />
-          </Field>
           <div className="flex flex-wrap gap-3">
             <Button type="submit" variant="dark" disabled={busy} data-testid="receipt-submit">
               <Upload aria-hidden />

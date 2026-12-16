@@ -375,8 +375,6 @@ export const en = {
     uploadHint: "A screenshot of the InstaPay confirmation (JPG or PNG).",
     chooseFile: "Choose screenshot",
     changeFile: "Choose another",
-    noteLabel: "Paid from (optional)",
-    noteHint: "The name or number you paid from, so we can match your transfer.",
     upload: "Send receipt",
     uploading: "Sending…",
     uploaded: "Receipt received. We’ll email you when your payment is confirmed.",
@@ -400,8 +398,8 @@ export const en = {
     addDayCta: "Add this day",
     statuses: {
       awaiting_payment: "Waiting for payment",
-      in_review: "Checking receipt",
-      paid: "Paid",
+      in_review: "Needs approval",
+      paid: "Approved",
       expired: "Expired",
       cancelled: "Cancelled",
     },
@@ -965,7 +963,8 @@ export const en = {
       schemaMissing: "Database update needed: run supabase/migrations/20261208000100_transport.sql in the Supabase SQL Editor. Until then the transport question is hidden and registration works without it.",
     },
     paymentsPage: {
-      intro: "Students pay by InstaPay and upload a screenshot. Check the amount and the name, then approve to issue their QR ticket.",
+      intro:
+        "Students pay by InstaPay and upload a screenshot. Compare it with the incoming transfers in the Summit InstaPay account (amount, name and time), then approve: the student’s QR ticket appears on their dashboard and is emailed to them.",
       all: "All",
       search: "Search name, email, phone or reference",
       empty: "No bookings match.",

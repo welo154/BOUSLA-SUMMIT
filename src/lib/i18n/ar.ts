@@ -377,8 +377,6 @@ export const ar: Dictionary = {
     uploadHint: "لقطة شاشة لتأكيد InstaPay (JPG أو PNG).",
     chooseFile: "اختر لقطة الشاشة",
     changeFile: "اختر صورة أخرى",
-    noteLabel: "حوّلت من (اختياري)",
-    noteHint: "الاسم أو الرقم الذي حوّلت منه، لنطابق التحويل.",
     upload: "أرسل الإيصال",
     uploading: "جارٍ الإرسال…",
     uploaded: "وصلنا الإيصال. سنرسل لك بريدًا عند تأكيد الدفع.",
@@ -402,8 +400,8 @@ export const ar: Dictionary = {
     addDayCta: "أضف هذا اليوم",
     statuses: {
       awaiting_payment: "في انتظار الدفع",
-      in_review: "مراجعة الإيصال",
-      paid: "مدفوع",
+      in_review: "بانتظار الموافقة",
+      paid: "تمت الموافقة",
       expired: "منتهي",
       cancelled: "ملغي",
     },
@@ -967,7 +965,7 @@ export const ar: Dictionary = {
       schemaMissing: "يلزم تحديث قاعدة البيانات: شغّل الملف supabase/migrations/20261208000100_transport.sql في محرر SQL في Supabase. حتى ذلك الحين يكون سؤال المواصلات مخفيًا ويعمل التسجيل بدونه.",
     },
     paymentsPage: {
-      intro: "يدفع الطلاب عبر InstaPay ويرفعون لقطة شاشة. راجع المبلغ والاسم، ثم وافق لإصدار تذكرة QR.",
+      intro: "يدفع الطلاب عبر InstaPay ويرفعون لقطة شاشة. قارنها بالتحويلات الواردة في حساب InstaPay الخاص بالقمة (المبلغ والاسم والوقت)، ثم وافق: تظهر تذكرة الطالب بكود QR في صفحته وتُرسل له بالبريد.",
       all: "الكل",
       search: "ابحث بالاسم أو البريد أو الهاتف أو رقم التذكرة",
       empty: "لا توجد حجوزات مطابقة.",

@@ -4,13 +4,13 @@ import type { DaySelection, TicketPackage } from "@/lib/pricing";
 import type { BookingOptions } from "@/lib/validation";
 import { getHeldDays, heldSelection, listFaculties, listPackages, type Faculty, type HeldDay } from "./booking";
 import { computeRegistrationState, getEventDays, getPublicRemaining, type EventRow, type RegistrationState } from "./events";
-import { listTransportPoints, type TransportPoint } from "./transport";
+import { getPointSeats, listTransportPoints, seatsLeft, type TransportPoint } from "./transport";
 
 export interface DayContext {
   day: Day;
   event: EventRow;
   state: RegistrationState;
-  points: TransportPoint[];
+  points: (TransportPoint & { seatsLeft: number | null })[];
   /** The student already holds this day (paid, free, or waiting for payment). */
   held: HeldDay | null;
   /** Can be added in this booking. */
@@ -40,7 +40,12 @@ export async function getBookingContext(userId: string | null): Promise<BookingC
   for (const day of ["workshop", "summit"] as const) {
     const event = events[day];
     if (!event) continue;
-    const [remaining, points] = await Promise.all([getPublicRemaining(event.id), listTransportPoints(event.id)]);
+    const [remaining, list, taken] = await Promise.all([
+      getPublicRemaining(event.id),
+      listTransportPoints(event.id),
+      getPointSeats(event.id),
+    ]);
+    const points = list.map((p) => ({ ...p, seatsLeft: seatsLeft(p, taken) }));
     const state = computeRegistrationState(event, remaining);
     // A registration cancelled because its payment expired doesn't count.
     const h = held.find((x) => x.day === day && x.status !== "cancelled" && x.status !== "revoked") ?? null;

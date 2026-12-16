@@ -14,6 +14,8 @@ export interface TransportPoint {
   pickup_time: string | null;
   sort_order: number;
   is_active: boolean;
+  /** Seats at this point; null = no limit (or before the 15 Dec upgrade). */
+  seat_limit: number | null;
 }
 
 export interface TransportSummary {
@@ -22,6 +24,10 @@ export interface TransportSummary {
   unanswered: number;
   /** Riders (active + checked-in tickets) per pickup point id. */
   points: Record<string, number>;
+  /** Riders who are parents (15 Dec upgrade). */
+  parents_on_bus?: number;
+  /** Seats held per point, including tickets waiting for payment (what seat limits count). */
+  held?: Record<string, number>;
 }
 
 /** The student's transport answer as stored on the registration. */
@@ -34,15 +40,35 @@ const POINT_COLUMNS = "id, name_en, name_ar, details_en, details_ar, pickup_time
 
 /** Pickup points of an event, in display order. Students only get active ones. */
 export const listTransportPoints = cache(async (eventId: string, includeHidden = false): Promise<TransportPoint[]> => {
-  let q = adminClient().from("transport_points").select(POINT_COLUMNS).eq("event_id", eventId);
-  if (!includeHidden) q = q.eq("is_active", true);
-  const { data, error } = await q.order("sort_order", { ascending: true }).order("name_en", { ascending: true });
+  const run = (columns: string) => {
+    let q = adminClient().from("transport_points").select(columns).eq("event_id", eventId);
+    if (!includeHidden) q = q.eq("is_active", true);
+    return q.order("sort_order", { ascending: true }).order("name_en", { ascending: true });
+  };
+  let { data, error } = await run(`${POINT_COLUMNS}, seat_limit`);
+  // 42703: seat_limit not added yet (upgrade-2026-12-15-parents-and-grades.sql).
+  if (error?.code === "42703") ({ data, error } = await run(POINT_COLUMNS));
   if (error) {
     log.error("transport.list_failed", { error: error.message });
     return [];
   }
-  return (data ?? []) as TransportPoint[];
+  return ((data ?? []) as unknown as Omit<TransportPoint, "seat_limit">[]).map((p) => ({ seat_limit: null, ...p }));
 });
+
+/** Seats taken at each active pickup point that has a seat limit (empty before the upgrade). */
+export const getPointSeats = cache(async (eventId: string): Promise<Record<string, number>> => {
+  const { data, error } = await adminClient().rpc("transport_point_seats", { p_event_id: eventId });
+  if (error) {
+    if (error.code !== "PGRST202" && error.code !== "42883") log.error("transport.seats_failed", { error: error.message });
+    return {};
+  }
+  return (data ?? {}) as Record<string, number>;
+});
+
+/** Seats left at a point (null = no limit). */
+export function seatsLeft(point: Pick<TransportPoint, "id" | "seat_limit">, taken: Record<string, number>): number | null {
+  return point.seat_limit === null ? null : Math.max(point.seat_limit - (taken[point.id] ?? 0), 0);
+}
 
 /**
  * False when the transport migration hasn't been applied to this database

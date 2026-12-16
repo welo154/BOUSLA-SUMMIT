@@ -1,6 +1,6 @@
 import "server-only";
 import QRCode from "qrcode";
-import type { CertificateType, SchoolYear, TicketStatus } from "@/lib/constants";
+import type { AttendeeType, CertificateType, SchoolYear, TicketStatus } from "@/lib/constants";
 import { RESEND_COOLDOWN_SECONDS } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { ticketKeys } from "@/lib/security/keys";
@@ -18,14 +18,29 @@ import { createUserClient } from "@/lib/supabase/server";
 export interface StudentProfile {
   full_name: string;
   email: string;
-  school_name: string;
-  school_year: SchoolYear;
+  /** Null for parents. */
+  school_name: string | null;
+  school_year: SchoolYear | null;
   governorate: string;
   phone: string | null;
   preferred_locale: "en" | "ar";
   marketing_opt_in: boolean;
   certificate_type?: CertificateType | null;
+  /** "student" until the 15 Dec upgrade adds parents. */
+  attendee_type: AttendeeType;
+  relation?: string | null;
+  child_name?: string | null;
+  child_school?: string | null;
+  child_grade?: string | null;
+  occupation?: string | null;
+  education_level?: string | null;
+  heard_from?: string | null;
+  interests?: string[] | null;
 }
+
+/** Parent columns of profiles (15 Dec upgrade). */
+export const PARENT_PROFILE_COLUMNS =
+  "attendee_type, relation, child_name, child_school, child_grade, occupation, education_level, heard_from, interests";
 
 export interface StudentTicket {
   id: string;
@@ -45,8 +60,14 @@ export async function getStudentDashboard(userId: string, eventId: string): Prom
   const supabase = await createUserClient();
   const PROFILE = "full_name, email, school_name, school_year, governorate, phone, preferred_locale, marketing_opt_in";
   const loadProfile = async () => {
+    const withParents = await supabase
+      .from("profiles")
+      .select(`${PROFILE}, certificate_type, ${PARENT_PROFILE_COLUMNS}`)
+      .eq("id", userId)
+      .maybeSingle();
+    if (withParents.error?.code !== "42703") return withParents;
+    // Before the parents upgrade (no attendee_type) or the workshop one (no certificate_type).
     const res = await supabase.from("profiles").select(`${PROFILE}, certificate_type`).eq("id", userId).maybeSingle();
-    // Before the workshop migration there is no certificate_type column.
     if (res.error?.code === "42703") return supabase.from("profiles").select(PROFILE).eq("id", userId).maybeSingle();
     return res;
   };
@@ -71,7 +92,8 @@ export async function getStudentDashboard(userId: string, eventId: string): Prom
       .maybeSingle();
     ticket = { ...(ticketRes.data as Omit<StudentTicket, "checked_in_at">), checked_in_at: checkIn?.checked_in_at ?? null };
   }
-  return { profile: (profileRes.data as StudentProfile | null) ?? null, ticket };
+  const profile = profileRes.data ? ({ attendee_type: "student", ...profileRes.data } as StudentProfile) : null;
+  return { profile, ticket };
 }
 
 export interface TicketQr {

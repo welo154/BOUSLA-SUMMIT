@@ -7,8 +7,58 @@ export const EVENT_TIME_ZONE = "Africa/Cairo";
 export const SCHOOL_YEARS = ["grade_9", "grade_10", "grade_11", "grade_12", "other"] as const;
 export type SchoolYear = (typeof SCHOOL_YEARS)[number];
 
-/** Grades students can pick when booking (both days are for grades 10–12). */
-export const BOOKING_SCHOOL_YEARS = ["grade_10", "grade_11", "grade_12"] as const satisfies readonly SchoolYear[];
+/** Grades students can pick when booking: the summit takes grades 9–12. */
+export const BOOKING_SCHOOL_YEARS = ["grade_9", "grade_10", "grade_11", "grade_12"] as const satisfies readonly SchoolYear[];
+
+/** Grades the workshop day takes (grade 9 can come to the summit only). */
+export const WORKSHOP_SCHOOL_YEARS = ["grade_10", "grade_11", "grade_12"] as const satisfies readonly SchoolYear[];
+
+export const workshopAllows = (year: string | null | undefined): boolean =>
+  !year || (WORKSHOP_SCHOOL_YEARS as readonly string[]).includes(year);
+
+/* Parents: who attends the summit with (or for) a student. */
+export const ATTENDEE_TYPES = ["student", "parent"] as const;
+export type AttendeeType = (typeof ATTENDEE_TYPES)[number];
+
+export const PARENT_RELATIONS = ["father", "mother", "guardian", "other"] as const;
+export type ParentRelation = (typeof PARENT_RELATIONS)[number];
+export const PARENT_RELATION_LABELS: Record<ParentRelation, { en: string; ar: string }> = {
+  father: { en: "Father", ar: "الأب" },
+  mother: { en: "Mother", ar: "الأم" },
+  guardian: { en: "Guardian", ar: "ولي الأمر" },
+  other: { en: "Other relative", ar: "قريب آخر" },
+};
+
+export const EDUCATION_LEVELS = ["secondary", "diploma", "bachelor", "postgraduate", "other"] as const;
+export type EducationLevel = (typeof EDUCATION_LEVELS)[number];
+export const EDUCATION_LEVEL_LABELS: Record<EducationLevel, { en: string; ar: string }> = {
+  secondary: { en: "Secondary school", ar: "ثانوي" },
+  diploma: { en: "Diploma", ar: "دبلوم" },
+  bachelor: { en: "Bachelor’s degree", ar: "بكالوريوس / ليسانس" },
+  postgraduate: { en: "Master’s or PhD", ar: "ماجستير أو دكتوراه" },
+  other: { en: "Other", ar: "أخرى" },
+};
+
+export const HEARD_FROM = ["social_media", "school", "friends_family", "search", "child", "other"] as const;
+export type HeardFrom = (typeof HEARD_FROM)[number];
+export const HEARD_FROM_LABELS: Record<HeardFrom, { en: string; ar: string }> = {
+  social_media: { en: "Social media", ar: "السوشيال ميديا" },
+  school: { en: "My child’s school", ar: "مدرسة ابني / ابنتي" },
+  friends_family: { en: "Friends or family", ar: "الأصدقاء أو العائلة" },
+  search: { en: "Google / web search", ar: "جوجل / البحث على الإنترنت" },
+  child: { en: "My child told me", ar: "ابني / ابنتي أخبرني" },
+  other: { en: "Other", ar: "أخرى" },
+};
+
+export const PARENT_INTERESTS = ["admissions", "fees", "majors", "careers", "study_abroad"] as const;
+export type ParentInterest = (typeof PARENT_INTERESTS)[number];
+export const PARENT_INTEREST_LABELS: Record<ParentInterest, { en: string; ar: string }> = {
+  admissions: { en: "University admissions", ar: "القبول بالجامعات" },
+  fees: { en: "Fees and scholarships", ar: "المصاريف والمنح" },
+  majors: { en: "Choosing a major", ar: "اختيار التخصص" },
+  careers: { en: "Careers and the job market", ar: "المسارات المهنية وسوق العمل" },
+  study_abroad: { en: "Studying abroad", ar: "الدراسة بالخارج" },
+};
 
 export const CERTIFICATE_TYPES = ["american", "igcse", "ib", "thanaweya_amma", "azhar"] as const;
 export type CertificateType = (typeof CERTIFICATE_TYPES)[number];

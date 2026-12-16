@@ -1,26 +1,27 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Bus, Check, CheckCircle2, Footprints, GraduationCap, MailCheck, MapPin, Ticket } from "lucide-react";
+import { Bus, Check, CheckCircle2, Footprints, GraduationCap, Lock, MailCheck, MapPin, Ticket, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
-import { bookAction, type BookActionResult } from "@/app/actions/student";
+import { bookAction, bookParentAction, type BookActionResult } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { Checkbox, Field, FieldError, Input, Select } from "@/components/ui/form-controls";
-import { BOOKING_SCHOOL_YEARS, type Day, type Locale } from "@/lib/constants";
+import { BOOKING_SCHOOL_YEARS, workshopAllows, type Day, type Locale } from "@/lib/constants";
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
 import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { z } from "zod";
-import { bookingSchemaFor, emailSchema, type BookingOptions } from "@/lib/validation";
+import { bookingSchemaFor, emailSchema, parentBookingSchemaFor, type BookingOptions } from "@/lib/validation";
+import { ParentFields, type ParentFormValues } from "./parent-fields";
 import { ProfileFields, type ProfileFormValues } from "./profile-fields";
 
-export type PickupOption = PickupPointLabel & { id: string };
+export type PickupOption = PickupPointLabel & { id: string; /** null = no seat limit */ seatsLeft?: number | null };
 
 /** One bookable (or not) day, as the form needs it. Serializable. */
 export interface BookingDay {
@@ -42,7 +43,7 @@ export interface FacultyOption {
   seatsLeft: number | null;
 }
 
-interface BookingValues extends ProfileFormValues {
+interface BookingValues extends ProfileFormValues, Omit<ParentFormValues, keyof ProfileFormValues> {
   wantSummit: boolean;
   wantWorkshop: boolean;
   summitBus: "" | "yes" | "no";
@@ -57,7 +58,7 @@ interface BookingValues extends ProfileFormValues {
 export function BookingForm({
   t,
   locale,
-  days,
+  days: allDays,
   faculties,
   packages,
   held,
@@ -67,6 +68,7 @@ export function BookingForm({
   preselect,
   guest = false,
   previewResult,
+  audience = "student",
 }: {
   t: Dictionary;
   locale: Locale;
@@ -84,7 +86,10 @@ export function BookingForm({
   guest?: boolean;
   /** Development preview only: answer submits with this instead of calling the server. */
   previewResult?: BookActionResult;
+  /** "parent": the summit only, with the parent's own questions. */
+  audience?: "student" | "parent";
 }) {
+  const parent = audience === "parent";
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
@@ -98,10 +103,12 @@ export function BookingForm({
     alertRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     alertRef.current?.focus({ preventScroll: true });
   }, [formNotice, formError]);
-  const schema = useMemo(
-    () => (guest ? z.intersection(bookingSchemaFor(options), z.object({ email: emailSchema })) : bookingSchemaFor(options)),
-    [options, guest],
-  );
+  const schema = useMemo(() => {
+    const base = parent ? parentBookingSchemaFor(options) : bookingSchemaFor(options);
+    return guest ? z.intersection(base, z.object({ email: emailSchema })) : base;
+  }, [options, guest, parent]);
+  // Parents only book the summit.
+  const days = parent ? allDays.filter((d) => d.day === "summit") : allDays;
   const onlyDay = days.filter((d) => d.bookable).length === 1 ? days.find((d) => d.bookable)!.day : null;
   const startDay = onlyDay ?? (preselect && days.some((d) => d.day === preselect && d.bookable) ? preselect : null);
 
@@ -124,7 +131,7 @@ export function BookingForm({
       phone: initial?.phone ?? "",
       marketingOptIn: initial?.marketingOptIn ?? false,
       privacyAck: false,
-      wantSummit: startDay === "summit",
+      wantSummit: parent || startDay === "summit",
       wantWorkshop: startDay === "workshop",
       summitBus: "",
       summitPointId: "",
@@ -132,17 +139,31 @@ export function BookingForm({
       workshopPointId: "",
       facultyId: "",
       email: "",
+      relation: "",
+      childName: "",
+      childSchool: "",
+      childGrade: "",
+      occupation: "",
+      educationLevel: "",
+      heardFrom: "",
+      interests: [],
     },
     shouldFocusError: true,
   });
 
-  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId] = useWatch({
+  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId, schoolYear] = useWatch({
     control,
-    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId"],
+    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId", "schoolYear"],
   });
 
+  // Grade 9 comes to the summit only: the workshop day locks (and unticks).
+  const workshopLocked = !parent && !workshopAllows(schoolYear);
+  useEffect(() => {
+    if (workshopLocked && wantWorkshop) setValue("wantWorkshop", false);
+  }, [workshopLocked, wantWorkshop, setValue]);
+
   const want: DaySelection = {
-    summit: !!wantSummit && options.summitOpen,
+    summit: (parent || !!wantSummit) && options.summitOpen,
     summitBus: summitBus === "yes",
     workshop: !!wantWorkshop && options.workshopOpen,
     workshopBus: workshopBus === "yes",
@@ -171,7 +192,7 @@ export function BookingForm({
     startTransition(async () => {
       let result: BookActionResult;
       try {
-        result = previewResult ?? (await bookAction(values));
+        result = previewResult ?? (await (parent ? bookParentAction(values) : bookAction(values)));
       } catch {
         result = { ok: false, formError: "failed" };
       }
@@ -219,6 +240,14 @@ export function BookingForm({
                         ? t.booking.facultyGone
                         : result.formError === "grade_not_allowed"
                           ? t.booking.gradeNotAllowed
+                          : result.formError === "grade_locked"
+                            ? t.booking.gradeLocked
+                          : result.formError === "transport_full"
+                            ? t.booking.transportFull
+                          : result.formError === "wrong_audience"
+                            ? result.registeredAs === "parent"
+                              ? t.parent.registeredAsParent
+                              : t.parent.registeredAsStudent
                           : result.formError === "price_unavailable"
                             ? t.booking.priceUnavailable
                             : result.formError
@@ -252,26 +281,34 @@ export function BookingForm({
     <form onSubmit={onSubmit} noValidate className="space-y-10" data-testid="booking-form">
       {/* 1. Days */}
       <fieldset aria-describedby={errors.wantWorkshop ? "wantWorkshop-error" : "days-hint"}>
-        <legend className="font-display text-2xl font-bold uppercase">{t.booking.daysTitle}</legend>
+        <legend className="font-display text-2xl font-bold uppercase">{parent ? t.parent.daysTitle : t.booking.daysTitle}</legend>
         <p id="days-hint" className="mb-4 mt-1 text-sm text-ink/70">
-          {t.booking.daysHint}
+          {parent ? t.parent.daysHint : t.booking.daysHint}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           {days.map((d) => {
             const name = d.day === "summit" ? "wantSummit" : "wantWorkshop";
             const checked = d.day === "summit" ? !!wantSummit : !!wantWorkshop;
             const from = dayPrice(packages, d.day, false);
+            const locked = d.day === "workshop" && workshopLocked && d.bookable;
+            const bookable = d.bookable && !locked && !parent;
             return (
               <label
                 key={d.day}
                 data-testid={`day-${d.day}`}
                 className={cn(
                   "relative flex flex-col gap-2 rounded-2xl border-brand bg-white p-5 shadow-brutal-sm transition-colors",
-                  d.bookable ? "cursor-pointer has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50" : "opacity-80",
-                  errors.wantWorkshop && d.bookable && "border-danger",
+                  bookable
+                    ? "cursor-pointer has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50"
+                    : parent && d.bookable
+                      ? "bg-blush"
+                      : "opacity-80",
+                  locked && "cursor-not-allowed border-dashed",
+                  errors.wantWorkshop && bookable && "border-danger",
                 )}
+                aria-describedby={locked ? "workshop-locked" : undefined}
               >
-                <input type="checkbox" className="peer sr-only" disabled={!d.bookable} {...register(name)} />
+                <input type="checkbox" className="peer sr-only" disabled={!bookable} {...register(name)} />
                 <span className="flex items-start justify-between gap-3">
                   <span className="font-display text-2xl font-bold uppercase leading-tight">{d.title}</span>
                   <span
@@ -279,16 +316,22 @@ export function BookingForm({
                     className={cn(
                       "flex size-8 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-white",
                       checked && d.bookable && "bg-ink text-blush",
+                      locked && "border-dashed",
                     )}
                   >
-                    {checked && d.bookable ? <Check className="size-5" /> : null}
+                    {locked ? <Lock className="size-4" /> : checked && d.bookable ? <Check className="size-5" /> : null}
                   </span>
                 </span>
                 <span className="text-sm font-semibold">{d.dateText}</span>
                 <span className="text-sm text-ink/75">{d.venueText}</span>
                 <span className="text-sm text-ink/80">{d.day === "summit" ? t.booking.summitBody : t.booking.workshopBody}</span>
                 <span className="mt-auto pt-2">
-                  {d.unavailable ? (
+                  {locked ? (
+                    <span id="workshop-locked" className="flex items-start gap-1.5 text-sm font-semibold text-ink" data-testid="workshop-locked">
+                      <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                      {t.booking.workshopGradeLocked}
+                    </span>
+                  ) : d.unavailable ? (
                     <Badge tone={d.unavailable.kind === "held" ? "active" : d.unavailable.kind === "pending" ? "pending_payment" : "neutral"}>
                       {d.unavailable.kind === "held" ? <CheckCircle2 aria-hidden className="size-3.5" /> : null}
                       {d.unavailable.text}
@@ -302,7 +345,12 @@ export function BookingForm({
           })}
         </div>
         <FieldError id="wantWorkshop-error" message={errorText(errors.wantWorkshop?.message)} />
-        {options.summitOpen && options.workshopOpen ? (
+        {parent ? (
+          <p className="mt-3 flex items-start gap-2 text-sm text-ink/80" data-testid="parent-summit-only">
+            <Users aria-hidden className="mt-0.5 size-4 shrink-0" />
+            {t.parent.summitOnly}
+          </p>
+        ) : options.summitOpen && options.workshopOpen && !workshopLocked ? (
           <p className="mt-3 text-sm font-semibold text-violet" aria-live="polite">
             {saving > 0 ? fmt(t.booking.bundleApplied, { amount: price(saving) }) : bundleHint(t, packages, locale)}
           </p>
@@ -392,7 +440,7 @@ export function BookingForm({
       {/* 4. About you */}
       <section aria-labelledby="about-title" className="space-y-5">
         <h2 id="about-title" className="font-display text-2xl font-bold uppercase">
-          {fmt(t.booking.aboutTitle, { n: num(aboutStep, locale) })}
+          {fmt(parent ? t.parent.aboutTitle : t.booking.aboutTitle, { n: num(aboutStep, locale) })}
         </h2>
         {guest ? (
           <Field id="email" label={t.booking.email} hint={t.booking.emailHint} error={errorText(errors.email?.message)}>
@@ -412,15 +460,25 @@ export function BookingForm({
             />
           </Field>
         ) : null}
-        <ProfileFields
-          t={t}
-          locale={locale}
-          register={register as unknown as UseFormRegister<ProfileFormValues>}
-          errors={errors}
-          errorText={errorText}
-          years={BOOKING_SCHOOL_YEARS}
-          certificate
-        />
+        {parent ? (
+          <ParentFields
+            t={t}
+            locale={locale}
+            register={register as unknown as UseFormRegister<ParentFormValues>}
+            errors={errors}
+            errorText={errorText}
+          />
+        ) : (
+          <ProfileFields
+            t={t}
+            locale={locale}
+            register={register as unknown as UseFormRegister<ProfileFormValues>}
+            errors={errors}
+            errorText={errorText}
+            years={BOOKING_SCHOOL_YEARS}
+            certificate
+          />
+        )}
       </section>
 
       <fieldset className="space-y-4 rounded-2xl border-2 border-dashed border-ink p-4">
@@ -620,10 +678,13 @@ function BusQuestion({
             <option value="">{t.register.select}</option>
             {day.points.map((p) => {
               const tm = formatClockTime(p.pickup_time, locale);
+              const left = p.seatsLeft ?? null;
+              const full = left !== null && left <= 0 && p.id !== pointId;
               return (
-                <option key={p.id} value={p.id}>
+                <option key={p.id} value={p.id} disabled={full}>
                   {pointName(p, locale)}
                   {tm ? ` · ${tm}` : ""}
+                  {full ? ` · ${t.booking.pointFull}` : left !== null && left <= 10 ? ` · ${fmt(t.booking.seatsLeft, { count: left })}` : ""}
                 </option>
               );
             })}

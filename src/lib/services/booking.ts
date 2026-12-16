@@ -8,7 +8,14 @@ import type { DaySelection, TicketPackage } from "@/lib/pricing";
 import { ticketKeys } from "@/lib/security/keys";
 import { encryptToken, generateAdmissionToken, generateReference, hashToken, toByteaHex } from "@/lib/security/tickets";
 import { adminClient } from "@/lib/supabase/admin";
-import { dayChoice, type BookingData, type FacultyInput, type OrderFilters, type PaymentSettingsInput } from "@/lib/validation";
+import {
+  dayChoice,
+  type BookingData,
+  type FacultyInput,
+  type OrderFilters,
+  type ParentBookingData,
+  type PaymentSettingsInput,
+} from "@/lib/validation";
 import type { EventRow } from "./events";
 
 /*
@@ -301,6 +308,63 @@ export async function bookTickets(
   return { outcome: "error" };
 }
 
+/** A parent's summit ticket (with or without the bus). Same outcomes as bookTickets, plus parent ones. */
+export async function bookParentTicket(
+  user: { id: string; email: string },
+  summitEventId: string,
+  data: ParentBookingData,
+  transportOffered: boolean,
+  locale: Locale,
+): Promise<BookOutcome> {
+  const keys = ticketKeys();
+  const bus = transportOffered && data.summitBus ? data.summitBus === "yes" : null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const token = generateAdmissionToken();
+    const { data: result, error } = await adminClient().rpc("book_parent_ticket", {
+      p_user_id: user.id,
+      p_email: user.email,
+      p_summit_event_id: summitEventId,
+      p_full_name: data.fullName,
+      p_phone: data.phone,
+      p_governorate: data.governorate,
+      p_relation: data.relation,
+      p_child_name: data.childName,
+      p_child_school: data.childSchool,
+      p_child_grade: data.childGrade,
+      p_occupation: data.occupation,
+      p_education_level: data.educationLevel,
+      p_heard_from: data.heardFrom,
+      p_interests: data.interests,
+      p_locale: locale,
+      p_marketing_opt_in: data.marketingOptIn,
+      p_privacy_ack: data.privacyAck,
+      p_bus: bus,
+      p_point_id: bus ? data.summitPointId : null,
+      p_reference: generateReference(),
+      p_token_hash: toByteaHex(hashToken(token, keys)),
+      p_token_ciphertext: encryptToken(token, user.id, keys),
+    });
+    if (error) {
+      log.error("booking.parent_rpc_failed", { error: error.message, code: error.code });
+      return { outcome: "error" };
+    }
+    const r = result as { outcome: string; day?: Day; order_id?: string; amount_egp?: number; order_status?: string; reference?: string };
+    if (r.outcome === "retry") continue;
+    if (r.outcome === "booked" && r.order_id && r.reference) {
+      return {
+        outcome: "booked",
+        orderId: r.order_id,
+        amount: r.amount_egp ?? 0,
+        orderStatus: r.order_status === "paid" ? "paid" : "awaiting_payment",
+        reference: r.reference,
+      };
+    }
+    return { outcome: r.outcome, day: r.day };
+  }
+  log.error("booking.collision_retries_exhausted");
+  return { outcome: "error" };
+}
+
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 /** Detects the image type from its first bytes (never trusts the client's type). */
@@ -376,9 +440,11 @@ export interface OrderRow {
   full_name: string;
   email: string;
   phone: string | null;
-  school_name: string;
-  school_year: string;
+  school_name: string | null;
+  school_year: string | null;
   reference: string | null;
+  /** "parent" for parents (null before the 15 Dec upgrade). */
+  attendee_type?: "student" | "parent" | null;
 }
 
 export const ORDERS_PAGE_SIZE = 20;

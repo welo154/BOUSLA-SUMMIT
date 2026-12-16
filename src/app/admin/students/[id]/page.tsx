@@ -5,7 +5,15 @@ import { TicketControls } from "@/components/admin/ticket-controls";
 import { TransportPanel } from "@/components/student/transport-panel";
 import { adminSetTransportAction } from "@/app/actions/admin";
 import { Alert, Badge, Card } from "@/components/ui/card";
-import { CERTIFICATE_LABELS, GOVERNORATES, SCHOOL_YEAR_LABELS } from "@/lib/constants";
+import {
+  CERTIFICATE_LABELS,
+  EDUCATION_LEVEL_LABELS,
+  GOVERNORATES,
+  HEARD_FROM_LABELS,
+  PARENT_INTEREST_LABELS,
+  PARENT_RELATION_LABELS,
+  SCHOOL_YEAR_LABELS,
+} from "@/lib/constants";
 import { formatEgp } from "@/lib/pricing";
 import { formatDateTime } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
@@ -50,6 +58,11 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
         </h2>
         <Badge tone={s.ticket_status}>{t.ticketStatus[s.ticket_status]}</Badge>
         <Badge tone="neutral">{t.days[day]}</Badge>
+        {s.attendee_type === "parent" ? (
+          <span className="rounded-full border-2 border-ink bg-violet px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-blush" data-testid="detail-parent">
+            {t.parent.badge}
+          </span>
+        ) : null}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -59,8 +72,25 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
             {row(c.email, <span className="ltr-iso">{s.email}</span>)}
             {row("", <span className="text-xs text-ink/60">{d.emailLocked}</span>)}
             {row(d.phone, s.phone ? <span className="ltr-iso">{s.phone}</span> : "—")}
-            {row(c.school, <span dir="auto">{s.school_name}</span>)}
-            {row(c.year, SCHOOL_YEAR_LABELS[s.school_year]?.[locale])}
+            {s.attendee_type === "parent" ? (
+              <>
+                {s.relation ? row(t.parent.relation, PARENT_RELATION_LABELS[s.relation]?.[locale] ?? s.relation) : null}
+                {row(t.parent.childName, <span dir="auto">{s.child_name ?? "—"}</span>)}
+                {s.child_school ? row(t.parent.childSchool, <span dir="auto">{s.child_school}</span>) : null}
+                {s.child_grade ? row(t.parent.childGrade, SCHOOL_YEAR_LABELS[s.child_grade]?.[locale] ?? s.child_grade) : null}
+                {s.occupation ? row(t.parent.occupation, <span dir="auto">{s.occupation}</span>) : null}
+                {s.education_level ? row(t.parent.educationLevel, EDUCATION_LEVEL_LABELS[s.education_level]?.[locale]) : null}
+                {s.heard_from ? row(t.parent.heardFrom, HEARD_FROM_LABELS[s.heard_from]?.[locale]) : null}
+                {s.interests && s.interests.length > 0
+                  ? row(t.parent.interests, s.interests.map((i) => PARENT_INTEREST_LABELS[i]?.[locale] ?? i).join(" · "))
+                  : null}
+              </>
+            ) : (
+              <>
+                {row(c.school, <span dir="auto">{s.school_name}</span>)}
+                {row(c.year, s.school_year ? SCHOOL_YEAR_LABELS[s.school_year]?.[locale] : "—")}
+              </>
+            )}
             {s.certificate_type ? row(c.certificate, CERTIFICATE_LABELS[s.certificate_type]?.[locale]) : null}
             {s.faculty_name_en ? row(c.faculty, <span dir="auto">{locale === "ar" ? s.faculty_name_ar : s.faculty_name_en}</span>) : null}
             {row(c.governorate, GOVERNORATES[s.governorate]?.[locale] ?? s.governorate)}

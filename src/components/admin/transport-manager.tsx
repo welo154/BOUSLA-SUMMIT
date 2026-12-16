@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, Field, Input } from "@/components/ui/form-controls";
+import { cn } from "@/lib/utils";
 import type { Locale } from "@/lib/constants";
 import { formatClockTime, toTimeInput } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
@@ -25,6 +26,9 @@ export interface ManagedPoint {
   sort_order: number;
   is_active: boolean;
   riders: number;
+  /** Seat limit (null = none) and seats held, including unpaid holds. */
+  seat_limit: number | null;
+  held: number;
 }
 
 interface Draft {
@@ -36,6 +40,7 @@ interface Draft {
   pickup_time: string;
   sort_order: string;
   is_active: boolean;
+  seat_limit: string;
 }
 
 const toDraft = (p: ManagedPoint): Draft => ({
@@ -47,6 +52,7 @@ const toDraft = (p: ManagedPoint): Draft => ({
   pickup_time: toTimeInput(p.pickup_time),
   sort_order: String(p.sort_order),
   is_active: p.is_active,
+  seat_limit: p.seat_limit === null ? "" : String(p.seat_limit),
 });
 
 export function TransportManager({
@@ -146,6 +152,17 @@ export function TransportManager({
                   <span className="rounded-full border-2 border-ink bg-blush px-3 py-1 font-display text-lg font-bold tabular-nums">
                     {fmt(p.riders, { count: pt.riders })}
                   </span>
+                  {pt.seat_limit !== null ? (
+                    <span
+                      className={cn(
+                        "rounded-full border-2 border-ink px-3 py-1 font-display text-sm font-bold tabular-nums",
+                        pt.held >= pt.seat_limit ? "bg-danger text-white" : "bg-white",
+                      )}
+                      data-testid="point-seats"
+                    >
+                      {pt.held >= pt.seat_limit ? p.seatsFull : fmt(p.seatsUsed, { held: pt.held, limit: pt.seat_limit })}
+                    </span>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     <Button asChild size="sm" variant="ghost">
                       <Link href={`/admin/students?day=${day}&transport=${pt.id}`}>
@@ -196,7 +213,7 @@ export function TransportManager({
       {editing === "new" ? (
         <PointForm
           t={t}
-          initial={{ name_en: "", name_ar: "", details_en: "", details_ar: "", pickup_time: "", sort_order: nextOrder, is_active: true }}
+          initial={{ name_en: "", name_ar: "", details_en: "", details_ar: "", pickup_time: "", sort_order: nextOrder, is_active: true, seat_limit: "" }}
           pending={pending}
           errors={state.outcome === "invalid" ? state.fieldErrors : undefined}
           onSave={save}
@@ -268,6 +285,9 @@ function PointForm({
         </Field>
         <Field id={`${prefix}-sort_order`} label={p.sort_order} error={err("sort_order")}>
           {input("sort_order", { type: "number", min: 0, max: 10000, inputMode: "numeric", dir: "ltr" })}
+        </Field>
+        <Field id={`${prefix}-seat_limit`} label={p.seat_limit} hint={p.seatLimitHint} error={err("seat_limit")}>
+          {input("seat_limit", { type: "number", min: 1, max: 10000, inputMode: "numeric", dir: "ltr", placeholder: "—" })}
         </Field>
         <label className="flex cursor-pointer gap-3 sm:col-span-2">
           <Checkbox checked={d.is_active} onChange={(e) => setD({ ...d, is_active: e.target.checked })} />

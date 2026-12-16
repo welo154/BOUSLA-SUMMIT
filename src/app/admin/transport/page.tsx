@@ -43,7 +43,7 @@ export default async function TransportPage(props: PageProps<"/admin/transport">
         day={sel.day}
         t={t}
         locale={locale}
-        points={points.map((p) => ({ ...p, riders: summary?.points[p.id] ?? 0 }))}
+        points={points.map((p) => ({ ...p, riders: summary?.points[p.id] ?? 0, held: summary?.held?.[p.id] ?? 0 }))}
       />
     </div>
   );

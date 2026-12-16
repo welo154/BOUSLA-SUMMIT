@@ -1,4 +1,4 @@
-import { Download, Mail, Ticket, UserCheck, Users, XCircle, Armchair, MailX, Bus, Hourglass, Banknote, ReceiptText } from "lucide-react";
+import { Download, GraduationCap, Mail, Ticket, UsersRound, UserCheck, Users, XCircle, Armchair, MailX, Bus, Hourglass, Banknote, ReceiptText } from "lucide-react";
 import { DayTabs } from "@/components/admin/day-tabs";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,13 @@ export default async function AdminOverviewPage(props: PageProps<"/admin">) {
     { label: t.admin.stats.emailFailed, value: stats.email_failed, icon: MailX },
     { label: t.admin.stats.pending_payment, value: stats.pending_payment ?? 0, icon: Hourglass },
     { label: t.admin.transportYes, value: transport?.needs_transport ?? 0, icon: Bus },
+    // Parents come to the summit only.
+    ...(day === "summit" && stats.parents !== undefined
+      ? [
+          { label: t.admin.stats.students, value: Math.max(stats.active + stats.checked_in + (stats.pending_payment ?? 0) - stats.parents, 0), icon: GraduationCap },
+          { label: t.admin.stats.parents, value: stats.parents, icon: UsersRound },
+        ]
+      : []),
   ];
   const q = `?day=${day}`;
 

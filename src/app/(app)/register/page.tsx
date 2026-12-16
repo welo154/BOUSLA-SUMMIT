@@ -6,6 +6,7 @@ import { BookingForm } from "@/components/student/booking-form";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { formatDateTime, formatEventDate, formatEventTimeRange } from "@/lib/format";
+import { AudienceTabs } from "@/components/student/audience-tabs";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentUser } from "@/lib/services/auth";
@@ -17,7 +18,7 @@ import { createUserClient } from "@/lib/supabase/server";
 export const metadata: Metadata = { title: "Get tickets", robots: { index: false } };
 
 export default async function RegisterPage(props: PageProps<"/register">) {
-  const { day } = await props.searchParams;
+  const { day, as } = await props.searchParams;
   const preselect = day === "workshop" || day === "summit" ? day : undefined;
   const { locale, t } = await getI18n();
   const { configured, event } = await getPublicEvent();
@@ -73,13 +74,29 @@ export default async function RegisterPage(props: PageProps<"/register">) {
   }
 
   // Prefill from an existing profile (students adding the other day).
-  const { data: profile } = user
-    ? await (await createUserClient())
-        .from("profiles")
-        .select("full_name, school_name, school_year, governorate, phone, marketing_opt_in, certificate_type")
-        .eq("id", user.id)
-        .maybeSingle()
-    : { data: null };
+  const profile = user ? await loadProfile(user.id) : null;
+  // Signed-in people book as what they registered as; visitors pick a tab.
+  const audience: "student" | "parent" = profile
+    ? profile.attendee_type === "parent"
+      ? "parent"
+      : "student"
+    : as === "parent"
+      ? "parent"
+      : "student";
+  const parent = audience === "parent";
+  // Parents only need the summit to be open.
+  if (parent && !ctx.days.some((d) => d.day === "summit" && d.bookable)) {
+    const summit = ctx.days.find((d) => d.day === "summit");
+    if (summit?.held) redirect("/dashboard");
+    return (
+      <AuthPanel title={t.parent.title}>
+        {profile ? null : <AudienceTabs t={t} audience={audience} preselect={preselect} />}
+        <Alert tone={summit?.state.kind === "sold_out" ? "danger" : "warning"} live>
+          {summit?.state.kind === "sold_out" ? t.register.soldOut : t.booking.noDays}
+        </Alert>
+      </AuthPanel>
+    );
+  }
 
   const days = ctx.days.map((d) => {
     const time = d.event.time_confirmed ? formatEventTimeRange(d.event.starts_at, d.event.ends_at, locale) : null;
@@ -113,6 +130,7 @@ export default async function RegisterPage(props: PageProps<"/register">) {
         details_en: p.details_en,
         details_ar: p.details_ar,
         pickup_time: p.pickup_time,
+        seatsLeft: p.seatsLeft,
       })),
     };
   });
@@ -134,16 +152,21 @@ export default async function RegisterPage(props: PageProps<"/register">) {
   return (
     <AuthPanel
       wide
-      title={anyHeld ? t.booking.addTitle : t.booking.title}
+      title={parent ? t.parent.title : anyHeld ? t.booking.addTitle : t.booking.title}
       intro={
-        anyHeld
-          ? t.booking.addIntro
-          : user
-            ? fmt(t.booking.intro, { email: "⁨" + (user.email ?? "") + "⁩" })
-            : t.booking.introGuest
+        parent
+          ? user
+            ? fmt(t.parent.intro, { email: "⁨" + (user.email ?? "") + "⁩" })
+            : t.parent.introGuest
+          : anyHeld
+            ? t.booking.addIntro
+            : user
+              ? fmt(t.booking.intro, { email: "⁨" + (user.email ?? "") + "⁩" })
+              : t.booking.introGuest
       }
       sticker="pencil"
     >
+      {profile ? null : <AudienceTabs t={t} audience={audience} preselect={preselect} />}
       {user ? null : (
         <p className="-mt-2 mb-8 text-sm" data-testid="have-ticket">
           {t.booking.haveTicket}{" "}
@@ -153,6 +176,7 @@ export default async function RegisterPage(props: PageProps<"/register">) {
         </p>
       )}
       <BookingForm
+        key={parent ? "parent" : "student"}
         t={t}
         locale={locale}
         days={days}
@@ -163,12 +187,13 @@ export default async function RegisterPage(props: PageProps<"/register">) {
         holdHours={settings.hold_hours}
         preselect={preselect}
         guest={!user}
+        audience={audience}
         initial={
-          profile
+          profile && !parent
             ? {
                 fullName: profile.full_name as string,
-                schoolName: profile.school_name as string,
-                schoolYear: profile.school_year as string,
+                schoolName: (profile.school_name as string | null) ?? "",
+                schoolYear: (profile.school_year as string | null) ?? "",
                 governorate: profile.governorate as string,
                 phone: (profile.phone as string | null) ?? "",
                 marketingOptIn: profile.marketing_opt_in as boolean,
@@ -179,4 +204,24 @@ export default async function RegisterPage(props: PageProps<"/register">) {
       />
     </AuthPanel>
   );
+}
+
+type RegisterProfile = {
+  full_name: string;
+  school_name: string | null;
+  school_year: string | null;
+  governorate: string;
+  phone: string | null;
+  marketing_opt_in: boolean;
+  certificate_type: string | null;
+  attendee_type?: "student" | "parent";
+};
+
+async function loadProfile(userId: string): Promise<RegisterProfile | null> {
+  const supabase = await createUserClient();
+  const base = "full_name, school_name, school_year, governorate, phone, marketing_opt_in, certificate_type";
+  let { data, error } = await supabase.from("profiles").select(`${base}, attendee_type`).eq("id", userId).maybeSingle();
+  // 42703: attendee_type not added yet (upgrade-2026-12-15-parents-and-grades.sql).
+  if (error?.code === "42703") ({ data, error } = await supabase.from("profiles").select(base).eq("id", userId).maybeSingle());
+  return (data as RegisterProfile | null) ?? null;
 }

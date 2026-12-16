@@ -1,12 +1,18 @@
 import { z } from "zod";
 import {
+  ATTENDEE_TYPES,
   BOOKING_SCHOOL_YEARS,
   CERTIFICATE_TYPES,
   DAYS,
+  EDUCATION_LEVELS,
   GOVERNORATE_CODES,
+  HEARD_FROM,
   ORDER_STATUSES,
+  PARENT_INTERESTS,
+  PARENT_RELATIONS,
   SCHOOL_YEARS,
   TICKET_STATUSES,
+  workshopAllows,
 } from "./constants";
 
 /**
@@ -183,10 +189,14 @@ export function bookingSchemaFor(o: BookingOptions) {
       workshopBus: yesNo.optional().catch(undefined),
       workshopPointId: optionalUuid("transport_point_required"),
       facultyId: optionalUuid("faculty_required"),
+      // Read again here (validated above) so the grade/workshop check runs on the first submit.
+      schoolYear: z.string().optional().catch(undefined),
     })
     .superRefine((v, ctx) => {
       const want = { summit: v.wantSummit && o.summitOpen, workshop: v.wantWorkshop && o.workshopOpen };
       if (!want.summit && !want.workshop) ctx.addIssue({ code: "custom", path: ["wantWorkshop"], message: "day_required" });
+      if (want.workshop && !workshopAllows(v.schoolYear))
+        ctx.addIssue({ code: "custom", path: ["wantWorkshop"], message: "workshop_grade" });
       if (want.summit && o.summitTransport) {
         if (!v.summitBus) ctx.addIssue({ code: "custom", path: ["summitBus"], message: "transport_required" });
         else if (v.summitBus === "yes" && !v.summitPointId)
@@ -204,6 +214,57 @@ export function bookingSchemaFor(o: BookingOptions) {
 }
 
 export type BookingInput = z.input<ReturnType<typeof bookingSchemaFor>>;
+
+/* ---------------------------------------------------------------------------
+ * Parents (summit only, with or without the bus)
+ * ------------------------------------------------------------------------- */
+const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .union([z.literal(""), z.enum(values)])
+    .nullish()
+    .transform((v) => (v ? v : null));
+
+/** A parent's own details (also what they can edit later, minus the child email). */
+export const parentFieldsSchema = z.object({
+  fullName: trimmed(2, 120),
+  phone: phoneSchema.refine((v) => v !== null, "required"),
+  governorate: z.enum(GOVERNORATE_CODES, "required"),
+  relation: z.enum(PARENT_RELATIONS, "required"),
+  childName: trimmed(2, 120),
+  childSchool: optionalText(160).refine((v) => v === null || v.length >= 2, "too_short"),
+  childGrade: optionalEnum(SCHOOL_YEARS),
+  occupation: optionalText(120).refine((v) => v === null || v.length >= 2, "too_short"),
+  educationLevel: optionalEnum(EDUCATION_LEVELS),
+  heardFrom: optionalEnum(HEARD_FROM),
+  interests: z
+    .array(z.enum(PARENT_INTERESTS))
+    .max(PARENT_INTERESTS.length)
+    .nullish()
+    .transform((v) => [...new Set(v ?? [])]),
+  marketingOptIn: z.boolean().default(false),
+});
+export type ParentFieldsData = z.output<typeof parentFieldsSchema>;
+
+export function parentBookingSchemaFor(o: Pick<BookingOptions, "summitOpen" | "summitTransport">) {
+  const about = parentFieldsSchema.extend({
+    privacyAck: z.literal(true, "privacy_required"),
+  });
+  const choices = z
+    .object({
+      summitBus: yesNo.optional().catch(undefined),
+      summitPointId: optionalUuid("transport_point_required"),
+    })
+    .superRefine((v, ctx) => {
+      if (!o.summitOpen) ctx.addIssue({ code: "custom", path: ["wantSummit"], message: "day_required" });
+      if (o.summitTransport) {
+        if (!v.summitBus) ctx.addIssue({ code: "custom", path: ["summitBus"], message: "transport_required" });
+        else if (v.summitBus === "yes" && !v.summitPointId)
+          ctx.addIssue({ code: "custom", path: ["summitPointId"], message: "transport_point_required" });
+      }
+    });
+  return z.intersection(about, choices);
+}
+export type ParentBookingData = z.output<ReturnType<typeof parentBookingSchemaFor>>;
 export type BookingData = z.output<ReturnType<typeof bookingSchemaFor>>;
 
 /** Maps a validated booking to what the database receives for one day. */
@@ -335,6 +396,11 @@ export const transportPointSchema = z.object({
   pickup_time: pickupTimeSchema,
   sort_order: z.coerce.number().int("invalid_number").min(0, "invalid_number").max(10000, "invalid_number"),
   is_active: z.boolean(),
+  /** Seats at this point (null = no limit). */
+  seat_limit: z
+    .union([z.literal(""), z.coerce.number().int("invalid_number").min(1, "invalid_number").max(10000, "invalid_number")])
+    .nullish()
+    .transform((v) => (v === "" || v === undefined || v === null ? null : v)),
 });
 export type TransportPointInput = z.output<typeof transportPointSchema>;
 
@@ -346,6 +412,7 @@ export const studentFilterSchema = z.object({
   q: z.string().trim().max(100).optional().catch(undefined),
   status: z.enum(TICKET_STATUSES).optional().catch(undefined),
   year: z.enum(SCHOOL_YEARS).optional().catch(undefined),
+  type: z.enum(ATTENDEE_TYPES).optional().catch(undefined),
   gov: z.enum(GOVERNORATE_CODES).optional().catch(undefined),
   checkin: z.enum(["yes", "no"]).optional().catch(undefined),
   transport: z.union([z.enum(TRANSPORT_FILTERS), z.uuid()]).optional().catch(undefined),

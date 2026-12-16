@@ -244,7 +244,14 @@ describe("admin pickup point management", () => {
       "select public.transport_summary($1) as r",
       [eventId],
     );
-    expect(s).toEqual({ needs_transport: 3, own_transport: 1, unanswered: 0, points: { [a]: 2, [b]: 1 } });
+    expect(s).toEqual({
+      needs_transport: 3,
+      own_transport: 1,
+      unanswered: 0,
+      parents_on_bus: 0,
+      points: { [a]: 2, [b]: 1 },
+      held: { [a]: 2, [b]: 1 },
+    });
   });
 });
 

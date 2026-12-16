@@ -12,7 +12,7 @@ import { clientIp } from "@/lib/security/request";
 import { getCurrentUser } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
 import { EVENT_STATS_CACHE_TAG, getEventDays, getEventForDay } from "@/lib/services/events";
-import { bookTickets, getOpenOrder } from "@/lib/services/booking";
+import { bookParentTicket, bookTickets, getOpenOrder, type BookOutcome } from "@/lib/services/booking";
 import { sendTicketLinkEmail } from "@/lib/services/email/auth-email";
 import { findOrCreateStudentAccount, startSession, ticketLinkUrl } from "@/lib/services/student-access";
 import { adminClient } from "@/lib/supabase/admin";
@@ -20,7 +20,15 @@ import { getBookingContext } from "@/lib/services/booking-context";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
-import { bookingSchemaFor, emailSchema, profileUpdateSchema, toTransportChoice, transportChoiceSchema } from "@/lib/validation";
+import {
+  bookingSchemaFor,
+  emailSchema,
+  parentBookingSchemaFor,
+  parentFieldsSchema,
+  profileUpdateSchema,
+  toTransportChoice,
+  transportChoiceSchema,
+} from "@/lib/validation";
 
 export type FieldErrors = Partial<Record<string, string>>;
 
@@ -46,11 +54,18 @@ export type BookActionResult =
         | "already_registered"
         | "faculty_full"
         | "grade_not_allowed"
+        /** The grade isn't allowed on a day the student already holds. */
+        | "grade_locked"
+        | "transport_full"
+        /** This email is registered as the other kind of attendee (student vs parent). */
+        | "wrong_audience"
         | "price_unavailable"
         /** This email already has a booking; we emailed them their ticket link. */
         | "email_registered";
       day?: Day;
       email?: string;
+      /** With wrong_audience: what the email is registered as. */
+      registeredAs?: "student" | "parent";
     };
 
 function toFieldErrors(issues: { path: PropertyKey[]; message: string }[]): FieldErrors {
@@ -106,6 +121,11 @@ async function bookFor(
     { summit: ctx.options.summitTransport, workshop: ctx.options.workshopTransport },
     await getLocale(),
   );
+  return mapBookOutcome(result);
+}
+
+/** Turns a booking outcome (students or parents) into the form's answer. */
+function mapBookOutcome(result: BookOutcome): { ok: true; orderStatus: "paid" | "awaiting_payment" } | BookingFailure {
   const day = "day" in result ? result.day : undefined;
   switch (result.outcome) {
     case "booked":
@@ -124,6 +144,14 @@ async function bookFor(
       return { ok: false, formError: "already_registered", day };
     case "grade_not_allowed":
       return { ok: false, fieldErrors: { schoolYear: "grade_not_allowed" }, formError: "grade_not_allowed" };
+    case "grade_locked":
+      return { ok: false, fieldErrors: { schoolYear: "grade_locked" }, formError: "grade_locked" };
+    case "wrong_audience":
+      return {
+        ok: false,
+        formError: "wrong_audience",
+        registeredAs: (result as { attendee_type?: string }).attendee_type === "parent" ? "parent" : "student",
+      };
     case "faculty_required":
     case "invalid_faculty":
       return { ok: false, fieldErrors: { facultyId: "faculty_unavailable" }, formError: "faculty_full" };
@@ -142,6 +170,12 @@ async function bookFor(
         fieldErrors: { [day === "workshop" ? "workshopPointId" : "summitPointId"]: "transport_point_unavailable" },
         formError: "transport_changed",
       };
+    case "transport_full":
+      return {
+        ok: false,
+        fieldErrors: { [day === "workshop" ? "workshopPointId" : "summitPointId"]: "transport_point_full" },
+        formError: "transport_full",
+      };
     case "package_unavailable":
       return { ok: false, formError: "price_unavailable" };
     default:
@@ -149,16 +183,56 @@ async function bookFor(
   }
 }
 
-export async function bookAction(input: unknown): Promise<BookActionResult> {
+/** Books a parent's summit ticket for one account (signed in or just created). */
+async function bookParentFor(
+  account: { id: string; email: string },
+  input: unknown,
+): Promise<{ ok: true; orderStatus: "paid" | "awaiting_payment" } | BookingFailure> {
+  const ctx = await getBookingContext(account.id);
+  if (!ctx.events.summit) return { ok: false, formError: "failed" };
+  const parsed = parentBookingSchemaFor(ctx.options).safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors = toFieldErrors(parsed.error.issues);
+    // The summit closed (or sold out / is already held) while the form was open.
+    if (fieldErrors.wantSummit) return { ok: false, formError: "closed", day: "summit" };
+    return { ok: false, fieldErrors };
+  }
+  const limit = await rateLimit("register", account.id);
+  if (!limit.allowed) return { ok: false, formError: "rate_limited" };
+  const result = await bookParentTicket(account, ctx.events.summit.id, parsed.data, ctx.options.summitTransport, await getLocale());
+  return mapBookOutcome(result);
+}
+
+type Audience = "student" | "parent";
+
+const BOOKERS = { student: bookFor, parent: bookParentFor } as const;
+
+/** Validates everything but the email, with no account yet (one submit shows every problem). */
+async function previewFor(audience: Audience, input: unknown) {
+  const { options } = await getBookingContext(null);
+  return audience === "parent" ? parentBookingSchemaFor(options).safeParse(input) : bookingSchemaFor(options).safeParse(input);
+}
+
+async function bookAs(audience: Audience, input: unknown): Promise<BookActionResult> {
   if (!isBackendConfigured()) return { ok: false, formError: "failed" };
-  if (await isLikelyBot("registration.submit")) return { ok: false, formError: "failed" };
+  if (await isLikelyBot(audience === "parent" ? "registration.parent" : "registration.submit")) return { ok: false, formError: "failed" };
 
   const user = await getCurrentUser();
   if (user?.email) {
-    const r = await bookFor({ id: user.id, email: user.email }, input);
+    const r = await BOOKERS[audience]({ id: user.id, email: user.email }, input);
     return r.ok ? { ...r, signedIn: true, email: user.email } : r;
   }
-  return registerWithEmail(input);
+  return registerWithEmail(audience, input);
+}
+
+/** A student books the summit and/or the workshop day. */
+export async function bookAction(input: unknown): Promise<BookActionResult> {
+  return bookAs("student", input);
+}
+
+/** A parent books the summit (and the bus). */
+export async function bookParentAction(input: unknown): Promise<BookActionResult> {
+  return bookAs("parent", input);
 }
 
 /**
@@ -166,13 +240,14 @@ export async function bookAction(input: unknown): Promise<BookActionResult> {
  * verification link or code; the confirmation email carries a personal
  * "Open my ticket" link for coming back later.
  */
-async function registerWithEmail(input: unknown): Promise<BookActionResult> {
+async function registerWithEmail(audience: Audience, input: unknown): Promise<BookActionResult> {
   const rawEmail = typeof input === "object" && input !== null ? (input as { email?: unknown }).email : undefined;
   const parsedEmail = emailSchema.safeParse(rawEmail ?? "");
   // Check every other field first (with no account yet) so one submit shows every problem.
-  const preview = bookingSchemaFor((await getBookingContext(null)).options).safeParse(input);
+  const preview = await previewFor(audience, input);
   if (!parsedEmail.success || !preview.success) {
     const fieldErrors = preview.success ? {} : toFieldErrors(preview.error.issues);
+    if (fieldErrors.wantSummit && audience === "parent") return { ok: false, formError: "closed", day: "summit" };
     if (!parsedEmail.success) fieldErrors.email = rawEmail ? "invalid_email" : "required";
     return { ok: false, fieldErrors };
   }
@@ -202,7 +277,7 @@ async function registerWithEmail(input: unknown): Promise<BookActionResult> {
     }
   }
 
-  const r = await bookFor({ id: account.userId, email: account.email }, input);
+  const r = await BOOKERS[audience]({ id: account.userId, email: account.email }, input);
   if (!r.ok) {
     // Don't leave an empty account behind when the booking itself failed.
     if (account.created) await adminClient().auth.admin.deleteUser(account.userId).catch(() => null);
@@ -242,7 +317,46 @@ export async function updateProfileAction(input: unknown): Promise<ProfileAction
     })
     .eq("id", user.id);
   if (error) {
+    // A day the student holds doesn't allow the new grade (profiles_grade_guard).
+    if (/grade_locked/.test(error.message)) return { ok: false, fieldErrors: { schoolYear: "grade_locked" } };
     log.error("profile.update_failed", { error: error.message });
+    return { ok: false, formError: "failed" };
+  }
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
+/** A parent edits their own details (not their child's email, which the parent limit counted). */
+export async function updateParentProfileAction(input: unknown): Promise<ProfileActionResult> {
+  const user = await getCurrentUser();
+  if (!user) return { ok: false, formError: "auth" };
+  const parsed = parentFieldsSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error.issues) };
+  const limit = await rateLimit("profile", user.id);
+  if (!limit.allowed) return { ok: false, formError: "rate_limited" };
+
+  const d = parsed.data;
+  const supabase = await createUserClient();
+  const { error } = await supabase
+    .from("profiles")
+    .update({
+      full_name: d.fullName,
+      phone: d.phone,
+      governorate: d.governorate,
+      relation: d.relation,
+      child_name: d.childName,
+      child_school: d.childSchool,
+      child_grade: d.childGrade,
+      occupation: d.occupation,
+      education_level: d.educationLevel,
+      heard_from: d.heardFrom,
+      interests: d.interests.length ? d.interests : null,
+      marketing_opt_in: d.marketingOptIn,
+    })
+    .eq("id", user.id)
+    .eq("attendee_type", "parent");
+  if (error) {
+    log.error("profile.parent_update_failed", { error: error.message });
     return { ok: false, formError: "failed" };
   }
   revalidatePath("/dashboard");
@@ -283,6 +397,8 @@ export async function updateTransportAction(input: unknown): Promise<TransportAc
       return { ok: false, fieldErrors: { transportPointId: "transport_point_unavailable" } };
     case "transport_required":
       return { ok: false, fieldErrors: { transportPointId: "transport_point_required" } };
+    case "transport_full":
+      return { ok: false, fieldErrors: { transportPointId: "transport_point_full" } };
     default:
       return { ok: false, formError: "failed" };
   }

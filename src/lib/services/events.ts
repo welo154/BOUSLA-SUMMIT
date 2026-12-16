@@ -43,6 +43,8 @@ export interface EventStats {
   remaining: number;
   email_failed: number;
   pending_payment?: number;
+  /** Seats held by parents (15 Dec upgrade). */
+  parents?: number;
 }
 
 const EVENT_COLUMNS =

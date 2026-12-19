@@ -34,21 +34,33 @@ export async function findOrCreateStudentAccount(email: string): Promise<Student
   return null;
 }
 
+export type SessionResult =
+  | { signedIn: true }
+  /**
+   * The server couldn't finish the sign-in. `handoff` is the unused one-time
+   * sign-in token, for the browser to finish it itself: Supabase limits
+   * sign-in verifications per IP address (30 per 5 minutes by default), and
+   * every server-side verification comes from a few Vercel addresses, so in
+   * a registration rush the browser (the student's own address) still gets
+   * through. Null when no token could be made.
+   */
+  | { signedIn: false; handoff: string | null };
+
 /** Signs this browser in as the given account (sets the session cookies). */
-export async function startSession(email: string): Promise<boolean> {
+export async function startSession(email: string): Promise<SessionResult> {
   const { data, error } = await adminClient().auth.admin.generateLink({ type: "magiclink", email });
   const hash = data?.properties?.hashed_token;
   if (error || !hash) {
     log.warn("guest.session_link_failed", { code: error?.code, status: error?.status });
-    return false;
+    return { signedIn: false, handoff: null };
   }
   const supabase = await createUserClient();
   const verified = await supabase.auth.verifyOtp({ token_hash: hash, type: "magiclink" });
   if (verified.error) {
-    log.warn("guest.session_verify_failed", { code: verified.error.code });
-    return false;
+    log.warn("guest.session_verify_failed", { code: verified.error.code, status: verified.error.status });
+    return { signedIn: false, handoff: hash };
   }
-  return true;
+  return { signedIn: true };
 }
 
 /** Staff, admins and bus moderators sign in with a password or code, never a ticket link. */

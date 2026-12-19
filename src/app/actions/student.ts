@@ -39,6 +39,11 @@ export type BookActionResult =
       /** False when the email already had an account: the ticket link is in their inbox instead. */
       signedIn: boolean;
       email: string;
+      /**
+       * A brand-new account the server couldn't sign in (sign-in rate limit):
+       * a one-time sign-in token for the browser to finish it with.
+       */
+      handoff?: string;
     }
   | {
       ok: false;
@@ -285,9 +290,11 @@ async function registerWithEmail(audience: Audience, input: unknown): Promise<Bo
   }
   // Only a brand-new account is signed in here; an existing one gets back in
   // through the ticket link in the email it just received.
-  const signedIn = account.created ? await startSession(account.email) : false;
-  log.info("guest.registered", { created: account.created, signedIn });
-  return { ...r, signedIn, email: account.email };
+  const session = account.created ? await startSession(account.email) : null;
+  const signedIn = session?.signedIn === true;
+  const handoff = session && !session.signedIn ? (session.handoff ?? undefined) : undefined;
+  log.info("guest.registered", { created: account.created, signedIn, handoff: !!handoff });
+  return { ...r, signedIn, email: account.email, ...(handoff ? { handoff } : {}) };
 }
 
 export type ProfileActionResult = { ok: true } | { ok: false; fieldErrors?: FieldErrors; formError?: "rate_limited" | "failed" | "auth" };
@@ -440,4 +447,38 @@ export async function resendTicketEmailAction(): Promise<ResendActionResult> {
   if (result.outcome === "cooldown") return result;
   if (result.outcome === "no_ticket") return { outcome: "no_ticket" };
   return { outcome: "error" };
+}
+
+export type LinkResendResult = { outcome: "sent" | "rate_limited" | "failed" };
+
+/**
+ * "Email my ticket link again" on the screen after registering, for a
+ * student who isn't signed in on this device. Only ever emails the address's
+ * owner, and answers the same whether or not the address is registered.
+ */
+export async function resendTicketLinkAction(rawEmail: unknown): Promise<LinkResendResult> {
+  if (!isBackendConfigured() || !isEmailConfigured()) return { outcome: "failed" };
+  const parsed = emailSchema.safeParse(rawEmail ?? "");
+  if (!parsed.success) return { outcome: "failed" };
+  const email = parsed.data;
+  if (await isLikelyBot("registration.resend_link")) return { outcome: "failed" };
+
+  const [byIp, byEmail] = await Promise.all([rateLimit("linkResendIp", await clientIp()), rateLimit("resend", `email:${email}`)]);
+  if (!byIp.allowed || !byEmail.allowed) return { outcome: "rate_limited" };
+
+  const db = adminClient();
+  const { data: profile } = await db.from("profiles").select("id, email").eq("email", email).limit(1).maybeSingle();
+  if (!profile) return { outcome: "sent" };
+  const { data: ticket } = await db
+    .from("tickets")
+    .select("id")
+    .eq("user_id", profile.id)
+    .in("status", ["active", "checked_in", "pending_payment"])
+    .limit(1)
+    .maybeSingle();
+  if (!ticket) return { outcome: "sent" };
+
+  const ok = await sendTicketLinkEmail(profile.email, await ticketLinkUrl(profile.id), await getLocale());
+  log.info("guest.link_resent", { ok });
+  return { outcome: ok ? "sent" : "failed" };
 }

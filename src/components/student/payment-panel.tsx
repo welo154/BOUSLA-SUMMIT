@@ -34,17 +34,37 @@ export interface PaymentPanelProps {
   };
 }
 
-/** Shrinks big photos to a light JPEG before upload; returns the original when it can't. */
+/** Longest side of an uploaded receipt, in pixels: InstaPay's text stays sharp. */
+const RECEIPT_MAX_SIDE = 1600;
+/** Below this a file is uploaded as it is. */
+const RECEIPT_KEEP_BYTES = 250_000;
+/** Aim for about this size; a second, softer pass runs above it. */
+const RECEIPT_TARGET_BYTES = 450_000;
+
+/**
+ * Shrinks a receipt screenshot or photo to a light JPEG before upload (a
+ * phone screenshot goes from 1–3 MB to a few hundred KB), so storage holds
+ * many more receipts. Returns the original when it can't, or when the
+ * original is already smaller.
+ */
 async function prepareImage(file: File): Promise<Blob> {
-  if (file.size < 600_000 && file.type !== "image/heic") return file;
+  if (file.size < RECEIPT_KEEP_BYTES && file.type !== "image/heic") return file;
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, RECEIPT_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    const ctx = canvas.getContext("2d")!;
+    // White under transparent PNG areas (JPEG has no transparency).
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close?.();
+    const encode = (quality: number) =>
+      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    let blob = await encode(0.75);
+    if (blob && blob.size > RECEIPT_TARGET_BYTES) blob = (await encode(0.6)) ?? blob;
     return blob && blob.size < file.size ? blob : file;
   } catch {
     return file;

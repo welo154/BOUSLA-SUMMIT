@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   openOrder: null as unknown,
   bookOutcome: { outcome: "booked", orderId: "o", amount: 0, orderStatus: "paid", reference: "R" } as Record<string, unknown>,
   calls: [] as string[],
+  session: { signedIn: true } as { signedIn: true } | { signedIn: false; handoff: string | null },
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, updateTag: () => {} }));
@@ -52,7 +53,7 @@ vi.mock("@/lib/services/student-access", () => ({
   findOrCreateStudentAccount: async () => m.account,
   startSession: async (email: string) => {
     m.calls.push(`session:${email}`);
-    return true;
+    return m.session;
   },
   ticketLinkUrl: async () => "https://x/my-ticket/t",
 }));
@@ -73,6 +74,7 @@ const form = {
 };
 
 beforeEach(() => {
+  m.session = { signedIn: true };
   m.user = null;
   m.account = { userId: "u1", email: "new@example.com", created: true };
   m.held = [];
@@ -96,6 +98,20 @@ describe("registering without email verification", () => {
     const r = await bookAction(form);
     expect(r).toEqual({ ok: true, orderStatus: "paid", signedIn: true, email: "new@example.com" });
     expect(m.calls).toEqual(["book:u1", "session:new@example.com"]);
+  });
+
+  it("hands the sign-in to the browser when the server is rate-limited", async () => {
+    m.session = { signedIn: false, handoff: "hash123" };
+    const r = await bookAction(form);
+    expect(r).toEqual({ ok: true, orderStatus: "paid", signedIn: false, email: "new@example.com", handoff: "hash123" });
+  });
+
+  it("never hands a sign-in token out for an existing account", async () => {
+    m.account = { userId: "u3", email: "acc@example.com", created: false };
+    m.session = { signedIn: false, handoff: "hash123" };
+    const r = await bookAction({ ...form, email: "acc@example.com" });
+    expect(r).toEqual({ ok: true, orderStatus: "paid", signedIn: false, email: "acc@example.com" });
+    expect(m.calls).not.toContain("session:acc@example.com");
   });
 
   it("never books over or signs into an email that already has a booking", async () => {

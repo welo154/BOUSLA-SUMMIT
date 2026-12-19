@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
-import { bookAction, bookParentAction, type BookActionResult } from "@/app/actions/student";
+import { bookAction, bookParentAction, resendTicketLinkAction, type BookActionResult } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { Checkbox, Field, FieldError, Input, Select } from "@/components/ui/form-controls";
@@ -15,6 +15,7 @@ import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
 import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
+import { finishSignInInBrowser } from "@/lib/supabase/handoff";
 import { cn } from "@/lib/utils";
 import { z } from "zod";
 import { bookingSchemaFor, emailSchema, parentBookingSchemaFor, type BookingOptions } from "@/lib/validation";
@@ -196,8 +197,13 @@ export function BookingForm({
       } catch {
         result = { ok: false, formError: "failed" };
       }
+      if (result.ok && !result.signedIn && result.handoff && (await finishSignInInBrowser(result.handoff))) {
+        // The server hit Supabase's sign-in limit; this browser finished it.
+        window.location.assign(result.orderStatus === "paid" ? "/dashboard?welcome=1" : "/dashboard?booked=1");
+        return;
+      }
       if (result.ok && !result.signedIn) {
-        // The email already had an account: their ticket link is in their inbox.
+        // The email already had an account (or sign-in couldn't finish): their ticket link is in their inbox.
         setDone({ email: result.email, paid: result.orderStatus === "paid" });
         window.scrollTo({ top: 0, behavior: "smooth" });
         return;
@@ -270,6 +276,7 @@ export function BookingForm({
           {fmt(done.paid ? t.booking.doneBody : t.booking.donePayBody, { email: "\u2068" + done.email + "\u2069" })}
         </p>
         <p className="text-sm text-ink/70">{t.booking.doneSpam}</p>
+        <ResendLink t={t} email={done.email} />
         <Button type="button" variant="outline" onClick={() => window.location.reload()}>
           {t.booking.doneAnother}
         </Button>
@@ -701,5 +708,34 @@ function BusQuestion({
         </p>
       ) : null}
     </fieldset>
+  );
+}
+
+/** "No email?" on the done screen: sends the personal ticket link again. */
+function ResendLink({ t, email }: { t: Dictionary; email: string }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "rate_limited" | "failed">("idle");
+  const send = async () => {
+    setState("sending");
+    try {
+      const r = await resendTicketLinkAction(email);
+      setState(r.outcome);
+    } catch {
+      setState("failed");
+    }
+  };
+  const message =
+    state === "sent" ? t.booking.doneResent : state === "rate_limited" ? t.booking.doneResendLimited : state === "failed" ? t.booking.doneResendFailed : null;
+  return (
+    <div className="mx-auto max-w-md space-y-2 rounded-2xl border-2 border-dashed border-ink p-4" data-testid="resend-link">
+      <p className="text-sm font-semibold">{t.booking.doneNoEmail}</p>
+      <Button type="button" onClick={send} disabled={state === "sending" || state === "sent"}>
+        {state === "sending" ? t.booking.doneResending : t.booking.doneResend}
+      </Button>
+      {message ? (
+        <p className="text-sm" role="status" aria-live="polite">
+          {message}
+        </p>
+      ) : null}
+    </div>
   );
 }

@@ -108,12 +108,14 @@ See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTIO
    - **Already set up before the workshop day and paid tickets (12 Dec 2026)?** Run `supabase/upgrade-2026-12-12.sql` in the SQL Editor right before deploying that version. It adds the workshop day (30 Jan 2027), the 7 faculties, the price list, orders with 48-hour seat holds, the private `payment-receipts` storage bucket and one QR for both days.
    - **Already set up before the InstaPay link (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-instapay-link.sql`. It adds the "Pay with InstaPay" link and saves the organisers' InstaPay details. Safe before or after deploying.
    - **Already have live bus tracking but not the tracker app?** Run `supabase/upgrade-2026-12-13-tracker-app.sql` right before deploying that version.
+   - **Email retries every 5 minutes (19 Dec 2026):** fill in the site URL and `CRON_SECRET` at the top of `supabase/upgrade-2026-12-19-email-retry-schedule.sql` and run it. Vercel Hobby only allows a daily cron, so this schedules the email worker from Supabase (pg_cron + pg_net) instead.
    - **Already set up before live bus tracking (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-bus-tracking.sql` in the SQL Editor right before deploying that version. It adds buses, their moderators and routes, the location trail and checkpoint map positions.
 3. **Auth → Providers → Email**: enabled, "Confirm email" on. Disable password sign-ups if you only want links/codes.
 4. **Auth → URL Configuration**: Site URL = `NEXT_PUBLIC_SITE_URL`. Add `https://<your-domain>/auth/callback` (and preview URLs) to Redirect URLs.
 5. **Auth → Email Templates**: paste `supabase/templates/magic-link.html` into **Magic Link** and **Confirm signup**. It uses `token_hash` (works across devices) plus the `{{ .Token }}` one-time code (6–8 digits, per **Auth → Providers → Email → OTP length**; the site accepts either).
 6. **Auth → SMTP**: Supabase's built-in mailer is heavily rate-limited. For a real event, set custom SMTP (for example Resend SMTP) so sign-in emails are delivered reliably.
 7. **Auth → Rate limits / OTP expiry**: keep OTP expiry short (for example 10–60 min).
+8. **Auth → Rate Limits → Token verifications**: raise from 30 to about 600 per 5 minutes before registration opens. Supabase counts this per IP address, and a school Wi-Fi or the venue network puts many students behind one address. (After registering, the site falls back to finishing the sign-in in the student's browser when the server is limited.)
 
 ### First admin (bootstrap)
 

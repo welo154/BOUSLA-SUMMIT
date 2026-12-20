@@ -5,8 +5,10 @@ import { getI18n } from "@/lib/i18n/server";
 import { DayTabs } from "@/components/admin/day-tabs";
 import { resolveAdminDay } from "@/lib/services/admin-day";
 import { getTransportSummary, listTransportPoints, transportSchemaReady } from "@/lib/services/transport";
+import { requireAdminPage } from "@/lib/services/auth";
 
 export default async function TransportPage(props: PageProps<"/admin/transport">) {
+  await requireAdminPage();
   const { locale, t } = await getI18n();
   const sel = await resolveAdminDay((await props.searchParams).day);
   const event = sel?.event;

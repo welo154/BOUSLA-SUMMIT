@@ -43,7 +43,7 @@ export async function getRegisterNudge(): Promise<NudgeData | null> {
     const [remaining, viewer] = await Promise.all([getPublicRemaining(event.id), getViewer().catch(() => null)]);
     const stats = remaining === null ? null : { remaining, capacity: event.capacity };
     const viewerFacts = viewer
-      ? { isStaff: viewer.isStaff, hasTicket: await viewerHasTicket(viewer.user.id, event.id) }
+      ? { isStaff: viewer.isTeam, hasTicket: await viewerHasTicket(viewer.user.id, event.id) }
       : null;
     return decideNudge({ registration, stats, viewer: viewerFacts });
   } catch (error) {

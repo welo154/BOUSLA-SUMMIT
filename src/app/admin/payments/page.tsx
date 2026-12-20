@@ -39,7 +39,10 @@ const TABS: (OrderStatus | "all")[] = ["in_review", "awaiting_payment", "paid", 
 
 export default async function PaymentsPage(props: PageProps<"/admin/payments">) {
   // Defence in depth: the admin layout checks too, but pages render alongside it.
-  if (!(await authorize("admin"))) return null;
+  // Payment approvers see the receipts queue; prices and InstaPay details stay admin-only.
+  const viewer = await authorize("approver");
+  if (!viewer) return null;
+  const isAdmin = viewer.isAdmin;
   const { locale, t } = await getI18n();
   const p = t.admin.paymentsPage;
   if (!(await bookingSchemaReady())) return <Alert tone="warning">{p.schemaMissing}</Alert>;
@@ -122,7 +125,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
         <ul className="space-y-4" aria-label={fmt(t.admin.total, { count: total })}>
           {orders.map((o) => (
             <li key={o.id}>
-              <OrderReviewCard t={t} locale={locale} order={o} holdHours={settings.hold_hours} />
+              <OrderReviewCard t={t} locale={locale} order={o} holdHours={settings.hold_hours} canCancel={isAdmin} />
             </li>
           ))}
         </ul>
@@ -154,6 +157,8 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
         </nav>
       ) : null}
 
+      {isAdmin ? (
+        <>
       <PaymentSettingsForm
         t={t}
         initial={{
@@ -167,6 +172,8 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
         }}
       />
       <PricesForm t={t} locale={locale} packages={packages} />
+        </>
+      ) : null}
     </div>
   );
 }

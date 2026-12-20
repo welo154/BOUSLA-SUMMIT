@@ -12,6 +12,7 @@ import { createUserClient } from "@/lib/supabase/server";
 import { describeProviderLimit, type SendLimitReason } from "@/lib/auth-limits";
 import { newPasswordSchema, otpSchema, passwordSignInSchema, signInSchema } from "@/lib/validation";
 import { authorize } from "@/lib/services/auth";
+import { teamLanding } from "@/lib/staff-permissions";
 import { adminClient } from "@/lib/supabase/admin";
 
 
@@ -154,12 +155,12 @@ export async function passwordSignInAction(_prev: PasswordSignInState, formData:
     .from("user_roles")
     .select("role")
     .eq("user_id", data.user.id);
-  if (rolesError || !roles?.some((r) => r.role === "admin" || r.role === "staff")) {
+  if (rolesError || !roles?.some((r) => r.role === "admin" || r.role === "staff" || r.role === "approver")) {
     await supabase.auth.signOut();
     log.warn("auth.password_not_staff", { lookupFailed: Boolean(rolesError) });
     return { status: "error", error: "invalid", email };
   }
-  redirect(next);
+  redirect(teamLanding(new Set(roles.map((r) => r.role as string)), next));
 }
 
 export type ChangePasswordState =
@@ -169,7 +170,7 @@ export type ChangePasswordState =
 
 /** Lets a signed-in staff member or admin set or change their own password. */
 export async function changePasswordAction(_prev: ChangePasswordState, formData: FormData): Promise<ChangePasswordState> {
-  const viewer = await authorize("staff");
+  const viewer = await authorize("team");
   if (!viewer) return { status: "error", error: "forbidden" };
   const parsed = newPasswordSchema.safeParse({ password: formData.get("password"), confirm: formData.get("confirm") });
   if (!parsed.success) {

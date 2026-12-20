@@ -63,7 +63,20 @@ function useRun() {
 }
 
 /** One booking with its receipt and the approve / send back / cancel controls. */
-export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary; locale: Locale; order: ReviewOrder; holdHours: number }) {
+export function OrderReviewCard({
+  t,
+  locale,
+  order,
+  holdHours,
+  canCancel = true,
+}: {
+  t: Dictionary;
+  locale: Locale;
+  order: ReviewOrder;
+  holdHours: number;
+  /** Cancelling a booking is for admins; payment approvers only approve or send back. */
+  canCancel?: boolean;
+}) {
   const { pending, state, run } = useRun();
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
@@ -224,20 +237,22 @@ export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary
                 {p.reject}
               </Button>
             )}
-            <ConfirmDialog
-              trigger={
-                <Button size="sm" variant="outline" disabled={pending}>
-                  <X aria-hidden />
-                  {p.cancelOrder}
-                </Button>
-              }
-              title={p.confirmCancel}
-              description={`${order.fullName} · ${order.daysText}`}
-              confirmLabel={p.cancelOrder}
-              cancelLabel={t.common.cancel}
-              tone="danger"
-              onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "cancel" }))}
-            />
+            {canCancel ? (
+              <ConfirmDialog
+                trigger={
+                  <Button size="sm" variant="outline" disabled={pending}>
+                    <X aria-hidden />
+                    {p.cancelOrder}
+                  </Button>
+                }
+                title={p.confirmCancel}
+                description={`${order.fullName} · ${order.daysText}`}
+                confirmLabel={p.cancelOrder}
+                cancelLabel={t.common.cancel}
+                tone="danger"
+                onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "cancel" }))}
+              />
+            ) : null}
           </div>
         </div>
       ) : null}

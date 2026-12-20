@@ -30,6 +30,8 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
         ...(viewer.isBusModerator ? [{ href: "/staff/bus", label: t.common.myBus }] : []),
         ...(viewer.isStaff ? [{ href: "/staff/scan", label: t.common.scanner }] : []),
         ...(viewer.isAdmin ? [{ href: "/admin", label: t.common.admin }] : []),
+        ...(!viewer.isAdmin && viewer.isApprover ? [{ href: "/admin/payments", label: t.common.payments }] : []),
+        ...(!viewer.isAdmin && viewer.isTeam ? [{ href: "/staff/account", label: t.common.myAccount }] : []),
       ]
     : [];
 

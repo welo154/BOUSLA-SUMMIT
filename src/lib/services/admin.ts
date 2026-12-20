@@ -20,6 +20,7 @@ import {
   type TicketStatus,
 } from "@/lib/constants";
 import { log } from "@/lib/log";
+import { generateTempPassword, normalizePermissions, STAFF_PERMISSIONS, type StaffPermission } from "@/lib/staff-permissions";
 import { adminClient } from "@/lib/supabase/admin";
 import type { EventSettings, StudentFilters } from "@/lib/validation";
 
@@ -265,7 +266,7 @@ export async function updateEventSettings(adminId: string, eventId: string, sett
   return data as AdminOutcome;
 }
 
-export async function setUserRole(adminId: string, email: string, role: "staff" | "admin", grant: boolean): Promise<AdminOutcome> {
+export async function setUserRole(adminId: string, email: string, role: StaffPermission, grant: boolean): Promise<AdminOutcome> {
   const { data, error } = await adminClient().rpc("set_user_role", {
     p_admin_id: adminId,
     p_email: email,
@@ -279,21 +280,113 @@ export async function setUserRole(adminId: string, email: string, role: "staff" 
   return data as AdminOutcome;
 }
 
-export async function listStaff() {
+export interface StaffMember {
+  userId: string;
+  email: string;
+  permissions: StaffPermission[];
+  /** Null until they have signed in once. */
+  lastSignInAt: string | null;
+  addedAt: string;
+}
+
+/** Everyone with a team permission, one row per person. */
+export async function listStaff(): Promise<StaffMember[]> {
   const { data, error } = await adminClient()
     .from("user_roles")
     .select("user_id, role, created_at")
     // Bus moderators are managed per bus in /admin/buses.
-    .in("role", ["staff", "admin"])
+    .in("role", [...STAFF_PERMISSIONS])
     .order("created_at", { ascending: true });
   if (error) throw new Error("Could not load staff");
-  const emails = await resolveUserEmails((data ?? []).map((r) => r.user_id as string));
-  return (data ?? []).map((r) => ({
-    userId: r.user_id as string,
-    role: r.role as "staff" | "admin",
-    createdAt: r.created_at as string,
-    email: emails.get(r.user_id as string) ?? "—",
+  const byUser = new Map<string, { roles: string[]; addedAt: string }>();
+  for (const r of data ?? []) {
+    const entry = byUser.get(r.user_id as string) ?? { roles: [], addedAt: r.created_at as string };
+    entry.roles.push(r.role as string);
+    byUser.set(r.user_id as string, entry);
+  }
+  const users = await Promise.all(
+    [...byUser.keys()].map(async (id) => {
+      const { data: u } = await adminClient().auth.admin.getUserById(id);
+      return [id, u.user] as const;
+    }),
+  );
+  return users.map(([id, user]) => ({
+    userId: id,
+    email: user?.email ?? "—",
+    permissions: normalizePermissions(byUser.get(id)!.roles),
+    lastSignInAt: user?.last_sign_in_at ?? null,
+    addedAt: byUser.get(id)!.addedAt,
   }));
+}
+
+export type StaffOutcome = { outcome: string; created?: boolean; tempPassword?: string; email?: string };
+
+/**
+ * Adds a team member (or changes what an existing one may do) in one step.
+ * An email with no account yet gets one on the spot with a one-time starting
+ * password that the organiser hands over themselves, so no email is sent and
+ * Resend's daily limit is never touched.
+ */
+export async function saveStaffMember(adminId: string, email: string, permissions: StaffPermission[]): Promise<StaffOutcome> {
+  const db = adminClient();
+  let createdId: string | null = null;
+  let tempPassword: string | undefined;
+  if (permissions.length > 0) {
+    tempPassword = generateTempPassword();
+    const created = await db.auth.admin.createUser({
+      email,
+      password: tempPassword,
+      email_confirm: true,
+      user_metadata: { added_as: "staff" },
+    });
+    if (created.data?.user) {
+      createdId = created.data.user.id;
+    } else {
+      tempPassword = undefined;
+      const err = created.error;
+      const exists = err && (err.code === "email_exists" || err.code === "user_already_exists" || err.status === 422);
+      if (!exists) {
+        log.error("admin.staff_create_failed", { code: err?.code, status: err?.status });
+        return { outcome: "error" };
+      }
+    }
+  }
+
+  const { data, error } = await db.rpc("set_staff_access", {
+    p_admin_id: adminId,
+    p_email: email,
+    p_roles: permissions,
+  });
+  const outcome = error ? "error" : ((data as { outcome: string }).outcome ?? "error");
+  if (error) log.error("admin.staff_access_failed", { error: error.message });
+  if (outcome !== "updated" && outcome !== "unchanged") {
+    // Don't leave a fresh account behind if the permissions weren't saved.
+    if (createdId) await db.auth.admin.deleteUser(createdId).catch(() => undefined);
+    return { outcome };
+  }
+  if (createdId) await writeAudit(adminId, "staff.account_created", { user_id: createdId });
+  return createdId ? { outcome: "created", created: true, tempPassword, email } : { outcome };
+}
+
+/**
+ * Gives a team member a new one-time password (forgotten password, first
+ * sign-in for an account that existed before). Only for people who hold a
+ * team permission, never your own account (change that in Settings).
+ */
+export async function resetStaffPassword(adminId: string, userId: string): Promise<StaffOutcome> {
+  if (userId === adminId) return { outcome: "forbidden" };
+  const db = adminClient();
+  const { data: roles, error } = await db.from("user_roles").select("role").eq("user_id", userId).in("role", [...STAFF_PERMISSIONS]);
+  if (error) return { outcome: "error" };
+  if (!roles?.length) return { outcome: "not_found" };
+  const tempPassword = generateTempPassword();
+  const { data, error: updateError } = await db.auth.admin.updateUserById(userId, { password: tempPassword });
+  if (updateError || !data.user) {
+    log.error("admin.staff_password_failed", { code: updateError?.code });
+    return { outcome: "error" };
+  }
+  await writeAudit(adminId, "staff.password_reset", { user_id: userId });
+  return { outcome: "password_reset", tempPassword, email: data.user.email ?? undefined };
 }
 
 export async function listAudit(limit = 100) {

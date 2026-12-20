@@ -14,6 +14,7 @@ import { resolveAdminDay } from "@/lib/services/admin-day";
 import { listTransportPoints } from "@/lib/services/transport";
 import { pointName } from "@/lib/transport";
 import { studentFilterSchema } from "@/lib/validation";
+import { requireAdminPage } from "@/lib/services/auth";
 
 function qs(params: Record<string, string | number | undefined>) {
   const s = new URLSearchParams();
@@ -23,6 +24,7 @@ function qs(params: Record<string, string | number | undefined>) {
 }
 
 export default async function StudentsPage(props: PageProps<"/admin/students">) {
+  await requireAdminPage();
   const { locale, t } = await getI18n();
   const filters = studentFilterSchema.parse(await props.searchParams);
   const sel = await resolveAdminDay(filters.day);

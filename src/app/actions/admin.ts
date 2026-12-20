@@ -7,7 +7,8 @@ import { isEmailConfigured } from "@/lib/env";
 import { fromCairoLocalInput } from "@/lib/format";
 import { log } from "@/lib/log";
 import { rateLimit } from "@/lib/security/rate-limit";
-import { setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
+import { resetStaffPassword, saveStaffMember, setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
+import { normalizePermissions } from "@/lib/staff-permissions";
 import { authorize } from "@/lib/services/auth";
 import { deleteFaculty, reviewOrder, saveFaculty, savePackagePrices, savePaymentSettings } from "@/lib/services/booking";
 import { processOutbox } from "@/lib/services/email/outbox";
@@ -23,6 +24,7 @@ import {
   packagePricesSchema,
   paymentSettingsSchema,
   roleChangeSchema,
+  staffAccessSchema,
   ticketActionSchema,
   toTransportChoice,
   transportPointSchema,
@@ -37,14 +39,17 @@ export interface AdminActionState {
   retryAfterSeconds?: number;
   fieldErrors?: Record<string, string>;
   emailConfigured?: boolean;
+  /** Shown once to the organiser after adding a team member or resetting a password. */
+  tempPassword?: string;
+  email?: string;
 }
 
-async function guard(): Promise<{ adminId: string } | { error: AdminActionState }> {
-  const viewer = await authorize("admin");
+async function guard(role: "admin" | "approver" = "admin"): Promise<{ adminId: string; isAdmin: boolean } | { error: AdminActionState }> {
+  const viewer = await authorize(role);
   if (!viewer) return { error: { outcome: "forbidden" } };
   const limit = await rateLimit("adminAction", viewer.user.id);
   if (!limit.allowed) return { error: { outcome: "rate_limited" } };
-  return { adminId: viewer.user.id };
+  return { adminId: viewer.user.id, isAdmin: viewer.isAdmin };
 }
 
 export async function ticketStatusAction(input: unknown): Promise<AdminActionState> {
@@ -139,6 +144,27 @@ export async function roleAction(input: unknown): Promise<AdminActionState> {
   return { outcome: r.outcome };
 }
 
+/** Add a team member or change what they may do ([] removes them from the team). */
+export async function saveStaffAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = staffAccessSchema.safeParse(input);
+  if (!parsed.success) return { outcome: "invalid", fieldErrors: { email: "invalid_email" } };
+  const r = await saveStaffMember(g.adminId, parsed.data.email, normalizePermissions(parsed.data.permissions));
+  revalidatePath("/admin/staff");
+  return { outcome: r.outcome, tempPassword: r.tempPassword, email: r.email };
+}
+
+/** A new one-time password for a team member, shown once to the organiser. */
+export async function resetStaffPasswordAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ userId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await resetStaffPassword(g.adminId, parsed.data.userId);
+  return { outcome: r.outcome, tempPassword: r.tempPassword, email: r.email };
+}
+
 function firstIssues(issues: { path: PropertyKey[]; message: string }[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of issues) out[String(i.path[0] ?? "form")] ??= i.message;
@@ -189,10 +215,12 @@ export async function adminSetTransportAction(registrationId: string, input: unk
 
 /** Approve / send back / cancel a booking. Approving issues the QR ticket and emails it. */
 export async function reviewOrderAction(input: unknown): Promise<AdminActionState> {
-  const g = await guard();
+  // Payment approvers may approve and send back; cancelling stays with admins.
+  const g = await guard("approver");
   if ("error" in g) return g.error;
   const parsed = orderReviewSchema.safeParse(input);
   if (!parsed.success) return { outcome: "invalid", fieldErrors: firstIssues(parsed.error.issues) };
+  if (parsed.data.action === "cancel" && !g.isAdmin) return { outcome: "forbidden" };
   const r = await reviewOrder(g.adminId, parsed.data.orderId, parsed.data.action, parsed.data.note || null);
   // Approving queues the ticket email(s); sending back queues a "new receipt please" email.
   if (isEmailConfigured() && r.outcome === "updated" && parsed.data.action !== "cancel") {

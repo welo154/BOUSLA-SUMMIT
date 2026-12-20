@@ -14,6 +14,7 @@ import {
   TICKET_STATUSES,
   workshopAllows,
 } from "./constants";
+import { promoCodeInputSchema } from "./promo";
 
 /**
  * Shared schemas. Used client-side for friendly inline validation and
@@ -189,6 +190,8 @@ export function bookingSchemaFor(o: BookingOptions) {
       workshopBus: yesNo.optional().catch(undefined),
       workshopPointId: optionalUuid("transport_point_required"),
       facultyId: optionalUuid("faculty_required"),
+      /** School promo code (optional). */
+      promoCode: promoCodeInputSchema,
       // Read again here (validated above) so the grade/workshop check runs on the first submit.
       schoolYear: z.string().optional().catch(undefined),
     })

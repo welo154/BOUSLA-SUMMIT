@@ -75,6 +75,11 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
               : undefined
         }
         options={{ summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true }}
+        previewPromoCodes={[
+          { code: "NILE-FREE-2027", kind: "percent", value: 100 },
+          { code: "NILE-HALF", kind: "percent", value: 50 },
+          { code: "SAVE-50", kind: "amount", value: 50 },
+        ]}
       />
     </AuthPanel>
   );

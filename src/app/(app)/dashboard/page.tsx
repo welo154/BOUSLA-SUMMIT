@@ -198,6 +198,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           t={t}
           locale={locale}
           amount={openOrder.amount_egp}
+          discount={openOrder.discount_egp ?? 0}
           status={openOrder.status}
           orderText={orderText(openOrder, t)}
           holdExpiresAt={openOrder.hold_expires_at}

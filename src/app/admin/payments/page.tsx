@@ -64,6 +64,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
     id: o.order_id,
     status: o.status,
     amount: o.amount_egp,
+    promo: o.promo_code ? { code: o.promo_code, discount: o.discount_egp ?? 0 } : null,
     daysText: daysText(o, t),
     fullName: o.full_name,
     email: o.email,

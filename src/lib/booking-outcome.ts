@@ -52,6 +52,11 @@ export function bookFailure(result: { outcome: string; day?: Day }): BookingFail
       };
     case "package_unavailable":
       return { ok: false, formError: "price_unavailable" };
+    case "promo_invalid":
+    case "promo_expired":
+    case "promo_used_up":
+    case "promo_already_used":
+      return { ok: false, fieldErrors: { promoCode: result.outcome }, formError: "promo" };
     default:
       return { ok: false, formError: "failed" };
   }

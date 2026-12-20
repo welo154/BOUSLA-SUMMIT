@@ -38,6 +38,17 @@ import {
   transportPointSchema,
 } from "@/lib/validation";
 import { z } from "zod";
+import { generatePromoCodes, promoBatchSchema, promoCodesSourceSchema } from "@/lib/promo";
+import {
+  addPromoCodes,
+  createPromoBatch,
+  deletePromoBatch,
+  deletePromoCode,
+  listPromoCodes,
+  setPromoCodeActive,
+  updatePromoBatch,
+  type PromoCodeRow,
+} from "@/lib/services/promo-codes";
 import type { BookActionResult, TransportActionResult } from "./student";
 import { bookFailure } from "@/lib/booking-outcome";
 import { getLocale } from "@/lib/i18n/server";
@@ -54,6 +65,8 @@ export interface AdminActionState {
   /** Shown once to the organiser after adding a team member or resetting a password. */
   tempPassword?: string;
   email?: string;
+  /** With code_taken: the codes that already exist. */
+  codes?: string[];
 }
 
 async function guard(role: "admin" | "approver" = "admin"): Promise<{ adminId: string; isAdmin: boolean } | { error: AdminActionState }> {
@@ -285,6 +298,114 @@ export async function deleteFacultyAction(input: unknown): Promise<AdminActionSt
   const r = await deleteFaculty(g.adminId, parsed.data.id);
   revalidatePath("/", "layout");
   return { outcome: r.outcome, count: r.count };
+}
+
+/* ---------------------------------------------------------------------------
+ * School promo codes (admins only)
+ * ------------------------------------------------------------------------- */
+
+function promoExpiry(value: string): string | null | "invalid" {
+  if (!value) return null;
+  return fromCairoLocalInput(value) ?? "invalid";
+}
+
+function promoResult(r: { outcome: string; count?: number; field?: string; codes?: string[] }): AdminActionState {
+  if (r.outcome === "invalid") return { outcome: "invalid", fieldErrors: { [r.field ?? "form"]: "required" } };
+  return { outcome: r.outcome, count: r.count, codes: r.codes };
+}
+
+/** Creates a list of codes (made here, or typed by the organiser). */
+export async function createPromoBatchAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const obj = (typeof input === "object" && input ? input : {}) as { source?: unknown };
+  const batch = promoBatchSchema.safeParse(input);
+  const source = promoCodesSourceSchema.safeParse(obj.source);
+  if (!batch.success || !source.success) {
+    return {
+      outcome: "invalid",
+      fieldErrors: {
+        ...(batch.success ? {} : firstIssues(batch.error.issues)),
+        ...(source.success ? {} : firstIssues(source.error.issues)),
+      },
+    };
+  }
+  const expires = promoExpiry(batch.data.expires_at);
+  if (expires === "invalid") return { outcome: "invalid", fieldErrors: { expires_at: "invalid_date" } };
+  const make = () => (source.data.mode === "generate" ? generatePromoCodes(source.data.count, source.data.prefix) : source.data.codes);
+  let r = await createPromoBatch(g.adminId, batch.data, expires, make());
+  // A generated code that happens to exist already: make a fresh set once.
+  if (r.outcome === "code_taken" && source.data.mode === "generate") r = await createPromoBatch(g.adminId, batch.data, expires, make());
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function updatePromoBatchAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const id = z.object({ id: z.uuid() }).safeParse(input);
+  const batch = promoBatchSchema.safeParse(input);
+  if (!id.success) return { outcome: "bad_request" };
+  if (!batch.success) return { outcome: "invalid", fieldErrors: firstIssues(batch.error.issues) };
+  const expires = promoExpiry(batch.data.expires_at);
+  if (expires === "invalid") return { outcome: "invalid", fieldErrors: { expires_at: "invalid_date" } };
+  const r = await updatePromoBatch(g.adminId, id.data.id, batch.data, expires);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function addPromoCodesAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const obj = (typeof input === "object" && input ? input : {}) as { source?: unknown };
+  const id = z.object({ id: z.uuid() }).safeParse(input);
+  const source = promoCodesSourceSchema.safeParse(obj.source);
+  if (!id.success) return { outcome: "bad_request" };
+  if (!source.success) return { outcome: "invalid", fieldErrors: firstIssues(source.error.issues) };
+  const make = () => (source.data.mode === "generate" ? generatePromoCodes(source.data.count, source.data.prefix) : source.data.codes);
+  let r = await addPromoCodes(g.adminId, id.data.id, make());
+  if (r.outcome === "code_taken" && source.data.mode === "generate") r = await addPromoCodes(g.adminId, id.data.id, make());
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function deletePromoBatchAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await deletePromoBatch(g.adminId, parsed.data.id);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function setPromoCodeActiveAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid(), active: z.boolean() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await setPromoCodeActive(g.adminId, parsed.data.id, parsed.data.active);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function deletePromoCodeAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await deletePromoCode(g.adminId, parsed.data.id);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+/** The codes of one list, for the expanded list on the admin screen. */
+export async function listPromoCodesAction(input: unknown): Promise<PromoCodeRow[] | null> {
+  const viewer = await authorize("admin");
+  if (!viewer) return null;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return null;
+  return listPromoCodes(parsed.data.id);
 }
 
 /* ---------------------------------------------------------------------------

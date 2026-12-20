@@ -63,6 +63,12 @@ export const en = {
     dayToGo: "1 day to go",
     today: "It’s today!",
   },
+  attendees: {
+    going: "attendees already going",
+    live: "Live",
+    join: "Book now and join them",
+    justJoined: "+{n} just booked",
+  },
   ticketArt: {
     admitOne: "Admit one",
     twoDays: "2 days",

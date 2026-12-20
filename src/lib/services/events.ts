@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { fallbackEvent } from "@/content/site";
+import { attendeeCount, remainingAfterOffline, seatsTaken } from "@/lib/attendee-counter";
 import { isBackendConfigured, serverEnv } from "@/lib/env";
 import { log } from "@/lib/log";
 import type { Day } from "@/lib/constants";
@@ -120,23 +121,52 @@ export const getEventStats = cache(async (eventId: string): Promise<EventStats |
   return data as EventStats;
 });
 
-// Seats left, for the public "register" / "sold out" button only. Cached for
-// a few seconds so a busy landing page doesn't run the stats query on every
-// view; the register_for_event function enforces capacity itself, and admin
-// pages keep using the uncached getEventStats.
-const loadPublicRemaining = unstable_cache(
-  async (eventId: string): Promise<number> => {
+// Seat counts for the public pages only: the "register" / "sold out" button,
+// the reminder and the live attendee counter. Cached for a few seconds so a
+// busy landing page doesn't run the stats query on every view; the
+// register_for_event function enforces capacity itself, and admin pages keep
+// using the uncached getEventStats.
+const loadPublicSeats = unstable_cache(
+  async (eventId: string): Promise<{ remaining: number; taken: number }> => {
     const { data, error } = await adminClient().rpc("event_stats", { p_event_id: eventId });
     if (error) throw new Error(error.message);
-    return (data as EventStats).remaining;
+    const stats = data as EventStats;
+    return { remaining: stats.remaining, taken: seatsTaken(stats) };
   },
-  ["event-remaining"],
+  ["event-public-seats"],
   { tags: [EVENT_STATS_CACHE_TAG], revalidate: 15 },
 );
 
+/**
+ * Seats left as the public sees them. On the summit day the people confirmed
+ * offline (OFFLINE_ATTENDEES) hold seats too, so they are taken off here: with
+ * 1,000 seats and nobody booked online yet, visitors see 550 left, and the
+ * booking form treats the day as sold out once those 550 are gone.
+ */
 export async function getPublicRemaining(eventId: string): Promise<number | null> {
   try {
-    return await loadPublicRemaining(eventId);
+    const [{ remaining }, summit] = await Promise.all([loadPublicSeats(eventId), getCurrentEvent()]);
+    return summit?.id === eventId ? remainingAfterOffline(remaining) : remaining;
+  } catch (e) {
+    log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
+}
+
+/**
+ * The public attendee counter: people confirmed offline plus seats booked on
+ * the website for the summit. Null when the count can't be loaded, so the
+ * page hides the counter instead of showing a made-up number.
+ */
+export async function getPublicAttendeeCount(): Promise<number | null> {
+  // Development-only preview without a backend, e.g. DEV_ATTENDEES_PREVIEW=23
+  // (seats booked online). Ignored in production.
+  const preview = process.env.NODE_ENV !== "production" ? process.env.DEV_ATTENDEES_PREVIEW : undefined;
+  if (preview) return attendeeCount(Number(preview));
+  const event = await getCurrentEvent();
+  if (!event) return null;
+  try {
+    return attendeeCount((await loadPublicSeats(event.id)).taken);
   } catch (e) {
     log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
     return null;

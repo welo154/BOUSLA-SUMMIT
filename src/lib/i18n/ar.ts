@@ -65,6 +65,12 @@ export const ar: Dictionary = {
     dayToGo: "باقي يوم واحد",
     today: "القمة اليوم!",
   },
+  attendees: {
+    going: "مشارك حجزوا مكانهم",
+    live: "مباشر",
+    join: "احجز الآن وانضم إليهم",
+    justJoined: "+{n} حجزوا للتو",
+  },
   ticketArt: {
     admitOne: "دخول فرد واحد",
     twoDays: "يومان",

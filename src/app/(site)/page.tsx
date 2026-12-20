@@ -2,6 +2,7 @@ import { CalendarDays, Clock, ExternalLink, GraduationCap, Mail, MapPin, Navigat
 import Image from "next/image";
 import Link from "next/link";
 import { Sticker } from "@/components/brand/stickers";
+import { LiveAttendees } from "@/components/landing/live-attendees";
 import { RegisterCta } from "@/components/landing/register-cta";
 import { TicketArt } from "@/components/landing/ticket-art";
 import { Tilt } from "@/components/motion/tilt";
@@ -13,7 +14,7 @@ import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { formatEgp } from "@/lib/pricing";
 import { getPublicPrices, listFaculties } from "@/lib/services/booking";
-import { getPublicEvent } from "@/lib/services/events";
+import { getPublicAttendeeCount, getPublicEvent } from "@/lib/services/events";
 import { cn } from "@/lib/utils";
 import { venueDirectionsUrl, venueEmbedUrl, venueLocation, venueMapUrl } from "@/lib/venue";
 
@@ -21,7 +22,11 @@ const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
 export default async function HomePage(props: PageProps<"/">) {
   const { locale, t } = await getI18n();
-  const [{ display, registration, workshop }, prices] = await Promise.all([getPublicEvent(), getPublicPrices()]);
+  const [{ display, registration, workshop }, prices, attendees] = await Promise.all([
+    getPublicEvent(),
+    getPublicPrices(),
+    getPublicAttendeeCount(),
+  ]);
   const priceRows = ["summit", "summit_bus", "workshop", "workshop_bus", "both", "both_buses"].flatMap((code) =>
     prices.filter((p) => p.code === code),
   );
@@ -113,6 +118,12 @@ export default async function HomePage(props: PageProps<"/">) {
                 </Link>
               </Button>
             </div>
+
+            {attendees !== null ? (
+              <div className="anim-fade-up mt-6" style={d(700)}>
+                <LiveAttendees initial={attendees} t={t} locale={locale} />
+              </div>
+            ) : null}
 
             <ul className="mt-8 flex flex-wrap gap-3 text-sm">
               <li style={d(760)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-blush px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">

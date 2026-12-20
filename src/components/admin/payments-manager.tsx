@@ -22,6 +22,8 @@ export interface ReviewOrder {
   id: string;
   status: OrderStatus;
   amount: number;
+  /** School promo code used, with what it took off. */
+  promo?: { code: string; discount: number } | null;
   daysText: string;
   fullName: string;
   email: string;
@@ -113,6 +115,11 @@ export function OrderReviewCard({
             <div>
               <dt className="font-semibold text-ink/60">{p.amount}</dt>
               <dd className="ltr-iso font-display text-2xl font-bold">{formatEgp(order.amount, locale)}</dd>
+              {order.promo ? (
+                <dd className="text-xs font-semibold text-violet" data-testid="order-promo">
+                  <span dir="ltr">{fmt(p.promoUsed, { code: order.promo.code, amount: formatEgp(order.promo.discount, locale) })}</span>
+                </dd>
+              ) : null}
             </div>
             <div className="col-span-2">
               <dt className="font-semibold text-ink/60">{p.days}</dt>

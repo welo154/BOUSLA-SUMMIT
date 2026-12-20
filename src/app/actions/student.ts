@@ -17,6 +17,8 @@ import { sendTicketLinkEmail } from "@/lib/services/email/auth-email";
 import { findOrCreateStudentAccount, startSession, ticketLinkUrl } from "@/lib/services/student-access";
 import { adminClient } from "@/lib/supabase/admin";
 import { getBookingContext } from "@/lib/services/booking-context";
+import { checkPromoCode } from "@/lib/services/promo-codes";
+import { promoCodeInputSchema, type PromoDiscount } from "@/lib/promo";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
@@ -60,6 +62,8 @@ export type BookActionResult =
         /** This email is registered as the other kind of attendee (student vs parent). */
         | "wrong_audience"
         | "price_unavailable"
+        /** The promo code can't be used (see fieldErrors.promoCode for why). */
+        | "promo"
         /** This email already has a booking; we emailed them their ticket link. */
         | "email_registered";
       day?: Day;
@@ -178,6 +182,11 @@ function mapBookOutcome(result: BookOutcome): { ok: true; orderStatus: "paid" | 
       };
     case "package_unavailable":
       return { ok: false, formError: "price_unavailable" };
+    case "promo_invalid":
+    case "promo_expired":
+    case "promo_used_up":
+    case "promo_already_used":
+      return { ok: false, fieldErrors: { promoCode: result.outcome }, formError: "promo" };
     default:
       return { ok: false, formError: "failed" };
   }
@@ -440,4 +449,23 @@ export async function resendTicketEmailAction(): Promise<ResendActionResult> {
   if (result.outcome === "cooldown") return result;
   if (result.outcome === "no_ticket") return { outcome: "no_ticket" };
   return { outcome: "error" };
+}
+
+export type PromoActionResult =
+  | { ok: true; discount: PromoDiscount }
+  | { ok: false; error: "promo_invalid" | "promo_expired" | "promo_used_up" | "promo_already_used" | "rate_limited" | "failed" };
+
+/** The booking form's "Apply" button: checks a school promo code and returns its discount. */
+export async function checkPromoAction(input: unknown): Promise<PromoActionResult> {
+  if (!isBackendConfigured()) return { ok: false, error: "failed" };
+  const parsed = promoCodeInputSchema.safeParse(input);
+  if (!parsed.success || !parsed.data) return { ok: false, error: "promo_invalid" };
+  if (await isLikelyBot("promo.check")) return { ok: false, error: "failed" };
+  const user = await getCurrentUser();
+  const limit = await rateLimit("promoCheck", user?.id ?? (await clientIp()));
+  if (!limit.allowed) return { ok: false, error: "rate_limited" };
+  const r = await checkPromoCode(user?.id ?? null, parsed.data);
+  if (r.outcome === "valid") return { ok: true, discount: r.discount };
+  if (r.outcome === "error") return { ok: false, error: "failed" };
+  return { ok: false, error: `promo_${r.outcome}` };
 }

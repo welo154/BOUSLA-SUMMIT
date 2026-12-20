@@ -9,20 +9,23 @@ export function AudienceTabs({
   audience,
   preselect,
   base = "/register",
+  labels,
 }: {
   t: Dictionary;
   audience: "student" | "parent";
   preselect?: string;
   /** Page the tabs link to (the dev preview uses its own). */
   base?: string;
+  /** Other wording (the admin "add" page says Student / Parent). */
+  labels?: { student: string; parent: string; nav: string };
 }) {
   const studentHref = preselect ? `${base}?day=${preselect}` : base;
   const tabs = [
-    { key: "student", href: studentHref, label: t.parent.tabStudent, Icon: GraduationCap },
-    { key: "parent", href: `${base}?as=parent`, label: t.parent.tabParent, Icon: Users },
+    { key: "student", href: studentHref, label: labels?.student ?? t.parent.tabStudent, Icon: GraduationCap },
+    { key: "parent", href: `${base}?as=parent`, label: labels?.parent ?? t.parent.tabParent, Icon: Users },
   ] as const;
   return (
-    <nav aria-label={t.parent.tabsLabel} className="-mt-2 mb-8 grid grid-cols-2 gap-3" data-testid="audience-tabs">
+    <nav aria-label={labels?.nav ?? t.parent.tabsLabel} className="-mt-2 mb-8 grid grid-cols-2 gap-3" data-testid="audience-tabs">
       {tabs.map(({ key, href, label, Icon }) => {
         const current = audience === key;
         return (

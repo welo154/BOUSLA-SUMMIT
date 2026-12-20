@@ -384,3 +384,27 @@ describe("scanner across two days", () => {
     expect((await lookup(staff.id, ev.summit, null, rs.reference)).outcome).toBe("valid");
   });
 });
+
+describe("review_order permissions", () => {
+  it("lets a payment approver approve and send back, but not cancel; scanners get nothing", async () => {
+    const ev = await twoDays();
+    const approver = await createUser();
+    await grantRole(approver.id, "approver");
+    const scanner = await createUser();
+    await grantRole(scanner.id, "staff");
+
+    const a = await createUser();
+    const ra = await book(a, ev, { summit: true, summitBus: false });
+    await submitReceipt(a.id, ra.order_id!);
+    expect((await review(scanner.id, ra.order_id!, "approve")).outcome).toBe("forbidden");
+    expect((await review(approver.id, ra.order_id!, "approve")).outcome).toBe("updated");
+    expect((await ticketsOf(a.id))[0].status).toBe("active");
+
+    const b = await createUser();
+    const rb = await book(b, ev, { summit: true, summitBus: false });
+    await submitReceipt(b.id, rb.order_id!);
+    expect((await review(approver.id, rb.order_id!, "reject", "Amount is short")).outcome).toBe("updated");
+    expect((await review(approver.id, rb.order_id!, "cancel")).outcome).toBe("forbidden");
+    expect((await review((await admin()).id, rb.order_id!, "cancel")).outcome).toBe("updated");
+  });
+});

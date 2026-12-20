@@ -9,8 +9,10 @@ import { resolveAdminDay } from "@/lib/services/admin-day";
 import { bookingSchemaReady, getPaymentStats } from "@/lib/services/booking";
 import { getEventStats } from "@/lib/services/events";
 import { getTransportSummary, transportSchemaReady } from "@/lib/services/transport";
+import { requireAdminPage } from "@/lib/services/auth";
 
 export default async function AdminOverviewPage(props: PageProps<"/admin">) {
+  await requireAdminPage();
   const { t } = await getI18n();
   const sel = await resolveAdminDay((await props.searchParams).day);
   if (!sel) return <Alert tone="warning">{t.common.notConfigured}</Alert>;

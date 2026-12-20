@@ -20,10 +20,12 @@ import { getI18n } from "@/lib/i18n/server";
 import { getStudentDetail } from "@/lib/services/admin";
 import { getEventDays } from "@/lib/services/events";
 import { listTransportPoints } from "@/lib/services/transport";
+import { requireAdminPage } from "@/lib/services/auth";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function StudentDetailPage(props: PageProps<"/admin/students/[id]">) {
+  await requireAdminPage();
   const { id } = await props.params;
   if (!UUID_RE.test(id)) notFound();
   const { locale, t } = await getI18n();

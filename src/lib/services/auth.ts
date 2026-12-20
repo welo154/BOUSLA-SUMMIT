@@ -12,8 +12,13 @@ import { createUserClient } from "@/lib/supabase/server";
 export interface Viewer {
   user: User;
   email: string;
+  /** Can use the entry scanner ('staff' or 'admin'). */
   isStaff: boolean;
+  /** Can check InstaPay receipts ('approver' or 'admin'). */
+  isApprover: boolean;
   isAdmin: boolean;
+  /** Holds any organiser-team permission (scanner, approver or admin). */
+  isTeam: boolean;
   /** Rides with a bus and shares its location (assigned in /admin/buses). */
   isBusModerator: boolean;
 }
@@ -45,6 +50,8 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     email: user.email,
     isAdmin: roles.has("admin"),
     isStaff: roles.has("staff") || roles.has("admin"),
+    isApprover: roles.has("approver") || roles.has("admin"),
+    isTeam: roles.has("staff") || roles.has("approver") || roles.has("admin"),
     isBusModerator: roles.has("bus_moderator"),
   };
 });
@@ -62,7 +69,11 @@ export async function requireViewer(fallbackPath: string): Promise<Viewer> {
   return viewer;
 }
 
-export type Role = "staff" | "admin";
+/**
+ * What a server action / route needs: "staff" = scan tickets, "approver" =
+ * check payments, "admin" = everything, "team" = any of those.
+ */
+export type Role = "staff" | "approver" | "admin" | "team";
 
 /** For server actions / route handlers: returns the viewer only if authorized. */
 export async function authorize(role: Role): Promise<Viewer | null> {
@@ -70,5 +81,18 @@ export async function authorize(role: Role): Promise<Viewer | null> {
   if (!viewer) return null;
   if (role === "admin" && !viewer.isAdmin) return null;
   if (role === "staff" && !viewer.isStaff) return null;
+  if (role === "approver" && !viewer.isApprover) return null;
+  if (role === "team" && !viewer.isTeam) return null;
+  return viewer;
+}
+
+/**
+ * For admin-only pages. The admin layout also lets payment approvers in (for
+ * /admin/payments), and layouts don't re-run on client navigation, so each
+ * admin-only page checks for itself and sends anyone else to the payments page.
+ */
+export async function requireAdminPage(): Promise<Viewer> {
+  const viewer = await getViewer();
+  if (!viewer?.isAdmin) redirect(viewer?.isApprover ? "/admin/payments" : "/admin-login");
   return viewer;
 }

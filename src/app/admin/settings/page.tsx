@@ -5,8 +5,10 @@ import { getI18n } from "@/lib/i18n/server";
 import { DayTabs } from "@/components/admin/day-tabs";
 import { resolveAdminDay } from "@/lib/services/admin-day";
 import { getEventStats } from "@/lib/services/events";
+import { requireAdminPage } from "@/lib/services/auth";
 
 export default async function SettingsPage(props: PageProps<"/admin/settings">) {
+  await requireAdminPage();
   const { t } = await getI18n();
   const sel = await resolveAdminDay((await props.searchParams).day);
   const event = sel?.event;

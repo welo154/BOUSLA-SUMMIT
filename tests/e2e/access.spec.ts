@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("access control without a session", () => {
-  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/admin/payments", "/admin/faculties", "/admin/buses", "/staff/scan", "/staff/bus"]) {
+  for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/settings", "/admin/payments", "/admin/faculties", "/admin/buses", "/staff/scan", "/staff/bus", "/staff/account", "/admin/staff"]) {
     test(`${path} redirects to sign-in with a safe return path`, async ({ page }) => {
       await page.goto(path);
       const url = new URL(page.url());

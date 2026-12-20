@@ -428,8 +428,14 @@ export const ticketActionSchema = z.object({
 
 export const roleChangeSchema = z.object({
   email: emailSchema,
-  role: z.enum(["staff", "admin"]),
+  role: z.enum(["staff", "admin", "approver"]),
   grant: z.boolean(),
+});
+
+/** A team member's whole set of permissions ([] removes them from the team). */
+export const staffAccessSchema = z.object({
+  email: emailSchema,
+  permissions: z.array(z.enum(["staff", "approver", "admin"])).max(3),
 });
 
 /* ---------------------------------------------------------------------------

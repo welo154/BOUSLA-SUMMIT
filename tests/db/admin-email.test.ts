@@ -244,3 +244,45 @@ describe("rate_limit_hit and event_stats", () => {
     expect(stats).toMatchObject({ registrations: 3, active: 1, checked_in: 1, revoked: 1, cancelled: 0, capacity: 4, remaining: 2 });
   });
 });
+
+describe("set_staff_access", () => {
+  const access = (adminId: string, email: string, roles: string[]) =>
+    rpc<{ outcome: string }>("select public.set_staff_access($1, $2, $3::text[]) as r", [adminId, email, roles]);
+  const rolesOf = async (userId: string) =>
+    (await pool.query("select role from public.user_roles where user_id = $1 order by role", [userId])).rows.map((r) => r.role);
+
+  it("sets a person's whole set of permissions in one step, audited", async () => {
+    const admin = await adminUser();
+    const helper = await createUser();
+
+    expect((await access(admin.id, helper.email, ["staff", "approver"])).outcome).toBe("updated");
+    expect(await rolesOf(helper.id)).toEqual(["approver", "staff"]);
+    expect((await access(admin.id, helper.email, ["approver", "staff"])).outcome).toBe("unchanged");
+
+    expect((await access(admin.id, helper.email.toUpperCase(), ["approver"])).outcome).toBe("updated");
+    expect(await rolesOf(helper.id)).toEqual(["approver"]);
+
+    expect((await access(admin.id, helper.email, [])).outcome).toBe("updated");
+    expect(await rolesOf(helper.id)).toEqual([]);
+
+    const audit = await pool.query("select details from public.audit_logs where target_id = $1 and action = 'staff.set_access' order by id", [helper.id]);
+    expect(audit.rows[0].details).toEqual({ added: ["approver", "staff"], removed: [] });
+    expect(audit.rows[1].details).toEqual({ added: [], removed: ["staff"] });
+  });
+
+  it("keeps bus moderator rows, refuses non-admins, unknown emails, bad roles and self-demotion", async () => {
+    const admin = await adminUser();
+    const adminEmail = (await pool.query("select email from auth.users where id = $1", [admin.id])).rows[0].email;
+    const helper = await createUser();
+    await pool.query("insert into public.user_roles (user_id, role) values ($1, 'bus_moderator')", [helper.id]);
+
+    await access(admin.id, helper.email, ["staff"]);
+    await access(admin.id, helper.email, []);
+    expect(await rolesOf(helper.id)).toEqual(["bus_moderator"]);
+
+    expect((await access(helper.id, adminEmail, [])).outcome).toBe("forbidden");
+    expect((await access(admin.id, "nobody@example.test", ["staff"])).outcome).toBe("user_not_found");
+    expect((await access(admin.id, adminEmail, ["staff"])).outcome).toBe("cannot_demote_self");
+    await expect(access(admin.id, helper.email, ["bus_moderator"])).rejects.toThrow(/invalid role/);
+  });
+});

@@ -5,7 +5,7 @@ Free event registration and admission for **Bousla Summit**, a summit for high-s
 - Public bilingual website (English / Arabic, LTR / RTL)
 - Email-verified student registration (magic link + one-time code, no passwords)
 - Student dashboard with a personal QR ticket (PNG download, print, resend email)
-- Admin dashboard: stats, searchable students, revoke/cancel/reactivate, CSV export, event settings, staff roles, audit log
+- Admin dashboard: stats, searchable students, revoke/cancel/reactivate, CSV export, event settings, team permissions (scan tickets / approve payments / full admin), audit log
 - Mobile staff scanner (`/staff/scan`) with **explicit "Approve entry"** — scanning never records attendance
 
 Out of scope by design: payments/paid tiers, waitlist, points, referrals, AI/chat, assessments.
@@ -128,7 +128,7 @@ There are no default credentials. After deploying:
 npm run admin:bootstrap -- organiser@example.com
 ```
 
-3. Further staff/admin roles are granted from **/admin/staff** (audited). Staff must sign in once first.
+3. Add the rest of the team from **/admin/staff** (audited): type their email and tick **Scan tickets**, **Approve payments** and/or **Full admin**. A new email gets an account on the spot with a one-time starting password you send them yourself (Copy / WhatsApp), so no email is sent. They sign in at `/admin-login` and can change the password under **My account** (`/staff/account`). **New password** makes a fresh one if they forget it. Payment approvers only see **/admin/payments** (approve or send back; cancelling a booking stays with admins). Existing projects: run `supabase/upgrade-2026-12-20-staff-permissions.sql` first.
 
 **Shortcut without email (local/operator use):**
 
@@ -185,7 +185,7 @@ Security headers (CSP, HSTS, `Permissions-Policy: camera=(self)`, `X-Frame-Optio
 ## Event-day operations
 
 **Before the day**
-- Grant staff roles in **/admin/staff**; each volunteer signs in once on the phone they'll use.
+- Add the door team in **/admin/staff** with **Scan tickets**; send each one their sign-in details and have them sign in once on the phone they'll use.
 - Set the **check-in window** in /admin/settings (optional; empty means any time).
 - Test `/staff/scan` on real devices: iOS Safari and Android Chrome need HTTPS and a camera-permission prompt.
 - Check `Failed emails` on the admin overview; resend from the student detail page if needed.

@@ -5,7 +5,8 @@ import { AuthPanel } from "@/components/site/page-shell";
 import { BookingForm } from "@/components/student/booking-form";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { formatDateTime, formatEventDate, formatEventTimeRange } from "@/lib/format";
+import { toBookingDays, toFacultyOptions } from "@/lib/booking-view";
+import { formatDateTime } from "@/lib/format";
 import { AudienceTabs } from "@/components/student/audience-tabs";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
@@ -22,7 +23,6 @@ export default async function RegisterPage(props: PageProps<"/register">) {
   const preselect = day === "workshop" || day === "summit" ? day : undefined;
   const { locale, t } = await getI18n();
   const { configured, event } = await getPublicEvent();
-  const ar = locale === "ar";
 
   if (!configured || !event || !(await bookingSchemaReady())) {
     return (
@@ -98,56 +98,8 @@ export default async function RegisterPage(props: PageProps<"/register">) {
     );
   }
 
-  const days = ctx.days.map((d) => {
-    const time = d.event.time_confirmed ? formatEventTimeRange(d.event.starts_at, d.event.ends_at, locale) : null;
-    const date = formatEventDate(d.event.starts_at, locale, false) ?? t.common.tba;
-    const unavailable = d.held
-      ? d.held.status === "pending_payment"
-        ? { kind: "pending" as const, text: t.booking.awaitingPayment }
-        : { kind: "held" as const, text: t.booking.alreadyHave }
-      : d.state.kind === "open"
-        ? null
-        : {
-            kind: "closed" as const,
-            text:
-              d.state.kind === "sold_out"
-                ? t.booking.unavailableSoldOut
-                : d.state.kind === "not_yet"
-                  ? fmt(t.booking.unavailableNotYet, { date: formatDateTime(d.state.opensAt, locale) })
-                  : t.booking.unavailableClosed,
-          };
-    return {
-      day: d.day,
-      title: t.days[d.day],
-      dateText: time ? `${date} · ${time}` : date,
-      venueText: (ar ? d.event.venue_name_ar : d.event.venue_name_en) ?? t.common.tba,
-      bookable: d.bookable,
-      unavailable,
-      points: d.points.map((p) => ({
-        id: p.id,
-        name_en: p.name_en,
-        name_ar: p.name_ar,
-        details_en: p.details_en,
-        details_ar: p.details_ar,
-        pickup_time: p.pickup_time,
-        seatsLeft: p.seatsLeft,
-      })),
-    };
-  });
-
-  const faculties = ctx.faculties.map((f) => {
-    const spec = (ar ? f.specialisations_ar : f.specialisations_en) ?? "";
-    return {
-      id: f.id,
-      name: ar ? f.name_ar : f.name_en,
-      description: (ar ? f.description_ar : f.description_en) ?? null,
-      specialisations: spec
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean),
-      seatsLeft: f.capacity === null ? null : Math.max(f.capacity - f.taken, 0),
-    };
-  });
+  const days = toBookingDays(ctx, t, locale);
+  const faculties = toFacultyOptions(ctx, locale);
 
   return (
     <AuthPanel

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Search, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
@@ -72,7 +72,15 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
 
   return (
     <div className="space-y-6">
-      <DayTabs t={t} path="/admin/students" current={day} available={sel.available} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DayTabs t={t} path="/admin/students" current={day} available={sel.available} />
+        <Button asChild size="sm" variant="dark" className="ms-auto">
+          <Link href="/admin/students/new" data-testid="add-student">
+            <UserPlus aria-hidden />
+            {t.admin.add.button}
+          </Link>
+        </Button>
+      </div>
       <form method="get" className="rounded-[var(--radius-card)] border-2 border-ink bg-white p-4" role="search">
         {base.day ? <input type="hidden" name="day" value={base.day} /> : null}
         <div className={isSummit ? "grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(6,1fr)]" : "grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(5,1fr)]"}>

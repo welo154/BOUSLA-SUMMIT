@@ -482,3 +482,15 @@ export const busFinishSchema = z.object({ busId: z.uuid(), finished: z.boolean()
 export const pointLocationSchema = z
   .object({ pointId: z.uuid(), lat: latSchema.nullable(), lng: lngSchema.nullable() })
   .refine((v) => (v.lat === null) === (v.lng === null), "invalid");
+
+/* ---------------------------------------------------------------------------
+ * Admin: students and parents managed by hand
+ * ------------------------------------------------------------------------- */
+
+/** An admin edits a student's details, email included. */
+export const adminStudentEditSchema = profileUpdateSchema.extend({ email: emailSchema });
+/** An admin edits a parent's details, email included. */
+export const adminParentEditSchema = parentFieldsSchema.extend({ email: emailSchema });
+
+/** Adding someone by hand: "paid" issues the ticket now, "later" sends the InstaPay payment email. */
+export const adminPaymentChoiceSchema = z.enum(["paid", "later"]).catch("paid");

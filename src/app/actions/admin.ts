@@ -17,6 +17,14 @@ import { EVENT_CACHE_TAG, EVENT_STATS_CACHE_TAG, getCurrentEvent, getEventForDay
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { deleteTransportPoint, saveTransportPoint, setTransportChoice } from "@/lib/services/transport";
 import {
+  adminParentEditSchema,
+  adminPaymentChoiceSchema,
+  adminStudentEditSchema,
+  bookingSchemaFor,
+  emailSchema,
+  parentBookingSchemaFor,
+  type ParentFieldsData,
+  type ProfileUpdateData,
   adminTransportChoiceSchema,
   eventSettingsSchema,
   facultySchema,
@@ -30,7 +38,11 @@ import {
   transportPointSchema,
 } from "@/lib/validation";
 import { z } from "zod";
-import type { TransportActionResult } from "./student";
+import type { BookActionResult, TransportActionResult } from "./student";
+import { bookFailure } from "@/lib/booking-outcome";
+import { getLocale } from "@/lib/i18n/server";
+import { adminAddAttendee, adminDeleteAttendee, adminUpdateAttendee } from "@/lib/services/admin-students";
+import { getBookingContext } from "@/lib/services/booking-context";
 
 export interface AdminActionState {
   outcome: string | null;
@@ -273,4 +285,102 @@ export async function deleteFacultyAction(input: unknown): Promise<AdminActionSt
   const r = await deleteFaculty(g.adminId, parsed.data.id);
   revalidatePath("/", "layout");
   return { outcome: r.outcome, count: r.count };
+}
+
+/* ---------------------------------------------------------------------------
+ * Students and parents: add, edit, delete (full admins only)
+ * ------------------------------------------------------------------------- */
+
+export type AdminAddResult = BookActionResult & { registrationId?: string | null };
+
+/**
+ * An admin adds a student or parent by hand. Same checks as the public form
+ * (window, capacity, buses, faculties, price). `payment` "paid" issues the
+ * ticket right away; "later" sends the usual InstaPay payment email.
+ */
+export async function adminAddAttendeeAction(audience: unknown, input: unknown): Promise<AdminAddResult> {
+  const g = await guard();
+  if ("error" in g) return { ok: false, formError: g.error.outcome === "rate_limited" ? "rate_limited" : "auth" };
+  const who = audience === "parent" ? "parent" : "student";
+  const raw = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const { options } = await getBookingContext(null);
+  const schema = who === "parent" ? parentBookingSchemaFor(options) : bookingSchemaFor(options);
+  const parsed = schema.safeParse(raw);
+  const email = emailSchema.safeParse(raw.email ?? "");
+  if (!parsed.success || !email.success) {
+    const fieldErrors = parsed.success ? {} : firstIssues(parsed.error.issues);
+    if (fieldErrors.wantSummit && who === "parent") return { ok: false, formError: "closed", day: "summit" };
+    if (!email.success) fieldErrors.email = raw.email ? "invalid_email" : "required";
+    return { ok: false, fieldErrors };
+  }
+  const paid = adminPaymentChoiceSchema.parse(raw.payment) === "paid";
+  const r = await adminAddAttendee(g.adminId, who, email.data, parsed.data, paid, await getLocale());
+  switch (r.outcome) {
+    case "booked":
+      if (isEmailConfigured()) {
+        after(async () => {
+          await processOutbox(5).catch((err) => log.error("outbox.inline_failed", { error: String(err) }));
+        });
+      }
+      updateTag(EVENT_STATS_CACHE_TAG);
+      revalidatePath("/admin", "layout");
+      return { ok: true, orderStatus: r.orderStatus, signedIn: false, email: r.email, registrationId: r.registrationId };
+    case "email_registered":
+      return { ok: false, formError: "email_registered", email: r.email, registrationId: r.registrationId };
+    case "staff_account":
+      return { ok: false, fieldErrors: { email: "staff_account" } };
+    case "account_failed":
+      return { ok: false, formError: "failed" };
+    default:
+      return bookFailure(r.result);
+  }
+}
+
+export type AdminEditResult =
+  | { ok: true; emailChanged: boolean; ticketEmailQueued: boolean }
+  | { ok: false; fieldErrors?: Record<string, string>; formError?: string };
+
+/** An admin edits a student's or parent's details (bound to the registration id). */
+export async function adminUpdateAttendeeAction(registrationId: string, audience: unknown, input: unknown): Promise<AdminEditResult> {
+  const g = await guard();
+  if ("error" in g) return { ok: false, formError: g.error.outcome ?? "forbidden" };
+  if (!z.uuid().safeParse(registrationId).success) return { ok: false, formError: "bad_request" };
+  const parsed = audience === "parent" ? adminParentEditSchema.safeParse(input) : adminStudentEditSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: firstIssues(parsed.error.issues) };
+  const { email, ...fields } = parsed.data;
+  const r = await adminUpdateAttendee(
+    g.adminId,
+    registrationId,
+    audience === "parent"
+      ? { email, audience: "parent", fields: fields as ParentFieldsData }
+      : { email, audience: "student", fields: fields as ProfileUpdateData },
+  );
+  if (r.outcome === "updated") {
+    if (r.ticketEmailQueued && isEmailConfigured()) {
+      after(async () => {
+        await processOutbox(5).catch((err) => log.error("outbox.inline_failed", { error: String(err) }));
+      });
+    }
+    revalidatePath("/admin", "layout");
+    return { ok: true, emailChanged: r.emailChanged, ticketEmailQueued: r.ticketEmailQueued };
+  }
+  if (r.outcome === "email_taken") return { ok: false, fieldErrors: { email: "email_taken" } };
+  if (r.outcome === "staff_account") return { ok: false, fieldErrors: { email: "staff_email_locked" } };
+  if (r.outcome === "grade_locked") return { ok: false, fieldErrors: { schoolYear: "grade_locked" } };
+  return { ok: false, formError: r.outcome };
+}
+
+/** Deletes a student or parent with every booking, payment and receipt. */
+export async function adminDeleteAttendeeAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ registrationId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await adminDeleteAttendee(g.adminId, parsed.data.registrationId);
+  if (r.outcome === "deleted") {
+    updateTag(EVENT_STATS_CACHE_TAG);
+    revalidatePath("/admin", "layout");
+    return { outcome: "deleted_student", email: r.email };
+  }
+  return { outcome: r.outcome === "staff_account" ? "staff_account" : r.outcome };
 }

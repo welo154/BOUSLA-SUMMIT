@@ -1,12 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Bus, Check, CheckCircle2, Footprints, GraduationCap, Lock, MailCheck, MapPin, Ticket, Users } from "lucide-react";
+import { BadgeCheck, Bus, Check, CheckCircle2, Clock, Footprints, GraduationCap, Lock, MailCheck, MapPin, Ticket, UserPlus, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
-import { bookAction, bookParentAction, type BookActionResult } from "@/app/actions/student";
+import { adminAddAttendeeAction, type AdminAddResult } from "@/app/actions/admin";
+import { bookAction, bookParentAction } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { Checkbox, Field, FieldError, Input, Select } from "@/components/ui/form-controls";
@@ -51,8 +52,10 @@ interface BookingValues extends ProfileFormValues, Omit<ParentFormValues, keyof 
   workshopBus: "" | "yes" | "no";
   workshopPointId: string;
   facultyId: string;
-  /** Only when registering without a session (guest). */
+  /** Only when registering without a session (guest), or added by an admin. */
   email: string;
+  /** Admin only: already paid (ticket now) or pay later (InstaPay email). */
+  payment: "paid" | "later";
 }
 
 export function BookingForm({
@@ -66,9 +69,10 @@ export function BookingForm({
   holdHours,
   initial,
   preselect,
-  guest = false,
+  guest: guestProp = false,
   previewResult,
   audience = "student",
+  mode = "public",
 }: {
   t: Dictionary;
   locale: Locale;
@@ -85,11 +89,18 @@ export function BookingForm({
   /** No session yet: the form asks for the email too and books in one step. */
   guest?: boolean;
   /** Development preview only: answer submits with this instead of calling the server. */
-  previewResult?: BookActionResult;
+  previewResult?: AdminAddResult;
   /** "parent": the summit only, with the parent's own questions. */
   audience?: "student" | "parent";
+  /** "admin": a full admin adds someone by hand (email field, payment choice, no sign-in). */
+  mode?: "public" | "admin";
 }) {
   const parent = audience === "parent";
+  const isAdmin = mode === "admin";
+  const a = t.admin.add;
+  const guest = guestProp || isAdmin;
+  const [adminDone, setAdminDone] = useState<{ email: string; paid: boolean; registrationId: string | null; name: string } | null>(null);
+  const [existingId, setExistingId] = useState<string | null>(null);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
@@ -139,6 +150,7 @@ export function BookingForm({
       workshopPointId: "",
       facultyId: "",
       email: "",
+      payment: "paid",
       relation: "",
       childName: "",
       childSchool: "",
@@ -151,10 +163,11 @@ export function BookingForm({
     shouldFocusError: true,
   });
 
-  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId, schoolYear] = useWatch({
+  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId, schoolYear, payment] = useWatch({
     control,
-    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId", "schoolYear"],
+    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId", "schoolYear", "payment"],
   });
+  const markPaid = isAdmin && payment !== "later";
 
   // Grade 9 comes to the summit only: the workshop day locks (and unticks).
   const workshopLocked = !parent && !workshopAllows(schoolYear);
@@ -190,11 +203,24 @@ export function BookingForm({
     setFormError(null);
     setFormNotice(null);
     startTransition(async () => {
-      let result: BookActionResult;
+      let result: AdminAddResult;
       try {
-        result = previewResult ?? (await (parent ? bookParentAction(values) : bookAction(values)));
+        result =
+          previewResult ??
+          (await (isAdmin ? adminAddAttendeeAction(audience, values) : parent ? bookParentAction(values) : bookAction(values)));
       } catch {
         result = { ok: false, formError: "failed" };
+      }
+      if (isAdmin && result.ok) {
+        setAdminDone({ email: result.email, paid: result.orderStatus === "paid", registrationId: result.registrationId ?? null, name: values.fullName });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        router.refresh();
+        return;
+      }
+      if (isAdmin && !result.ok && result.formError === "email_registered") {
+        setExistingId(result.registrationId ?? null);
+        setFormNotice(fmt(a.emailRegistered, { email: "\u2068" + (result.email ?? "") + "\u2069" }));
+        return;
       }
       if (result.ok && !result.signedIn) {
         // The email already had an account: their ticket link is in their inbox.
@@ -259,6 +285,32 @@ export function BookingForm({
   };
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => handleSubmit(submitValues)(e);
 
+  if (adminDone) {
+    return (
+      <div className="anim-page space-y-5 text-center" data-testid="admin-add-done" role="status">
+        <span className="mx-auto flex size-16 items-center justify-center rounded-full border-brand bg-blush shadow-brutal-sm">
+          <UserPlus aria-hidden className="size-8" />
+        </span>
+        <h2 className="font-display text-3xl font-bold uppercase" dir="auto">
+          {fmt(parent ? a.doneParentTitle : a.doneTitle, { name: adminDone.name })}
+        </h2>
+        <p className="mx-auto max-w-md text-lg">
+          {fmt(adminDone.paid ? a.donePaid : a.doneLater, { email: "\u2068" + adminDone.email + "\u2069" })}
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          {adminDone.registrationId ? (
+            <Button asChild variant="dark">
+              <Link href={`/admin/students/${adminDone.registrationId}`}>{a.openStudent}</Link>
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+            {parent ? a.addAnotherParent : a.addAnother}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   if (done) {
     return (
       <div className="anim-page space-y-5 text-center" data-testid="booking-done" role="status">
@@ -281,9 +333,9 @@ export function BookingForm({
     <form onSubmit={onSubmit} noValidate className="space-y-10" data-testid="booking-form">
       {/* 1. Days */}
       <fieldset aria-describedby={errors.wantWorkshop ? "wantWorkshop-error" : "days-hint"}>
-        <legend className="font-display text-2xl font-bold uppercase">{parent ? t.parent.daysTitle : t.booking.daysTitle}</legend>
+        <legend className="font-display text-2xl font-bold uppercase">{isAdmin && !parent ? a.daysTitle : parent ? t.parent.daysTitle : t.booking.daysTitle}</legend>
         <p id="days-hint" className="mb-4 mt-1 text-sm text-ink/70">
-          {parent ? t.parent.daysHint : t.booking.daysHint}
+          {isAdmin && !parent ? a.daysHint : parent ? t.parent.daysHint : t.booking.daysHint}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           {days.map((d) => {
@@ -440,10 +492,10 @@ export function BookingForm({
       {/* 4. About you */}
       <section aria-labelledby="about-title" className="space-y-5">
         <h2 id="about-title" className="font-display text-2xl font-bold uppercase">
-          {fmt(parent ? t.parent.aboutTitle : t.booking.aboutTitle, { n: num(aboutStep, locale) })}
+          {fmt(isAdmin ? (parent ? a.aboutParent : a.aboutStudent) : parent ? t.parent.aboutTitle : t.booking.aboutTitle, { n: num(aboutStep, locale) })}
         </h2>
         {guest ? (
-          <Field id="email" label={t.booking.email} hint={t.booking.emailHint} error={errorText(errors.email?.message)}>
+          <Field id="email" label={t.booking.email} hint={isAdmin ? a.emailHint : t.booking.emailHint} error={errorText(errors.email?.message)}>
             <Input
               id="email"
               type="email"
@@ -491,15 +543,43 @@ export function BookingForm({
               aria-describedby={errors.privacyAck ? "privacyAck-error" : undefined}
               required
             />
-            <span className="text-sm leading-relaxed">{t.register.privacyAck}</span>
+            <span className="text-sm leading-relaxed">{isAdmin ? a.privacyAck : t.register.privacyAck}</span>
           </label>
           <FieldError id="privacyAck-error" message={errorText(errors.privacyAck?.message)} />
         </div>
         <label className="flex cursor-pointer gap-3">
           <Checkbox {...register("marketingOptIn")} />
-          <span className="text-sm leading-relaxed">{t.register.marketing}</span>
+          <span className="text-sm leading-relaxed">{isAdmin ? a.marketing : t.register.marketing}</span>
         </label>
       </fieldset>
+
+      {isAdmin && total !== null && total > 0 && !nothingChosen ? (
+        <fieldset className="space-y-3" data-testid="admin-payment">
+          <legend className="mb-1.5 font-display text-2xl font-bold uppercase">{a.paymentTitle}</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                { value: "paid", label: a.paidNow, hint: a.paidNowHint, Icon: BadgeCheck },
+                { value: "later", label: a.payLater, hint: fmt(a.payLaterHint, { hours: holdHours }), Icon: Clock },
+              ] as const
+            ).map(({ value, label, hint, Icon }) => (
+              <label
+                key={value}
+                className="flex cursor-pointer items-start gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm transition-colors has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50"
+              >
+                <input type="radio" value={value} className="peer sr-only" {...register("payment")} />
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white">
+                  <Icon aria-hidden className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{label}</span>
+                  <span className="block text-sm text-ink/70">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       {/* Summary */}
       <Card className="p-5 sm:p-6" data-testid="booking-summary">
@@ -533,8 +613,8 @@ export function BookingForm({
           </span>
         </div>
         {saving > 0 && !nothingChosen ? <p className="mt-1 text-sm text-violet">{fmt(t.booking.bundleApplied, { amount: price(saving) })}</p> : null}
-        {total !== null && total > 0 ? (
-          <p className="mt-3 text-sm text-ink/80">{fmt(t.booking.payNote, { hours: holdHours })}</p>
+        {total !== null && total > 0 && !markPaid ? (
+          <p className="mt-3 text-sm text-ink/80">{fmt(isAdmin ? a.payLaterHint : t.booking.payNote, { hours: holdHours })}</p>
         ) : null}
       </Card>
 
@@ -542,9 +622,17 @@ export function BookingForm({
         <div ref={alertRef} tabIndex={-1} className="outline-none" data-testid="email-registered">
           <Alert tone="info" live>
             {formNotice}{" "}
-            <Link href="/sign-in?next=%2Fdashboard" className="font-semibold underline">
-              {t.booking.haveTicketLink}
-            </Link>
+            {isAdmin ? (
+              existingId ? (
+                <Link href={`/admin/students/${existingId}`} className="font-semibold underline">
+                  {a.openStudent}
+                </Link>
+              ) : null
+            ) : (
+              <Link href="/sign-in?next=%2Fdashboard" className="font-semibold underline">
+                {t.booking.haveTicketLink}
+              </Link>
+            )}
           </Alert>
         </div>
       ) : null}
@@ -562,10 +650,14 @@ export function BookingForm({
       ) : null}
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
-        <Ticket aria-hidden />
+        {isAdmin ? <UserPlus aria-hidden /> : <Ticket aria-hidden />}
         {pending
           ? t.booking.submitting
-          : total === 0 || nothingChosen || total === null
+          : isAdmin
+            ? parent
+              ? a.submitParent
+              : a.submit
+            : total === 0 || nothingChosen || total === null
             ? t.booking.submitFree
             : fmt(t.booking.submit, { price: price(total) })}
       </Button>

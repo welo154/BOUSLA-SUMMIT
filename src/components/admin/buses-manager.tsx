@@ -8,6 +8,7 @@ import {
   deleteBusAction,
   resetBusTripAction,
   saveBusAction,
+  resolveMapLinkAction,
   setPointLocationAction,
   type BusActionState,
 } from "@/app/actions/buses";
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Field, Input } from "@/components/ui/form-controls";
-import { formatCoordinates, parseCoordinates, type BusView, type LatLng } from "@/lib/bus-tracking";
+import { formatCoordinates, googleMapsUrl, isShortMapLink, parseCoordinates, type BusView, type LatLng } from "@/lib/bus-tracking";
 import type { Day, Locale } from "@/lib/constants";
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
@@ -409,27 +410,38 @@ function CheckpointLocations({ t, locale, checkpoints }: { t: Dictionary; locale
   const router = useRouter();
   const [pending, start] = useTransition();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [errors, setErrors] = useState<Record<string, boolean>>({});
+  const [errors, setErrors] = useState<Record<string, "invalid" | "no_position" | false>>({});
   const [saved, setSaved] = useState<string | null>(null);
   const name = (c: { name_en: string; name_ar: string }) => (locale === "ar" ? c.name_ar : c.name_en);
 
   const save = (c: ManagedCheckpoint) => {
     const raw = drafts[c.id] ?? formatCoordinates(c.location);
-    const parsed = raw.trim() ? parseCoordinates(raw) : null;
-    if (raw.trim() && !parsed) {
-      setErrors({ ...errors, [c.id]: true });
+    const direct = raw.trim() ? parseCoordinates(raw) : null;
+    const short = !direct && isShortMapLink(raw);
+    if (raw.trim() && !direct && !short) {
+      setErrors({ ...errors, [c.id]: "invalid" });
       return;
     }
     setErrors({ ...errors, [c.id]: false });
     start(async () => {
-      const r = await setPointLocationAction({ pointId: c.id, lat: parsed?.lat ?? null, lng: parsed?.lng ?? null }).catch(() => ({
+      let at: LatLng | null = direct;
+      if (short) {
+        // maps.app.goo.gl links only say where they point once opened: the server opens it.
+        const res = await resolveMapLinkAction({ link: raw }).catch(() => ({ outcome: "error" }) as { outcome: string; lat?: number; lng?: number });
+        if (res.outcome !== "resolved" || res.lat == null || res.lng == null) {
+          setErrors((e) => ({ ...e, [c.id]: res.outcome === "no_position" ? "no_position" : "invalid" }));
+          return;
+        }
+        at = { lat: res.lat, lng: res.lng };
+      }
+      const r = await setPointLocationAction({ pointId: c.id, lat: at?.lat ?? null, lng: at?.lng ?? null }).catch(() => ({
         outcome: "error",
       }));
       if (r.outcome === "updated") {
         setSaved(c.id);
         setDrafts((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => k !== c.id)));
         router.refresh();
-      } else setErrors((e) => ({ ...e, [c.id]: true }));
+      } else setErrors((e) => ({ ...e, [c.id]: "invalid" }));
     });
   };
 
@@ -478,7 +490,7 @@ function CheckpointLocations({ t, locale, checkpoints }: { t: Dictionary; locale
                   </div>
                   {errors[c.id] ? (
                     <p id={`${id}-err`} className="mt-1 text-sm font-semibold text-danger">
-                      {p.locationInvalid}
+                      {errors[c.id] === "no_position" ? p.locationNoPosition : p.locationInvalid}
                     </p>
                   ) : saved === c.id ? (
                     <p className="mt-1 text-sm font-semibold text-success" role="status">
@@ -487,7 +499,7 @@ function CheckpointLocations({ t, locale, checkpoints }: { t: Dictionary; locale
                   ) : c.location ? (
                     <a
                       className="mt-1 inline-block text-sm text-violet underline"
-                      href={`https://www.openstreetmap.org/?mlat=${c.location.lat}&mlon=${c.location.lng}#map=17/${c.location.lat}/${c.location.lng}`}
+                      href={googleMapsUrl(c.location)}
                       target="_blank"
                       rel="noreferrer"
                     >

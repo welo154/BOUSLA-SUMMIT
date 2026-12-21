@@ -98,13 +98,16 @@ const inRange = (lat: number, lng: number) =>
  * !3d30.05!4d31.33, #map=16/30.05/31.33, mlat=…&mlon=…).
  */
 export function parseCoordinates(input: string): LatLng | null {
-  const s = input.trim();
+  // Google Maps' "Share" text is "Place name https://…": read the link.
+  const s = (extractUrl(input) ?? input).trim();
   if (!s) return null;
   const num = String.raw`(-?\d{1,3}(?:\.\d+)?)`;
+  const sep = String.raw`(?:,|%2C)(?:\s|\+|%20)*`;
   const patterns = [
     new RegExp(String.raw`!3d${num}!4d${num}`),
     new RegExp(String.raw`@${num},\s*${num}`),
-    new RegExp(String.raw`[?&](?:q|query|ll|destination|center)=${num}(?:,|%2C)\s*${num}`, "i"),
+    new RegExp(String.raw`[?&](?:q|query|ll|sll|daddr|destination|center)=(?:loc:)?${num}${sep}${num}`, "i"),
+    new RegExp(String.raw`/maps/(?:search|place|dir)/(?:[^/]*/)?${num}${sep}${num}`, "i"),
     new RegExp(String.raw`#map=\d+(?:\.\d+)?/${num}/${num}`),
     new RegExp(String.raw`^${num}\s*[,\s]\s*${num}$`),
   ];
@@ -121,6 +124,28 @@ export function parseCoordinates(input: string): LatLng | null {
   if (mlat && mlon && inRange(Number(mlat[1]), Number(mlon[1]))) return { lat: Number(mlat[1]), lng: Number(mlon[1]) };
   return null;
 }
+
+/** The first http(s) link in a piece of text, or null. */
+export function extractUrl(input: string): string | null {
+  const m = input.match(/https?:\/\/[^\s<>"']+/i);
+  return m ? m[0] : null;
+}
+
+/** Google's short map links (maps.app.goo.gl/…, goo.gl/maps/…), which carry no position until opened. */
+export function isShortMapLink(input: string): boolean {
+  const url = extractUrl(input);
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    return host === "maps.app.goo.gl" || (host === "goo.gl" && u.pathname.startsWith("/maps")) || (host === "g.co" && u.pathname.startsWith("/kgs/"));
+  } catch {
+    return false;
+  }
+}
+
+/** Google Maps link that opens a pin at this position (app on phones, web elsewhere). */
+export const googleMapsUrl = (p: LatLng): string => `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
 
 export const formatCoordinates = (p: LatLng | null): string => (p ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : "");
 

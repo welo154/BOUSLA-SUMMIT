@@ -18,6 +18,7 @@ import {
   setPointLocation,
 } from "@/lib/services/buses";
 import { getEventForDay } from "@/lib/services/events";
+import { resolveShortMapLink } from "@/lib/services/map-links";
 import { busFinishSchema, busPingSchema, busSchema, busStopSchema, pointLocationSchema } from "@/lib/validation";
 
 export interface BusActionState {
@@ -165,4 +166,18 @@ export async function setPointLocationAction(input: unknown): Promise<BusActionS
   const r = await setPointLocation(g.adminId, parsed.data.pointId, parsed.data.lat, parsed.data.lng);
   revalidatePath("/admin/buses");
   return { outcome: r.outcome };
+}
+
+/**
+ * Reads the position behind a short Google Maps link (maps.app.goo.gl/…),
+ * which only says where it points once it is opened. Outcomes: resolved |
+ * no_position | invalid | forbidden | rate_limited | bad_request
+ */
+export async function resolveMapLinkAction(input: unknown): Promise<BusActionState & { lat?: number; lng?: number }> {
+  const g = await adminGuard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ link: z.string().trim().min(8).max(2000) }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await resolveShortMapLink(parsed.data.link);
+  return r.outcome === "resolved" ? { outcome: "resolved", lat: r.location.lat, lng: r.location.lng } : { outcome: r.outcome };
 }

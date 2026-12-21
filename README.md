@@ -140,6 +140,15 @@ This uses the secret key in `.env.local`. It creates the account if needed, gran
 
 Roles are stored only in `public.user_roles` and are never derived from user metadata.
 
+**Demo receipts (to show or train the payment team):**
+
+```bash
+npm run demo:add      # 10 demo students with InstaPay screenshots in Payments → Receipts to check
+npm run demo:remove   # deletes them, their orders and screenshots
+```
+
+Demo accounts use `demo-approval-01@example.com` … `-10`, and every screenshot says "DEMO RECEIPT". Two are deliberately short (50 instead of 100, 100 instead of 150). They hold no seat or ticket, so the public attendee counter, seats left and buses don't change. Without a terminal: upload `scripts/demo-receipts/*.png` to Storage → `payment-receipts` → folder `demo`, then run `supabase/demo-approvals.sql` in the SQL editor; `supabase/demo-approvals-cleanup.sql` removes them (then delete the `demo` folder).
+
 ### Configure the event
 
 There are two days, each its own event row: the **workshop day** (30 Jan 2027, University of Hertfordshire, one faculty per student) and the **summit** (5 Feb 2027). Use the day switcher at the top of the admin pages to pick which one you're editing.

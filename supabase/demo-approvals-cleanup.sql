@@ -1,8 +1,8 @@
--- Removes the demo students added by `npm run demo:add` (emails like
--- demo-approval-01@example.com), with their profiles and orders.
--- Prefer `npm run demo:remove`: it also deletes their screenshots from
--- storage. This SQL is the fallback for the Supabase SQL editor; any
--- screenshots it leaves behind are private and unused.
+-- Removes the 10 demo students (demo-approval-01@example.com … -10) with
+-- their profiles and payments. Run in the Supabase SQL editor.
+-- Afterwards delete the "demo" folder in Storage → payment-receipts
+-- (Supabase doesn't let SQL delete stored files).
+-- `npm run demo:remove` does both steps at once.
 
 begin;
 

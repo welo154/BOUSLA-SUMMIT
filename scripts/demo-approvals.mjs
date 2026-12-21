@@ -6,6 +6,9 @@
  *                         screenshot uploaded and waiting for approval
  *   npm run demo:remove   deletes every demo student, order and screenshot
  *
+ * Prefer SQL? supabase/demo-approvals.sql adds the same 10 (upload the
+ * screenshots to Storage by hand first, see the top of that file).
+ *
  * Every demo account uses an email like demo-approval-01@example.com
  * (example.com is reserved and never receives mail), and every screenshot
  * says "DEMO RECEIPT". Two of them are deliberately short (50 instead of 100,
@@ -89,6 +92,10 @@ async function remove() {
       if (error) console.warn(`Could not delete screenshots of one demo student: ${error.message}`);
     }
   }
+  // Screenshots uploaded by hand for supabase/demo-approvals.sql.
+  const { data: manual } = await db.storage.from(RECEIPT_BUCKET).list("demo");
+  const manualPaths = (manual ?? []).filter((f) => /^demo-receipt-\d{2}\.png$/.test(f.name)).map((f) => `demo/${f.name}`);
+  if (manualPaths.length) await db.storage.from(RECEIPT_BUCKET).remove(manualPaths);
   // Emails a demo review queued (e.g. "payment rejected"), so none go out.
   await db.from("email_outbox").delete().in("user_id", ids);
   let removed = 0;

@@ -14,6 +14,8 @@
     "test:e2e": "playwright test --trace off",
     "admin:bootstrap": "node --env-file=.env.local scripts/bootstrap-admin.mjs",
     "admin:login": "node --env-file=.env.local scripts/admin-login-link.mjs",
+    "demo:add": "node --env-file=.env.local scripts/demo-approvals.mjs add",
+    "demo:remove": "node --env-file=.env.local scripts/demo-approvals.mjs remove",
     "env:secrets": "node scripts/generate-secrets.mjs",
     "env:check": "node --env-file=.env.local scripts/check-supabase.mjs"
   },

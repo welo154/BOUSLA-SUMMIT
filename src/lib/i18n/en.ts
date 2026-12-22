@@ -82,7 +82,7 @@ export const en = {
   },
   about: {
     heading: "A direction for every future",
-    lead: "Bousla is a student-led initiative by Al-Azhar students, sponsored by TAJAN GROUP — an educational and interactive event that helps students explore academic futures and career possibilities, and connect their interests with real opportunities.",
+    lead: "Bousla is a student-led initiative by students, sponsored by TAJAN GROUP — an educational and interactive event that helps students explore academic futures and career possibilities, and connect their interests with real opportunities.",
     body: "Our vision: empower young people to discover their potential and make informed academic and professional decisions. Our mission: an engaging experience that connects students with universities, industry professionals, inspiring speakers and real-world opportunities. A pathway, not a pit stop.",
     pillars: [
       { title: "Education", body: "Understand the pathways in front of you." },
@@ -91,9 +91,13 @@ export const en = {
     ],
     audience: "For Grades 9–12 in Al-Azhar, IG, IB, American and Egyptian National Education. The workshop day is for grades 10–12, and parents are welcome at the summit.",
   },
+  community: {
+    heading: "The community behind it",
+    intro: "Bousla grows out of schools and events that already bring thousands of people together.",
+  },
   expect: {
     heading: "Seven ways to explore",
-    note: "Speakers, topics and session times are being finalised. The detailed agenda will be shared once confirmed.",
+    note: "Topics and session times are being finalised. The detailed agenda will be shared once confirmed.",
   },
   tickets: {
     heading: "Tickets",
@@ -145,6 +149,8 @@ export const en = {
     date: "Date",
     time: "Time",
     timeTba: "Time to be announced",
+    shuttleTitle: "Hourly shuttle",
+    shuttleBody: "On summit day a shuttle bus runs every hour from the venue to Al Rehab Bus Stop.",
     contact: "Questions?",
   },
   faq: {
@@ -188,7 +194,6 @@ export const en = {
     publicQr: "Share registration",
     publicQrHint: "This QR only opens the public registration page — it is not a ticket.",
     poweredBy: "Powered by {name}",
-    sponsoredBy: "Sponsored by {name}",
     instagram: "Instagram",
   },
   programme: {

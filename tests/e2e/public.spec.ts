@@ -24,8 +24,8 @@ test.describe("public website", () => {
     await expect(page.locator("#tickets")).toContainText("2 days");
     await expect(page.locator("#tickets")).not.toContainText(/free|0 EGP/i);
     await expect(page.locator("#venue")).toContainText("Seven Pillars International School");
-    // Confirmed in the portfolio: 2:00 PM – 10:00 PM (Cairo).
-    await expect(page.locator("#venue")).toContainText(/2:00 pm – 10:00 pm/i);
+    // Confirmed in the portfolio: 12:00 PM – 10:00 PM (Cairo).
+    await expect(page.locator("#venue")).toContainText(/12:00 pm – 10:00 pm/i);
     // No map URL configured → honest placeholder, no fake link.
     await expect(page.locator("#venue").getByRole("link", { name: /open in maps/i })).toHaveCount(0);
   });

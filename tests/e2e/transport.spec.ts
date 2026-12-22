@@ -66,9 +66,14 @@ test.describe("home page content from the portfolio", () => {
     await expect(page.getByTestId("zones").locator("li")).toHaveCount(7);
     const programme = page.locator("#programme");
     await expect(programme).toContainText("Saturday, 30 January 2027");
-    await expect(programme).toContainText("2:00 PM – 10:00 PM");
-    await expect(page.getByTestId("speakers").locator("li")).toHaveCount(5);
-    await expect(page.getByTestId("partners")).toContainText("University of Hertfordshire");
+    await expect(programme).toContainText(/12:00 pm – 10:00 pm/i);
+    await expect(page.getByTestId("speakers").locator("li")).toHaveCount(10);
+    const partners = page.getByTestId("partners");
+    await expect(partners.locator("li")).toHaveCount(9);
+    await expect(partners).toContainText("University of Hertfordshire");
+    await expect(partners).not.toContainText("DGtizers");
+    await expect(page.getByTestId("community").locator("li")).toHaveCount(3);
+    await expect(page.getByTestId("shuttle")).toContainText("Al Rehab Bus Stop");
   });
 
   test("Arabic version is right-to-left with Arabic copy", async ({ page, context }) => {

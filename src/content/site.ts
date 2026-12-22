@@ -220,8 +220,6 @@ export interface Partner {
   role: Bilingual;
   /** Logo under /public, or null to show the name as a wordmark. */
   logo: string | null;
-  /** Short form of the name for the wordmark. */
-  wordmark?: string;
 }
 
 /** Partners & university (portfolio p.10). */
@@ -229,11 +227,11 @@ export const partners: Partner[] = [
   { name: "MAL", role: { en: "Financial platform", ar: "منصة مالية" }, logo: "/partners/mal.png" },
   { name: "Studio Nazar", role: { en: "Creative design", ar: "تصميم إبداعي" }, logo: "/partners/studio-nazar.png" },
   { name: "Integration", role: { en: "Delivery partner", ar: "شريك التوصيل" }, logo: "/partners/integration.png" },
-  { name: "University of Hertfordshire", role: { en: "University partner", ar: "الشريك الجامعي" }, logo: null, wordmark: "UH" },
+  { name: "University of Hertfordshire", role: { en: "University partner", ar: "الشريك الجامعي" }, logo: "/partners/uh.png" },
   { name: "Efham AI", role: { en: "Partner", ar: "شريك" }, logo: "/partners/efham-ai.png" },
   { name: "Educatly", role: { en: "Education partner", ar: "شريك التعليم" }, logo: "/partners/educatly.png" },
-  { name: "ReNile", role: { en: "Innovation partner", ar: "شريك الابتكار" }, logo: null },
-  { name: "Makkook.AI", role: { en: "Technology partner", ar: "شريك التكنولوجيا" }, logo: null },
+  { name: "ReNile", role: { en: "Innovation partner", ar: "شريك الابتكار" }, logo: "/partners/renile.png" },
+  { name: "Makkook.AI", role: { en: "Technology partner", ar: "شريك التكنولوجيا" }, logo: "/partners/makkook.png" },
   { name: "ePreneurs", role: { en: "Education & media partner", ar: "شريك التعليم والإعلام" }, logo: null },
 ];
 

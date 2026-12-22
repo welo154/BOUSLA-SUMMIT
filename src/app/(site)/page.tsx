@@ -474,8 +474,8 @@ export default async function HomePage(props: PageProps<"/">) {
                     {pt.logo ? (
                       <Image src={pt.logo} alt={pt.name} width={240} height={120} className="max-h-20 w-auto object-contain" />
                     ) : (
-                      <span className={cn("ltr-iso font-display font-bold text-violet", pt.wordmark ? "text-4xl" : "text-2xl sm:text-3xl")} aria-hidden>
-                        {pt.wordmark ?? pt.name}
+                      <span className="ltr-iso font-display text-2xl font-bold text-violet sm:text-3xl" aria-hidden>
+                        {pt.name}
                       </span>
                     )}
                   </div>

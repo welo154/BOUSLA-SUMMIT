@@ -191,7 +191,7 @@ export const speakers: Speaker[] = [
   {
     name: { en: "Ahmed Nagi", ar: "أحمد ناجي" },
     role: { en: "Founder of Efham AI", ar: "مؤسس إفهم AI" },
-    photo: "/speakers/ahmed-nagi.jpg",
+    photo: "/speakers/ahmed-nagi-portrait.jpg",
   },
   {
     name: { en: "Mohamed El Sonbaty", ar: "محمد السنباطي" },

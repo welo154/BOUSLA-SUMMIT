@@ -196,7 +196,7 @@ export const speakers: Speaker[] = [
   {
     name: { en: "Mohamed El Sonbaty", ar: "محمد السنباطي" },
     role: { en: "Founder & CEO of Educatly", ar: "المؤسس والرئيس التنفيذي لـ Educatly" },
-    photo: "/speakers/mohamed-el-sonbaty.jpg",
+    photo: "/speakers/mohamed-el-sonbaty-portrait.jpg",
   },
   {
     name: { en: "Hazem Eltawab", ar: "حازم التواب" },

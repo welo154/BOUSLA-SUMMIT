@@ -1,6 +1,7 @@
 import QRCode from "qrcode";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CalendarPlus, Hourglass } from "lucide-react";
 import { Sticker } from "@/components/brand/stickers";
 import { InstallAppCard } from "@/components/pwa/install-app";
@@ -75,6 +76,11 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
   const { locale, t } = await getI18n();
   const search = await props.searchParams;
   const ctx = await getBookingContext(viewer.user.id);
+  // The installed app opens here. A team member with no ticket of their own
+  // goes straight to their job (scanner, payments or admin) instead.
+  if (search.source === "app" && viewer.isTeam && ctx.held.length === 0) {
+    redirect(viewer.isAdmin ? "/admin" : viewer.isStaff ? "/staff/scan" : "/admin/payments");
+  }
   const { events } = ctx;
   const anyEvent = events.summit ?? events.workshop;
 

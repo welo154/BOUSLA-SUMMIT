@@ -21,6 +21,11 @@ test.describe("bus question (booking dev preview)", () => {
     await select.selectOption({ label: "Nasr City · 7:30 am" });
     await expect(bus).toContainText("In front of City Stars, Gate 1");
     await expect(bus).toContainText(/Pickup at 7:30/);
+    // The point is on the map (set in Admin → Buses): students get a Google Maps link.
+    await expect(bus.getByTestId("pickup-map-link")).toHaveAttribute(
+      "href",
+      "https://www.google.com/maps/search/?api=1&query=30.0729,31.3459",
+    );
 
     await bus.getByText("No, I’ll get there myself").click();
     await expect(page.getByLabel("Meeting point", { exact: true })).toHaveCount(0);

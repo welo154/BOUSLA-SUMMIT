@@ -18,6 +18,9 @@ export const SAMPLE_POINTS: PickupOption[] = [
   details_en: name_en === "Nasr City" ? "In front of City Stars, Gate 1" : null,
   details_ar: name_en === "Nasr City" ? "أمام سيتي ستارز، بوابة 1" : null,
   pickup_time: name_en === "Nasr City" ? "07:30:00" : null,
+  // Set in Admin → Buses: students get a Google Maps link to it.
+  latitude: name_en === "Nasr City" ? 30.0729 : null,
+  longitude: name_en === "Nasr City" ? 31.3459 : null,
   // Seat limits: Maadi is full, Heliopolis nearly.
   seatsLeft: name_en === "Maadi" ? 0 : name_en === "Heliopolis" ? 3 : null,
 }));

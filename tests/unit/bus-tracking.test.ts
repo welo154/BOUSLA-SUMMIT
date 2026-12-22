@@ -20,6 +20,15 @@ describe("parseCoordinates", () => {
     ["https://maps.google.com/?q=30.1,31.4", { lat: 30.1, lng: 31.4 }],
     ["https://www.google.com/maps/search/?api=1&query=30.1%2C31.4", { lat: 30.1, lng: 31.4 }],
     ["https://www.openstreetmap.org/#map=17/30.05/31.33", { lat: 30.05, lng: 31.33 }],
+    // What maps.app.goo.gl/zf9Q5XE3RnDrwWG49 redirects to: the pin (!3d/!4d) wins over the view centre (@).
+    [
+      "https://www.google.com/maps/place/Seven+Stars+Mall/@29.9974391,31.4113303,15z/data=!4m6!3m5!1s0x14583d005db20fc1:0x219f9bd68e808614!8m2!3d30.0044135!4d31.4246679!16s%2Fg%2F11vwf588s7",
+      { lat: 30.0044135, lng: 31.4246679 },
+    ],
+    ["https://www.google.com/maps/search/30.0444,+31.2357?entry=tts", { lat: 30.0444, lng: 31.2357 }],
+    ["https://maps.google.com/maps?q=30.1,+31.4", { lat: 30.1, lng: 31.4 }],
+    ["https://www.google.com/maps/dir/?api=1&destination=30.1%2C%2031.4", { lat: 30.1, lng: 31.4 }],
+    ["Seven Stars Mall\nhttps://www.google.com/maps?q=30.1,31.4", { lat: 30.1, lng: 31.4 }],
     ["https://www.openstreetmap.org/?mlat=30.05&mlon=31.33#map=17/30.05/31.33", { lat: 30.05, lng: 31.33 }],
   ])("reads %s", (input, expected) => {
     expect(parseCoordinates(input)).toEqual(expected);

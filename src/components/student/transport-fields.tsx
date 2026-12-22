@@ -6,7 +6,7 @@ import { Field, FieldError, Select } from "@/components/ui/form-controls";
 import type { Locale } from "@/lib/constants";
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
-import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
+import { pointDetails, pointMapUrl, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 
 export type PickupOption = PickupPointLabel & { id: string; /** null = no seat limit */ seatsLeft?: number | null };
@@ -51,6 +51,7 @@ export function TransportFields<T extends TransportFormValues>({
   const selected = points.find((p) => p.id === selectedPointId);
   const selectedTime = selected ? formatClockTime(selected.pickup_time, locale) : null;
   const selectedDetails = selected ? pointDetails(selected, locale) : null;
+  const selectedMap = selected ? pointMapUrl(selected) : null;
   const id = (s: string) => `${idPrefix}${s}`;
 
   const options = [
@@ -119,12 +120,23 @@ export function TransportFields<T extends TransportFormValues>({
         </Field>
       ) : null}
 
-      {needs === "yes" && selected && (selectedTime || selectedDetails) ? (
+      {needs === "yes" && selected && (selectedTime || selectedDetails || selectedMap) ? (
         <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm" aria-live="polite">
           <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
             {selectedDetails ? <span className="block">{selectedDetails}</span> : null}
             {selectedTime ? <span className="block font-semibold">{fmt(t.transport.pickupAt, { time: selectedTime })}</span> : null}
+            {selectedMap ? (
+              <a
+                href={selectedMap}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-block font-semibold text-violet underline"
+                data-testid="pickup-map-link"
+              >
+                {t.transport.openInMaps}
+              </a>
+            ) : null}
           </span>
         </p>
       ) : null}

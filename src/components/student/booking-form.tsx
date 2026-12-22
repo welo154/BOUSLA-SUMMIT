@@ -16,7 +16,7 @@ import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
 import { normalizePromoCode, promoDiscount, type PromoDiscount } from "@/lib/promo";
-import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
+import { pointDetails, pointMapUrl, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { z } from "zod";
 import { bookingSchemaFor, emailSchema, parentBookingSchemaFor, type BookingOptions } from "@/lib/validation";
@@ -875,6 +875,7 @@ function BusQuestion({
   const selected = day.points.find((p) => p.id === pointId);
   const time = selected ? formatClockTime(selected.pickup_time, locale) : null;
   const details = selected ? pointDetails(selected, locale) : null;
+  const mapUrl = selected ? pointMapUrl(selected) : null;
   const options = [
     {
       value: "yes",
@@ -950,12 +951,23 @@ function BusQuestion({
           </Select>
         </Field>
       ) : null}
-      {bus === "yes" && selected && (time || details) ? (
+      {bus === "yes" && selected && (time || details || mapUrl) ? (
         <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm" aria-live="polite">
           <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
             {details ? <span className="block">{details}</span> : null}
             {time ? <span className="block font-semibold">{fmt(t.booking.pickupAt, { time })}</span> : null}
+            {mapUrl ? (
+              <a
+                href={mapUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-block font-semibold text-violet underline"
+                data-testid="pickup-map-link"
+              >
+                {t.transport.openInMaps}
+              </a>
+            ) : null}
           </span>
         </p>
       ) : null}

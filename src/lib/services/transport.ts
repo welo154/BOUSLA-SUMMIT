@@ -16,6 +16,9 @@ export interface TransportPoint {
   is_active: boolean;
   /** Seats at this point; null = no limit (or before the 15 Dec upgrade). */
   seat_limit: number | null;
+  /** Map position (bus tracking upgrade, 13 Dec); null = not set. */
+  latitude: number | null;
+  longitude: number | null;
 }
 
 export interface TransportSummary {
@@ -37,6 +40,7 @@ export interface TransportChoice {
 }
 
 const POINT_COLUMNS = "id, name_en, name_ar, details_en, details_ar, pickup_time, sort_order, is_active";
+const LOCATION_COLUMNS = "latitude, longitude";
 
 /** Pickup points of an event, in display order. Students only get active ones. */
 export const listTransportPoints = cache(async (eventId: string, includeHidden = false): Promise<TransportPoint[]> => {
@@ -45,15 +49,20 @@ export const listTransportPoints = cache(async (eventId: string, includeHidden =
     if (!includeHidden) q = q.eq("is_active", true);
     return q.order("sort_order", { ascending: true }).order("name_en", { ascending: true });
   };
-  let { data, error } = await run(`${POINT_COLUMNS}, seat_limit`);
-  // 42703: seat_limit not added yet (upgrade-2026-12-15-parents-and-grades.sql).
+  let { data, error } = await run(`${POINT_COLUMNS}, ${LOCATION_COLUMNS}, seat_limit`);
+  // 42703: a column from a later upgrade isn't there yet (bus tracking 13 Dec, seat limits 15 Dec).
+  if (error?.code === "42703") ({ data, error } = await run(`${POINT_COLUMNS}, ${LOCATION_COLUMNS}`));
   if (error?.code === "42703") ({ data, error } = await run(POINT_COLUMNS));
   if (error) {
     log.error("transport.list_failed", { error: error.message });
     return [];
   }
-  return ((data ?? []) as unknown as Omit<TransportPoint, "seat_limit">[]).map((p) => ({ seat_limit: null, ...p }));
+  return ((data ?? []) as unknown as Partial<TransportPoint>[]).map(withDefaults);
 });
+
+function withDefaults(p: Partial<TransportPoint>): TransportPoint {
+  return { seat_limit: null, latitude: null, longitude: null, ...p } as TransportPoint;
+}
 
 /** Seats taken at each active pickup point that has a seat limit (empty before the upgrade). */
 export const getPointSeats = cache(async (eventId: string): Promise<Record<string, number>> => {
@@ -86,18 +95,24 @@ export async function getTransportChoice(
   userId: string,
   eventId: string,
 ): Promise<(TransportChoice & { registrationId: string }) | null> {
-  const { data, error } = await adminClient()
-    .from("registrations")
-    .select(`id, needs_transport, transport_points (${POINT_COLUMNS})`)
-    .eq("user_id", userId)
-    .eq("event_id", eventId)
-    .maybeSingle();
+  const run = (columns: string) => {
+    const select: string = `id, needs_transport, transport_points (${columns})`;
+    return adminClient()
+      .from("registrations")
+      .select(select)
+      .eq("user_id", userId)
+      .eq("event_id", eventId)
+      .maybeSingle<{ id: string; needs_transport: boolean | null; transport_points: unknown }>();
+  };
+  let { data, error } = await run(`${POINT_COLUMNS}, ${LOCATION_COLUMNS}`);
+  if (error?.code === "42703") ({ data, error } = await run(POINT_COLUMNS));
   if (error) {
     log.error("transport.choice_load_failed", { error: error.message });
     return null;
   }
   if (!data) return null;
-  const point = (data.transport_points as unknown as TransportPoint | null) ?? null;
+  const raw = data.transport_points as unknown as Partial<TransportPoint> | null;
+  const point = raw ? withDefaults(raw) : null;
   return { registrationId: data.id as string, needsTransport: data.needs_transport as boolean | null, point };
 }
 

@@ -71,36 +71,46 @@ test.describe("promo code in the booking form", () => {
 });
 
 test.describe("admin promo codes screen (dev preview)", () => {
-  test("shows lists with their discount, usage and codes", async ({ page }) => {
+  test("shows each code with its discount, uses and who used it", async ({ page }) => {
     await page.goto("/dev/promo-preview");
     const lists = page.getByTestId("promo-batch");
     await expect(lists).toHaveCount(3);
-    await expect(lists.nth(0)).toContainText("Nile International School");
+    await expect(lists.nth(0)).toContainText("TAJAN-BOUSLA");
     await expect(lists.nth(0).getByTestId("promo-discount-badge")).toHaveText("Free entry");
-    await expect(lists.nth(0)).toContainText("12 of 40 uses taken");
+    await expect(lists.nth(0)).toContainText("3 of 50 students used it");
+    await expect(lists.nth(0)).not.toContainText("Add more codes");
     await expect(lists.nth(1).getByTestId("promo-discount-badge")).toHaveText("50%");
+    // A list made before codes were typed by hand still shows its codes.
+    await expect(lists.nth(2)).toContainText("40 codes");
     await expect(lists.nth(2).getByTestId("promo-discount-badge")).toHaveText("EGP 50");
     await expect(lists.nth(2)).toContainText("Switched off");
 
-    await lists.nth(0).getByTestId("promo-show-codes").click();
-    const table = lists.nth(0).getByTestId("promo-codes-table");
-    await expect(table).toContainText("NILE-7KQ4-XM9P");
-    await expect(table).toContainText("Mona Adel");
-    await expect(table).toContainText("Not used yet");
+    await lists.nth(0).getByRole("button", { name: "Who used it" }).click();
+    await expect(lists.nth(0).getByTestId("promo-codes-table")).toContainText("Mona Adel, Youssef Hany, Salma Tarek");
     await expect(lists.nth(0).getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", /\/admin\/promo-codes\/export\?batch=/);
   });
 
-  test("the new-list form offers free entry, percentage or a fixed amount, and made or typed codes", async ({ page }) => {
+  test("a new code is typed by the organiser, never generated", async ({ page }) => {
     await page.goto("/dev/promo-preview");
     await page.getByTestId("promo-new").click();
     const editor = page.getByTestId("promo-editor");
-    await expect(editor.getByText("Free entry")).toBeVisible();
+    const code = editor.getByLabel("Code", { exact: true });
+    await code.fill("tajan bousla");
+    await expect(code).toHaveValue("TAJANBOUSLA");
+    await code.fill("tajan-bousla");
+    await expect(code).toHaveValue("TAJAN-BOUSLA");
+    await expect(editor.getByLabel("How many students can use it")).toHaveValue("50");
+    await expect(editor.getByText("Make codes for me")).toHaveCount(0);
     // Free entry needs no amount.
     await expect(editor.getByLabel("How much")).toHaveCount(0);
     await editor.getByText("Fixed amount (EGP)").click();
     await expect(editor.getByLabel("How much")).toHaveValue("100");
-    await editor.getByText("Type my own codes").click();
-    await expect(editor.getByLabel("Codes (one per line)")).toBeVisible();
+  });
+
+  test("editing keeps the code itself fixed", async ({ page }) => {
+    await page.goto("/dev/promo-preview");
+    await page.getByTestId("promo-batch").first().getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByTestId("promo-editor").getByLabel("Code", { exact: true })).toHaveAttribute("readonly", "");
   });
 
   test("the admin page itself needs an admin", async ({ page }) => {

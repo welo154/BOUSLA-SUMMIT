@@ -4,7 +4,6 @@ import { BadgePercent, ChevronDown, ChevronUp, Copy, Download, Pencil, Plus, Pow
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
-  addPromoCodesAction,
   createPromoBatchAction,
   deletePromoBatchAction,
   deletePromoCodeAction,
@@ -16,7 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Checkbox, Field, Input, Textarea } from "@/components/ui/form-controls";
+import { Checkbox, Field, Input } from "@/components/ui/form-controls";
 import type { Locale } from "@/lib/constants";
 import { formatDateTime, toCairoLocalInput } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
@@ -35,9 +34,7 @@ type Draft = {
   is_active: boolean;
 };
 
-type Source = { mode: "generate"; count: string; prefix: string } | { mode: "custom"; codes: string };
-
-const NEW_DRAFT: Draft = { name: "", discount_kind: "percent", discount_value: "100", uses_per_code: "1", expires_at: "", is_active: true };
+const NEW_DRAFT: Draft = { name: "", discount_kind: "percent", discount_value: "100", uses_per_code: "50", expires_at: "", is_active: true };
 
 const toDraft = (b: PromoBatch): Draft => ({
   name: b.name,
@@ -47,8 +44,6 @@ const toDraft = (b: PromoBatch): Draft => ({
   expires_at: b.expires_at ? toCairoLocalInput(b.expires_at) : "",
   is_active: b.is_active,
 });
-
-const sourceInput = (s: Source) => (s.mode === "generate" ? { mode: "generate", count: s.count, prefix: s.prefix } : { mode: "custom", codes: s.codes });
 
 export function PromoCodesManager({
   t,
@@ -84,7 +79,10 @@ export function PromoCodesManager({
 
   const message =
     state.outcome === "created" || state.outcome === "added"
-      ? { tone: "success" as const, text: fmt(state.outcome === "added" ? p.added : p.created, { count: state.count ?? 0 }) }
+      ? {
+          tone: "success" as const,
+          text: state.outcome === "added" ? fmt(p.added, { count: state.count ?? 0 }) : fmt(p.created, { code: state.codes?.[0] ?? "" }),
+        }
       : state.outcome === "deleted"
         ? { tone: "success" as const, text: p.deleted }
         : state.outcome === "in_use"
@@ -109,12 +107,12 @@ export function PromoCodesManager({
           t={t}
           title={p.newList}
           initial={NEW_DRAFT}
-          withSource
+          isNew
           pending={pending}
           errors={state.outcome === "invalid" ? state.fieldErrors : undefined}
-          onSave={(d, source) =>
+          onSave={(d) =>
             run(
-              () => createPromoBatchAction({ ...d, source: sourceInput(source!) }),
+              () => createPromoBatchAction(d),
               () => setCreating(false),
             )
           }
@@ -168,13 +166,14 @@ function BatchCard({
 }) {
   const p = t.admin.promoPage;
   const [editing, setEditing] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [codes, setCodes] = useState<PromoCodeRow[] | null>(null);
   const [open, setOpen] = useState(false);
   const [loading, startLoading] = useTransition();
   const [copied, setCopied] = useState(false);
   const expired = b.is_expired;
   const totalUses = b.code_count * b.uses_per_code;
+  // One shared code (the list's name), as made from 23 Dec. Older lists hold many codes.
+  const single = b.code_count === 1;
 
   const loadCodes = () =>
     startLoading(async () => {
@@ -220,7 +219,10 @@ function BatchCard({
             {b.name}
           </p>
           <p className="mt-1 text-sm text-ink/70">
-            {fmt(p.codesCount, { count: b.code_count })} · {fmt(p.usedCount, { used: b.use_count, total: totalUses })} ·{" "}
+            {single
+              ? fmt(p.usesTaken, { used: b.use_count, total: totalUses })
+              : `${fmt(p.codesCount, { count: b.code_count })} · ${fmt(p.usedCount, { used: b.use_count, total: totalUses })}`}{" "}
+            ·{" "}
             {fmt(p.paidCount, { count: b.paid_count })}
             {b.discount_given_egp > 0 ? ` · ${fmt(p.discountGiven, { amount: formatEgp(b.discount_given_egp, locale) })}` : ""}
           </p>
@@ -239,7 +241,7 @@ function BatchCard({
       <div className="mt-4 flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={toggle} aria-expanded={open} data-testid="promo-show-codes">
           {open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
-          {open ? p.hideCodes : p.showCodes}
+          {single ? p.whoUsed : open ? p.hideCodes : p.showCodes}
         </Button>
         <Button size="sm" variant="outline" asChild>
           <a href={`/admin/promo-codes/export?batch=${b.id}`} download>
@@ -249,15 +251,11 @@ function BatchCard({
         </Button>
         <Button size="sm" variant="outline" onClick={copyAll}>
           <Copy aria-hidden />
-          {copied ? p.copied : p.copyAll}
+          {copied ? p.copied : single ? p.copyCode : p.copyAll}
         </Button>
         <Button size="sm" variant="outline" disabled={pending} onClick={() => setEditing(true)}>
           <Pencil aria-hidden />
           {p.edit}
-        </Button>
-        <Button size="sm" variant="outline" disabled={pending} onClick={() => setAdding(!adding)}>
-          <Plus aria-hidden />
-          {p.addMore}
         </Button>
         <Button
           size="sm"
@@ -285,25 +283,6 @@ function BatchCard({
         ) : null}
       </div>
 
-      {adding ? (
-        <AddCodes
-          t={t}
-          pending={pending}
-          errors={errors}
-          onAdd={(source) =>
-            run(
-              async () => {
-                const r = await addPromoCodesAction({ id: b.id, source: sourceInput(source) });
-                return r.outcome === "created" ? { ...r, outcome: "added" } : r;
-              },
-              () => {
-                setAdding(false);
-                after();
-              },
-            )
-          }
-        />
-      ) : null}
 
       {open ? (
         <div className="mt-4 overflow-x-auto rounded-xl border-2 border-ink" data-testid="promo-codes-table">
@@ -376,85 +355,12 @@ function useErr(t: Dictionary, errors?: Record<string, string>) {
   return (k: string) => (errors?.[k] ? ((t.validation as Record<string, string>)[errors[k]] ?? t.common.genericError) : undefined);
 }
 
-function SourceFields({
-  t,
-  source,
-  setSource,
-  idPrefix,
-  err,
-}: {
-  t: Dictionary;
-  source: Source;
-  setSource: (s: Source) => void;
-  idPrefix: string;
-  err: (k: string) => string | undefined;
-}) {
-  const p = t.admin.promoPage;
-  return (
-    <fieldset className="space-y-3 sm:col-span-2">
-      <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">{p.codesSource}</legend>
-      <div className="flex flex-wrap gap-2" role="radiogroup">
-        {(["generate", "custom"] as const).map((m) => (
-          <label
-            key={m}
-            className="flex cursor-pointer items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-semibold has-[:checked]:bg-blush"
-          >
-            <input
-              type="radio"
-              name={`${idPrefix}-mode`}
-              className="sr-only"
-              checked={source.mode === m}
-              onChange={() => setSource(m === "generate" ? { mode: "generate", count: "50", prefix: "" } : { mode: "custom", codes: "" })}
-            />
-            {m === "generate" ? p.generate : p.custom}
-          </label>
-        ))}
-      </div>
-      {source.mode === "generate" ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field id={`${idPrefix}-count`} label={p.count} error={err("count")}>
-            <Input
-              id={`${idPrefix}-count`}
-              value={source.count}
-              onChange={(e) => setSource({ ...source, count: e.target.value })}
-              inputMode="numeric"
-              dir="ltr"
-              className="shadow-none"
-            />
-          </Field>
-          <Field id={`${idPrefix}-prefix`} label={p.prefix} hint={p.prefixHint} error={err("prefix")}>
-            <Input
-              id={`${idPrefix}-prefix`}
-              value={source.prefix}
-              onChange={(e) => setSource({ ...source, prefix: e.target.value.toUpperCase() })}
-              maxLength={20}
-              dir="ltr"
-              className="font-mono uppercase shadow-none"
-            />
-          </Field>
-        </div>
-      ) : (
-        <Field id={`${idPrefix}-codes`} label={p.customCodes} hint={p.customHint} error={err("codes")}>
-          <Textarea
-            id={`${idPrefix}-codes`}
-            value={source.codes}
-            onChange={(e) => setSource({ ...source, codes: e.target.value })}
-            rows={5}
-            dir="ltr"
-            className="font-mono uppercase shadow-none"
-          />
-        </Field>
-      )}
-    </fieldset>
-  );
-}
-
 function BatchEditor({
   t,
   title,
   hint,
   initial,
-  withSource = false,
+  isNew = false,
   pending,
   errors,
   onSave,
@@ -464,17 +370,16 @@ function BatchEditor({
   title: string;
   hint?: string;
   initial: Draft;
-  withSource?: boolean;
+  isNew?: boolean;
   pending: boolean;
   errors?: Record<string, string>;
-  onSave: (d: Draft, source?: Source) => void;
+  onSave: (d: Draft) => void;
   onCancel?: () => void;
 }) {
   const p = t.admin.promoPage;
   const [d, setD] = useState<Draft>(initial);
-  const [source, setSource] = useState<Source>({ mode: "generate", count: "50", prefix: "" });
   const err = useErr(t, errors);
-  const id = (k: string) => `promo-${withSource ? "new" : "edit"}-${k}`;
+  const id = (k: string) => `promo-${isNew ? "new" : "edit"}-${k}`;
   const free = d.discount_kind === "percent" && d.discount_value === "100";
   return (
     <Card className="p-5 shadow-brutal-sm" data-testid="promo-editor">
@@ -487,13 +392,30 @@ function BatchEditor({
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(d, withSource ? source : undefined);
+          onSave(d);
         }}
       >
         <div className="sm:col-span-2">
-          <Field id={id("name")} label={p.name} hint={p.nameHint} error={err("name")}>
-            <Input id={id("name")} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} maxLength={120} dir="auto" className="shadow-none" />
-          </Field>
+          {isNew ? (
+            <Field id={id("name")} label={p.name} hint={p.nameHint} error={err("name")}>
+              <Input
+                id={id("name")}
+                value={d.name}
+                onChange={(e) => setD({ ...d, name: e.target.value.toUpperCase().replace(/\s+/g, "") })}
+                maxLength={40}
+                dir="ltr"
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                placeholder="TAJAN-BOUSLA"
+                className="font-mono uppercase shadow-none"
+              />
+            </Field>
+          ) : (
+            <Field id={id("name")} label={p.name} hint={p.nameLocked} error={err("name")}>
+              <Input id={id("name")} value={d.name} readOnly dir="ltr" className="font-mono shadow-none" />
+            </Field>
+          )}
         </div>
         <fieldset className="sm:col-span-2">
           <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">{p.discountKind}</legend>
@@ -552,14 +474,13 @@ function BatchEditor({
             className="shadow-none"
           />
         </Field>
-        {withSource ? <SourceFields t={t} source={source} setSource={setSource} idPrefix={id("src")} err={err} /> : null}
         <label className="flex items-center gap-3 sm:col-span-2">
           <Checkbox checked={d.is_active} onChange={(e) => setD({ ...d, is_active: e.target.checked })} />
           <span>{p.isActive}</span>
         </label>
         <div className="flex flex-wrap gap-2 sm:col-span-2">
           <Button type="submit" variant="dark" disabled={pending} data-testid="promo-save">
-            {pending ? (withSource ? p.creating : p.saving) : withSource ? p.create : p.save}
+            {pending ? (isNew ? p.creating : p.saving) : isNew ? p.create : p.save}
           </Button>
           {onCancel ? (
             <Button type="button" variant="ghost" onClick={onCancel}>
@@ -569,38 +490,5 @@ function BatchEditor({
         </div>
       </form>
     </Card>
-  );
-}
-
-function AddCodes({
-  t,
-  pending,
-  errors,
-  onAdd,
-}: {
-  t: Dictionary;
-  pending: boolean;
-  errors?: Record<string, string>;
-  onAdd: (s: Source) => void;
-}) {
-  const [source, setSource] = useState<Source>({ mode: "generate", count: "10", prefix: "" });
-  const err = useErr(t, errors);
-  return (
-    <form
-      className="mt-4 grid gap-4 rounded-xl border-2 border-dashed border-ink p-4 sm:grid-cols-2"
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault();
-        onAdd(source);
-      }}
-    >
-      <SourceFields t={t} source={source} setSource={setSource} idPrefix="promo-add" err={err} />
-      <div>
-        <Button type="submit" variant="dark" disabled={pending}>
-          <Plus aria-hidden />
-          {t.admin.promoPage.add}
-        </Button>
-      </div>
-    </form>
   );
 }

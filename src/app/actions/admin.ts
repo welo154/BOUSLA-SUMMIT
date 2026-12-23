@@ -38,7 +38,7 @@ import {
   transportPointSchema,
 } from "@/lib/validation";
 import { z } from "zod";
-import { generatePromoCodes, promoBatchSchema, promoCodesSourceSchema } from "@/lib/promo";
+import { generatePromoCodes, normalizePromoCode, PROMO_CODE_PATTERN, promoBatchSchema, promoCodesSourceSchema } from "@/lib/promo";
 import {
   addPromoCodes,
   createPromoBatch,
@@ -314,30 +314,23 @@ function promoResult(r: { outcome: string; count?: number; field?: string; codes
   return { outcome: r.outcome, count: r.count, codes: r.codes };
 }
 
-/** Creates a list of codes (made here, or typed by the organiser). */
+/**
+ * Creates a promo code: the name the organiser types is the code students
+ * enter (e.g. TAJAN-BOUSLA), usable by up to `uses_per_code` students, each once.
+ */
 export async function createPromoBatchAction(input: unknown): Promise<AdminActionState> {
   const g = await guard();
   if ("error" in g) return g.error;
-  const obj = (typeof input === "object" && input ? input : {}) as { source?: unknown };
   const batch = promoBatchSchema.safeParse(input);
-  const source = promoCodesSourceSchema.safeParse(obj.source);
-  if (!batch.success || !source.success) {
-    return {
-      outcome: "invalid",
-      fieldErrors: {
-        ...(batch.success ? {} : firstIssues(batch.error.issues)),
-        ...(source.success ? {} : firstIssues(source.error.issues)),
-      },
-    };
-  }
+  if (!batch.success) return { outcome: "invalid", fieldErrors: firstIssues(batch.error.issues) };
+  const code = normalizePromoCode(batch.data.name);
+  if (!PROMO_CODE_PATTERN.test(code)) return { outcome: "invalid", fieldErrors: { name: "promo_code_format" } };
   const expires = promoExpiry(batch.data.expires_at);
   if (expires === "invalid") return { outcome: "invalid", fieldErrors: { expires_at: "invalid_date" } };
-  const make = () => (source.data.mode === "generate" ? generatePromoCodes(source.data.count, source.data.prefix) : source.data.codes);
-  let r = await createPromoBatch(g.adminId, batch.data, expires, make());
-  // A generated code that happens to exist already: make a fresh set once.
-  if (r.outcome === "code_taken" && source.data.mode === "generate") r = await createPromoBatch(g.adminId, batch.data, expires, make());
+  const r = await createPromoBatch(g.adminId, { ...batch.data, name: code }, expires, [code]);
   revalidatePath("/admin/promo-codes");
-  return promoResult(r);
+  if (r.outcome === "code_taken") return { outcome: "invalid", fieldErrors: { name: "promo_code_taken" } };
+  return { ...promoResult(r), codes: r.outcome === "created" ? [code] : undefined };
 }
 
 export async function updatePromoBatchAction(input: unknown): Promise<AdminActionState> {

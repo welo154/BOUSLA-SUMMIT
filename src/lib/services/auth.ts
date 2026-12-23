@@ -17,7 +17,7 @@ export interface Viewer {
   /** Can check InstaPay receipts ('approver' or 'admin'). */
   isApprover: boolean;
   isAdmin: boolean;
-  /** Holds any organiser-team permission (scanner, approver or admin). */
+  /** Holds any organiser-team permission (scanner, approver, admin or bus moderator). */
   isTeam: boolean;
   /** Rides with a bus and shares its location (assigned in /admin/buses). */
   isBusModerator: boolean;
@@ -51,7 +51,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     isAdmin: roles.has("admin"),
     isStaff: roles.has("staff") || roles.has("admin"),
     isApprover: roles.has("approver") || roles.has("admin"),
-    isTeam: roles.has("staff") || roles.has("approver") || roles.has("admin"),
+    isTeam: roles.has("staff") || roles.has("approver") || roles.has("admin") || roles.has("bus_moderator"),
     isBusModerator: roles.has("bus_moderator"),
   };
 });

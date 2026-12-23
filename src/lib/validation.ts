@@ -439,6 +439,8 @@ export const roleChangeSchema = z.object({
 export const staffAccessSchema = z.object({
   email: emailSchema,
   permissions: z.array(z.enum(["staff", "approver", "admin"])).max(3),
+  /** Buses they moderate, at most one per day; left out = unchanged. */
+  busIds: z.array(z.uuid()).max(2).optional(),
 });
 
 /* ---------------------------------------------------------------------------

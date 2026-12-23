@@ -175,8 +175,9 @@ export async function saveStaffAction(input: unknown): Promise<AdminActionState>
   if ("error" in g) return g.error;
   const parsed = staffAccessSchema.safeParse(input);
   if (!parsed.success) return { outcome: "invalid", fieldErrors: { email: "invalid_email" } };
-  const r = await saveStaffMember(g.adminId, parsed.data.email, normalizePermissions(parsed.data.permissions));
+  const r = await saveStaffMember(g.adminId, parsed.data.email, normalizePermissions(parsed.data.permissions), parsed.data.busIds);
   revalidatePath("/admin/staff");
+  if (parsed.data.busIds) revalidatePath("/admin/buses");
   return { outcome: r.outcome, tempPassword: r.tempPassword, email: r.email };
 }
 

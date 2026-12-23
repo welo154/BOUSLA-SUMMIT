@@ -130,7 +130,7 @@ There are no default credentials. After deploying:
 npm run admin:bootstrap -- organiser@example.com
 ```
 
-3. Add the rest of the team from **/admin/staff** (audited): type their email and tick **Scan tickets**, **Approve payments** and/or **Full admin**. A new email gets an account on the spot with a one-time starting password you send them yourself (Copy / WhatsApp), so no email is sent. They sign in at `/admin-login` and can change the password under **My account** (`/staff/account`). **New password** makes a fresh one if they forget it. Payment approvers only see **/admin/payments** (approve or send back; cancelling a booking stays with admins). Existing projects: run `supabase/upgrade-2026-12-20-staff-permissions.sql` first.
+3. Add the rest of the team from **/admin/staff** (audited): type their email and tick **Scan tickets**, **Approve payments**, **Full admin** and/or **Bus moderator** (then pick their bus for each day; it's the same assignment as in **/admin/buses**). A new email gets an account on the spot with a one-time starting password you send them yourself (Copy / WhatsApp), so no email is sent. They sign in at `/admin-login` and can change the password under **My account** (`/staff/account`). **New password** makes a fresh one if they forget it. Payment approvers only see **/admin/payments** (approve or send back; cancelling a booking stays with admins). Existing projects: run `supabase/upgrade-2026-12-20-staff-permissions.sql` first.
 
 **Shortcut without email (local/operator use):**
 

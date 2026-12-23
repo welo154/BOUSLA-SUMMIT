@@ -155,7 +155,7 @@ export async function passwordSignInAction(_prev: PasswordSignInState, formData:
     .from("user_roles")
     .select("role")
     .eq("user_id", data.user.id);
-  if (rolesError || !roles?.some((r) => r.role === "admin" || r.role === "staff" || r.role === "approver")) {
+  if (rolesError || !roles?.some((r) => r.role === "admin" || r.role === "staff" || r.role === "approver" || r.role === "bus_moderator")) {
     await supabase.auth.signOut();
     log.warn("auth.password_not_staff", { lookupFailed: Boolean(rolesError) });
     return { status: "error", error: "invalid", email };

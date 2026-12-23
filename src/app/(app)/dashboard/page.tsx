@@ -79,7 +79,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
   // The installed app opens here. A team member with no ticket of their own
   // goes straight to their job (scanner, payments or admin) instead.
   if (search.source === "app" && viewer.isTeam && ctx.held.length === 0) {
-    redirect(viewer.isAdmin ? "/admin" : viewer.isStaff ? "/staff/scan" : "/admin/payments");
+    redirect(viewer.isAdmin ? "/admin" : viewer.isStaff ? "/staff/scan" : viewer.isApprover ? "/admin/payments" : "/staff/bus");
   }
   const { events } = ctx;
   const anyEvent = events.summit ?? events.workshop;

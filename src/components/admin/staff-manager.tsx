@@ -1,13 +1,15 @@
 "use client";
 
-import { Check, Copy, KeyRound, ReceiptText, ScanLine, ShieldCheck, UserMinus, UserPlus } from "lucide-react";
+import { Bus, Check, Copy, KeyRound, ReceiptText, ScanLine, ShieldCheck, UserMinus, UserPlus } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { resetStaffPasswordAction, saveStaffAction, type AdminActionState } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { Field, Input } from "@/components/ui/form-controls";
+import { Field, Input, Select } from "@/components/ui/form-controls";
+import type { Day } from "@/lib/constants";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import type { StaffPermission } from "@/lib/staff-permissions";
 import { cn } from "@/lib/utils";
@@ -17,73 +19,160 @@ export interface StaffRow {
   userId: string;
   email: string;
   permissions: StaffPermission[];
+  /** Buses they moderate, at most one per day. */
+  busIds: string[];
   lastSignInText: string | null;
+}
+
+export interface BusChoice {
+  id: string;
+  name: string;
+  plate: string | null;
+  day: Day;
+  moderatorId: string | null;
+  moderatorEmail: string | null;
+}
+
+/** What a person may do: the three permissions plus the buses they moderate. */
+export interface TeamValue {
+  permissions: StaffPermission[];
+  moderator: boolean;
+  busIds: string[];
 }
 
 const noSubscribe = () => () => {};
 
 const ORDER: StaffPermission[] = ["staff", "approver", "admin"];
 const ICONS = { staff: ScanLine, approver: ReceiptText, admin: ShieldCheck } as const;
+const DAY_ORDER: Day[] = ["workshop", "summit"];
 
-/** Toggle cards for the three permissions. Admin covers the other two. */
+/** Needs at least one job, and a bus moderator needs a bus. */
+export function teamValueProblem(v: TeamValue): "pick_one" | "pick_bus" | null {
+  if (v.moderator && v.busIds.length === 0) return "pick_bus";
+  if (v.permissions.length === 0 && !v.moderator) return "pick_one";
+  return null;
+}
+
+const sameValue = (a: TeamValue, b: TeamValue) =>
+  a.permissions.join() === b.permissions.join() && a.moderator === b.moderator && [...a.busIds].sort().join() === [...b.busIds].sort().join();
+
+const checkboxClass =
+  "checkbox-brand mt-0.5 size-6 shrink-0 cursor-pointer appearance-none rounded-md border-brand bg-white shadow-brutal-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-tangerine/50";
+
+function busLabel(t: Dictionary, b: BusChoice, selfId: string | null) {
+  const base = b.plate ? `${b.name} · ${b.plate}` : b.name;
+  return b.moderatorEmail && b.moderatorId !== selfId ? `${base} — ${fmt(t.admin.staffPage.busTaken, { email: b.moderatorEmail })}` : base;
+}
+
+/**
+ * Toggle cards for the jobs. Admin covers scanning and payments; Bus
+ * moderator opens a bus picker for each day that has buses.
+ */
 function PermissionPicker({
   t,
   value,
   onChange,
   idPrefix,
+  buses,
+  userId = null,
   lockAdmin = false,
   compact = false,
 }: {
   t: Dictionary;
-  value: StaffPermission[];
-  onChange: (next: StaffPermission[]) => void;
+  value: TeamValue;
+  onChange: (next: TeamValue) => void;
   idPrefix: string;
+  buses: BusChoice[];
+  /** The person being edited, so their own current bus isn't shown as taken. */
+  userId?: string | null;
   lockAdmin?: boolean;
   compact?: boolean;
 }) {
   const s = t.admin.staffPage;
-  const isAdmin = value.includes("admin");
-  const toggle = (p: StaffPermission) => onChange(value.includes(p) ? value.filter((v) => v !== p) : ORDER.filter((o) => o === p || value.includes(o)));
+  const isAdmin = value.permissions.includes("admin");
+  const toggle = (p: StaffPermission) =>
+    onChange({
+      ...value,
+      permissions: value.permissions.includes(p) ? value.permissions.filter((v) => v !== p) : ORDER.filter((o) => o === p || value.permissions.includes(o)),
+    });
+  const days = DAY_ORDER.filter((d) => buses.some((b) => b.day === d));
+  const busFor = (d: Day) => value.busIds.find((id) => buses.find((b) => b.id === id)?.day === d) ?? "";
+  const setBus = (d: Day, id: string) => {
+    const others = value.busIds.filter((x) => buses.find((b) => b.id === x)?.day !== d);
+    onChange({ ...value, busIds: id ? [...others, id] : others });
+  };
+
+  const card = (key: string, checked: boolean, onToggle: () => void, Icon: typeof Bus, title: string, hint: string, extra?: { covered?: boolean; disabled?: boolean }) => (
+    <label
+      key={key}
+      htmlFor={`${idPrefix}-${key}`}
+      className={cn(
+        "flex cursor-pointer items-start gap-3 rounded-xl border-2 border-ink p-3 transition-colors",
+        checked ? "bg-lavender/60" : extra?.covered ? "bg-blush-50" : "bg-white hover:bg-blush-50",
+        extra?.disabled && "cursor-not-allowed opacity-70",
+      )}
+    >
+      <input id={`${idPrefix}-${key}`} type="checkbox" className={checkboxClass} checked={checked} disabled={extra?.disabled} onChange={onToggle} />
+      <span className="min-w-0">
+        <span className="flex items-center gap-1.5 font-display text-base font-semibold uppercase tracking-wide">
+          <Icon aria-hidden className="size-5" />
+          {title}
+        </span>
+        {!compact ? <span className="mt-0.5 block text-sm text-ink/75">{hint}</span> : null}
+        {extra?.covered && !checked ? <span className="mt-0.5 block text-xs text-ink/60">{s.coveredByAdmin}</span> : null}
+      </span>
+    </label>
+  );
+
   return (
     <fieldset>
       <legend className={cn("mb-2 font-display text-base font-medium uppercase tracking-wide", compact && "sr-only")}>{s.permissions}</legend>
-      <div className={cn("grid gap-2", compact ? "sm:grid-cols-3" : "sm:grid-cols-3 sm:gap-3")}>
-        {ORDER.map((p) => {
-          const Icon = ICONS[p];
-          const checked = value.includes(p);
-          const covered = p !== "admin" && isAdmin;
-          const disabled = p === "admin" && lockAdmin;
-          const id = `${idPrefix}-${p}`;
-          return (
-            <label
-              key={p}
-              htmlFor={id}
-              className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-xl border-2 border-ink p-3 transition-colors",
-                checked ? "bg-lavender/60" : covered ? "bg-blush-50" : "bg-white hover:bg-blush-50",
-                disabled && "cursor-not-allowed opacity-70",
-              )}
-            >
-              <input
-                id={id}
-                type="checkbox"
-                className="checkbox-brand mt-0.5 size-6 shrink-0 cursor-pointer appearance-none rounded-md border-brand bg-white shadow-brutal-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-tangerine/50"
-                checked={checked}
-                disabled={disabled}
-                onChange={() => toggle(p)}
-              />
-              <span className="min-w-0">
-                <span className="flex items-center gap-1.5 font-display text-base font-semibold uppercase tracking-wide">
-                  <Icon aria-hidden className="size-5" />
-                  {s.perm[p]}
-                </span>
-                {!compact ? <span className="mt-0.5 block text-sm text-ink/75">{s.permHint[p]}</span> : null}
-                {covered && !checked ? <span className="mt-0.5 block text-xs text-ink/60">{s.coveredByAdmin}</span> : null}
-              </span>
-            </label>
-          );
-        })}
+      <div className={cn("grid gap-2 sm:grid-cols-2", compact ? "lg:grid-cols-4" : "sm:gap-3 lg:grid-cols-4")}>
+        {ORDER.map((p) =>
+          card(p, value.permissions.includes(p), () => toggle(p), ICONS[p], s.perm[p], s.permHint[p], {
+            covered: p !== "admin" && isAdmin,
+            disabled: p === "admin" && lockAdmin,
+          }),
+        )}
+        {card(
+          "bus_moderator",
+          value.moderator,
+          () => onChange(value.moderator ? { ...value, moderator: false, busIds: [] } : { ...value, moderator: true }),
+          Bus,
+          s.perm.bus_moderator,
+          s.permHint.bus_moderator,
+        )}
       </div>
+      {value.moderator ? (
+        <div className="mt-3 rounded-xl border-2 border-dashed border-ink/40 bg-white p-3">
+          {days.length === 0 ? (
+            <p className="text-sm text-ink/80">
+              {s.noBuses}{" "}
+              <Link href="/admin/buses" className="font-semibold underline">
+                {t.admin.buses}
+              </Link>
+            </p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {days.map((d) => (
+                <Field key={d} id={`${idPrefix}-bus-${d}`} label={fmt(s.busForDay, { day: t.days[d] })}>
+                  <Select id={`${idPrefix}-bus-${d}`} value={busFor(d)} onChange={(e) => setBus(d, e.target.value)} className="shadow-none">
+                    <option value="">{s.noBusThatDay}</option>
+                    {buses
+                      .filter((b) => b.day === d)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {busLabel(t, b, userId)}
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+              ))}
+            </div>
+          )}
+          {!compact && days.length > 0 ? <p className="mt-2 text-sm text-ink/70">{s.busHowTo}</p> : null}
+        </div>
+      ) : null}
     </fieldset>
   );
 }
@@ -148,6 +237,7 @@ function StaffItem({
   row,
   isSelf,
   pending,
+  buses,
   onSave,
   onReset,
 }: {
@@ -155,12 +245,16 @@ function StaffItem({
   row: StaffRow;
   isSelf: boolean;
   pending: boolean;
-  onSave: (email: string, permissions: StaffPermission[]) => void;
+  buses: BusChoice[];
+  onSave: (email: string, value: TeamValue) => void;
   onReset: (row: StaffRow) => void;
 }) {
   const s = t.admin.staffPage;
-  const [value, setValue] = useState<StaffPermission[]>(row.permissions);
-  const changed = value.join() !== row.permissions.join();
+  const saved: TeamValue = { permissions: row.permissions, moderator: row.busIds.length > 0, busIds: row.busIds };
+  const [value, setValue] = useState<TeamValue>(saved);
+  const changed = !sameValue(value, saved);
+  const problem = teamValueProblem(value);
+  const myBuses = buses.filter((b) => row.busIds.includes(b.id));
 
   return (
     <li className="space-y-3 py-4">
@@ -178,16 +272,22 @@ function StaffItem({
               {s.perm[p]}
             </Badge>
           ))}
+          {myBuses.map((b) => (
+            <Badge key={b.id} tone="pending_payment">
+              <Bus aria-hidden className="size-3.5" />
+              {fmt(s.busBadge, { bus: b.name, day: t.days[b.day] })}
+            </Badge>
+          ))}
         </div>
       </div>
-      <PermissionPicker t={t} value={value} onChange={setValue} idPrefix={`perm-${row.userId}`} lockAdmin={isSelf} compact />
+      <PermissionPicker t={t} value={value} onChange={setValue} idPrefix={`perm-${row.userId}`} buses={buses} userId={row.userId} lockAdmin={isSelf} compact />
       <div className="flex flex-wrap gap-2">
         {changed ? (
           <>
-            <Button size="sm" variant="dark" disabled={pending || value.length === 0} onClick={() => onSave(row.email, value)}>
+            <Button size="sm" variant="dark" disabled={pending || problem !== null} onClick={() => onSave(row.email, value)}>
               {s.save}
             </Button>
-            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setValue(row.permissions)}>
+            <Button size="sm" variant="ghost" disabled={pending} onClick={() => setValue(saved)}>
               {t.common.cancel}
             </Button>
           </>
@@ -219,11 +319,12 @@ function StaffItem({
               confirmLabel={s.remove}
               cancelLabel={t.common.cancel}
               tone="danger"
-              onConfirm={() => onSave(row.email, [])}
+              onConfirm={() => onSave(row.email, { permissions: [], moderator: false, busIds: [] })}
             />
           </>
         ) : null}
       </div>
+      {changed && problem === "pick_bus" ? <p className="text-sm text-ink/60">{s.pickBus}</p> : null}
     </li>
   );
 }
@@ -231,11 +332,13 @@ function StaffItem({
 export function StaffManager({
   t,
   rows,
+  buses = [],
   selfId,
   initialState = { outcome: null },
 }: {
   t: Dictionary;
   rows: StaffRow[];
+  buses?: BusChoice[];
   selfId: string;
   /** Development previews only: start on a given result. */
   initialState?: AdminActionState;
@@ -244,7 +347,9 @@ export function StaffManager({
   const [pending, start] = useTransition();
   const [state, setState] = useState<AdminActionState>(initialState);
   const [email, setEmail] = useState("");
-  const [permissions, setPermissions] = useState<StaffPermission[]>(["staff"]);
+  const fresh: TeamValue = { permissions: ["staff"], moderator: false, busIds: [] };
+  const [value, setValue] = useState<TeamValue>(fresh);
+  const problem = teamValueProblem(value);
   const s = t.admin.staffPage;
 
   const run = (fn: () => Promise<AdminActionState>, after?: (r: AdminActionState) => void) =>
@@ -261,11 +366,11 @@ export function StaffManager({
 
   const add = () =>
     run(
-      () => saveStaffAction({ email, permissions }),
+      () => saveStaffAction({ email, permissions: value.permissions, busIds: value.busIds }),
       (r) => {
         if (r.outcome === "created" || r.outcome === "updated" || r.outcome === "unchanged") {
           setEmail("");
-          setPermissions(["staff"]);
+          setValue(fresh);
         }
       },
     );
@@ -302,12 +407,12 @@ export function StaffManager({
               className="shadow-none sm:max-w-md"
             />
           </Field>
-          <PermissionPicker t={t} value={permissions} onChange={setPermissions} idPrefix="new-perm" />
-          <Button type="submit" variant="dark" disabled={pending || !email || permissions.length === 0}>
+          <PermissionPicker t={t} value={value} onChange={setValue} idPrefix="new-perm" buses={buses} />
+          <Button type="submit" variant="dark" disabled={pending || !email || problem !== null}>
             <UserPlus aria-hidden />
             {pending ? s.adding : s.add}
           </Button>
-          {permissions.length === 0 ? <p className="text-sm text-ink/60">{s.pickOne}</p> : null}
+          {problem ? <p className="text-sm text-ink/60">{problem === "pick_bus" ? s.pickBus : s.pickOne}</p> : null}
         </form>
         {state.tempPassword && state.email ? (
           <SignInDetails t={t} email={state.email} password={state.tempPassword} onDone={() => setState({ outcome: null })} />
@@ -327,12 +432,13 @@ export function StaffManager({
             {rows.map((r) => (
               <StaffItem
                 // Remounts the row (resetting its ticks) when the saved permissions change.
-                key={`${r.userId}:${r.permissions.join()}`}
+                key={`${r.userId}:${r.permissions.join()}:${r.busIds.join()}`}
                 t={t}
                 row={r}
                 isSelf={r.userId === selfId}
                 pending={pending}
-                onSave={(e, p) => run(() => saveStaffAction({ email: e, permissions: p }))}
+                buses={buses}
+                onSave={(e, v) => run(() => saveStaffAction({ email: e, permissions: v.permissions, busIds: v.busIds }))}
                 onReset={(row) => run(() => resetStaffPasswordAction({ userId: row.userId }))}
               />
             ))}

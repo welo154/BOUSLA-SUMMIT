@@ -12,6 +12,7 @@ import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentUser } from "@/lib/services/auth";
 import { bookingSchemaReady, getOpenOrder, getPaymentSettings } from "@/lib/services/booking";
+import { isBackendConfigured } from "@/lib/env";
 import { getBookingContext } from "@/lib/services/booking-context";
 import { getPublicEvent } from "@/lib/services/events";
 import { createUserClient } from "@/lib/supabase/server";
@@ -21,10 +22,16 @@ export const metadata: Metadata = { title: "Get tickets", robots: { index: false
 export default async function RegisterPage(props: PageProps<"/register">) {
   const { day, as } = await props.searchParams;
   const preselect = day === "workshop" || day === "summit" ? day : undefined;
-  const { locale, t } = await getI18n();
-  const { configured, event } = await getPublicEvent();
+  // Independent lookups run together instead of one after another.
+  const [{ locale, t }, { configured, event }, schemaReady, user] = await Promise.all([
+    getI18n(),
+    getPublicEvent(),
+    // Without a backend (local preview) the schema check would throw.
+    isBackendConfigured() ? bookingSchemaReady() : Promise.resolve(false),
+    getCurrentUser(),
+  ]);
 
-  if (!configured || !event || !(await bookingSchemaReady())) {
+  if (!configured || !event || !schemaReady) {
     return (
       <AuthPanel title={t.auth.registerTitle}>
         <Alert tone="warning" live>
@@ -39,12 +46,22 @@ export default async function RegisterPage(props: PageProps<"/register">) {
 
   // No sign-up or email verification first: a visitor without a session gets
   // the same form plus an email field, and books in one step.
-  const user = await getCurrentUser();
+  // Visitors have no booking to expire, so their booking options start loading
+  // right away; for signed-in people, expiring old payment holds (inside
+  // getOpenOrder) has to finish first so their held days are current.
+  const visitorCtx = user ? null : getBookingContext(null);
+  const [openOrder, settings, profile] = await Promise.all([
+    user ? getOpenOrder(user.id) : Promise.resolve(null),
+    getPaymentSettings(),
+    // Prefill from an existing profile (students adding the other day).
+    user ? loadProfile(user.id) : Promise.resolve(null),
+  ]);
 
   // A booking waiting for payment is finished on the dashboard first.
-  if (user && (await getOpenOrder(user.id))) redirect("/dashboard");
+  if (openOrder) redirect("/dashboard");
 
-  const [ctx, settings] = await Promise.all([getBookingContext(user?.id ?? null), getPaymentSettings()]);
+  const ctx = await (visitorCtx ?? getBookingContext(user!.id));
+
   const anyHeld = ctx.days.some((d) => d.held);
   const anyBookable = ctx.days.some((d) => d.bookable);
   // Everything is booked already → the dashboard holds the ticket.
@@ -73,8 +90,6 @@ export default async function RegisterPage(props: PageProps<"/register">) {
     );
   }
 
-  // Prefill from an existing profile (students adding the other day).
-  const profile = user ? await loadProfile(user.id) : null;
   // Signed-in people book as what they registered as; visitors pick a tab.
   const audience: "student" | "parent" = profile
     ? profile.attendee_type === "parent"

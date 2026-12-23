@@ -30,21 +30,30 @@ export interface BookingContext {
 /** Everything the booking form and the booking action need, for one student. */
 export async function getBookingContext(userId: string | null): Promise<BookingContext> {
   const events = await getEventDays();
-  const [held, packages, faculties] = await Promise.all([
-    userId ? getHeldDays(userId, events) : Promise.resolve([]),
-    listPackages(),
-    events.workshop ? listFaculties(events.workshop.id) : Promise.resolve([]),
-  ]);
-
-  const days: DayContext[] = [];
-  for (const day of ["workshop", "summit"] as const) {
+  // Everything below depends only on the event rows, so it runs at once
+  // rather than one database call after another.
+  const loadDay = async (day: Day) => {
     const event = events[day];
-    if (!event) continue;
+    if (!event) return null;
     const [remaining, list, taken] = await Promise.all([
       getPublicRemaining(event.id),
       listTransportPoints(event.id),
       getPointSeats(event.id),
     ]);
+    return { day, event, remaining, list, taken };
+  };
+  const [held, packages, faculties, ...loaded] = await Promise.all([
+    userId ? getHeldDays(userId, events) : Promise.resolve([]),
+    listPackages(),
+    events.workshop ? listFaculties(events.workshop.id) : Promise.resolve([]),
+    loadDay("workshop"),
+    loadDay("summit"),
+  ]);
+
+  const days: DayContext[] = [];
+  for (const entry of loaded) {
+    if (!entry) continue;
+    const { day, event, remaining, list, taken } = entry;
     const points = list.map((p) => ({ ...p, seatsLeft: seatsLeft(p, taken) }));
     const state = computeRegistrationState(event, remaining);
     // A registration cancelled because its payment expired doesn't count.

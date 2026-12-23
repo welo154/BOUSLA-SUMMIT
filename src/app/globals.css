@@ -529,3 +529,62 @@
   font-size: 1.1rem;
   box-shadow: 2px 2px 0 0 var(--color-ink);
 }
+
+/* --- Page changes: top progress bar and loading screens ------------------ */
+.nav-progress {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 100;
+  height: 3px;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--color-amber), var(--color-tangerine), var(--color-magenta));
+  box-shadow: 0 0 8px rgb(255 100 0 / 0.5);
+  transform: scaleX(0);
+  transform-origin: var(--progress-origin, left);
+  opacity: 0;
+}
+[dir="rtl"] .nav-progress {
+  --progress-origin: right;
+}
+.nav-progress[data-state="loading"] {
+  opacity: 1;
+  /* Fast at first, then creeps towards the end until the page arrives. */
+  animation: nav-progress 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+.nav-progress[data-state="done"] {
+  opacity: 0;
+  transform: scaleX(1);
+  transition: opacity 0.3s ease 0.1s;
+}
+@keyframes nav-progress {
+  0% { transform: scaleX(0); }
+  10% { transform: scaleX(0.35); }
+  100% { transform: scaleX(0.92); }
+}
+
+.skeleton {
+  border-radius: 0.75rem;
+  background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-ink) 7%, transparent) 0%,
+      color-mix(in srgb, var(--color-ink) 14%, transparent) 50%,
+      color-mix(in srgb, var(--color-ink) 7%, transparent) 100%
+    )
+    0 0 / 200% 100%;
+  animation: shimmer 1.6s linear infinite;
+}
+.loading-compass {
+  animation: loading-spin 1.4s cubic-bezier(0.5, 0.1, 0.5, 0.9) infinite;
+}
+@keyframes loading-spin {
+  to { transform: rotate(360deg); }
+}
+/* Only appears if loading takes more than a moment, so fast pages don't flash it. */
+.anim-fade-in {
+  animation: fade-in 0.25s ease 0.12s both;
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

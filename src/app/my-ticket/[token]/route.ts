@@ -35,7 +35,13 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/my-ticket/[t
   const current = await getCurrentUser();
   if (current?.id === account.userId) return go("/dashboard");
   if (await hasStaffRole(account.userId)) return fallback();
-  if (!(await startSession(account.email))) return fallback();
+  const session = await startSession(account.email);
+  if (!session.signedIn) {
+    // Let the browser finish the sign-in from its own address (the token
+    // rides in the fragment, which never reaches a server or a log).
+    if (session.handoff) return go(`/auth/continue#th=${encodeURIComponent(session.handoff)}`);
+    return fallback();
+  }
   log.info("ticket_link.signed_in");
   return go("/dashboard");
 }

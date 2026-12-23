@@ -4,9 +4,11 @@ test.describe("access control without a session", () => {
   for (const path of ["/dashboard", "/admin", "/admin/students", "/admin/students/new", "/admin/settings", "/admin/payments", "/admin/faculties", "/admin/buses", "/staff/scan", "/staff/bus", "/staff/account", "/admin/staff"]) {
     test(`${path} redirects to sign-in with a safe return path`, async ({ page }) => {
       await page.goto(path);
-      const url = new URL(page.url());
       // Organiser and staff areas use the password sign-in page.
       const signIn = path.startsWith("/admin") || path.startsWith("/staff") ? "/admin-login" : "/sign-in";
+      // With the instant loading screen the redirect can land just after the first load.
+      await page.waitForURL((u) => u.pathname === signIn);
+      const url = new URL(page.url());
       expect(url.pathname).toBe(signIn);
       expect(url.searchParams.get("next")).toBe(path);
       await expect(page.getByRole("heading").first()).toBeVisible();

@@ -23,6 +23,11 @@ describe("staff permissions", () => {
     expect(teamLanding(new Set(["staff"]), "/admin")).toBe("/staff/scan");
     expect(teamLanding(new Set(["staff", "approver"]), "/staff/scan")).toBe("/staff/scan");
     expect(teamLanding(new Set(["staff"]), "/administrator")).toBe("/administrator");
+    expect(teamLanding(new Set(["bus_moderator"]), "/admin")).toBe("/staff/bus");
+    expect(teamLanding(new Set(["bus_moderator"]), "/staff/scan")).toBe("/staff/bus");
+    expect(teamLanding(new Set(["bus_moderator"]), "/staff/bus")).toBe("/staff/bus");
+    expect(teamLanding(new Set(["staff"]), "/staff/bus")).toBe("/staff/scan");
+    expect(teamLanding(new Set(["approver"]), "/staff/account")).toBe("/staff/account");
   });
 
   it("makes readable, strong one-time passwords", () => {

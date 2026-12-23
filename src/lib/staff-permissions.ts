@@ -19,18 +19,31 @@ export function normalizePermissions(values: readonly string[]): StaffPermission
   return STAFF_PERMISSIONS.filter((p) => values.includes(p));
 }
 
+/** The page for a team member's job: admin, scanner, payments, then My bus. */
+export function teamHome(roles: Set<string>): string {
+  if (roles.has("admin")) return "/admin";
+  if (roles.has("staff")) return "/staff/scan";
+  if (roles.has("approver")) return "/admin/payments";
+  if (roles.has("bus_moderator")) return "/staff/bus";
+  return "/dashboard";
+}
+
+const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}?`);
+
 /**
  * Where a team member lands after the password sign-in: the page they asked
  * for when their permissions cover it, otherwise the page for their job
- * (payments for approvers, the scanner for door staff).
+ * (payments for approvers, the scanner for door staff, My bus for bus
+ * moderators).
  */
 export function teamLanding(roles: Set<string>, next: string): string {
   if (roles.has("admin")) return next;
-  const wantsAdmin = next === "/admin" || next.startsWith("/admin/") || next.startsWith("/admin?");
-  if (!wantsAdmin) return next;
-  if (roles.has("approver") && next.startsWith("/admin/payments")) return next;
-  if (roles.has("approver")) return "/admin/payments";
-  return "/staff/scan";
+  const allowed =
+    (under(next, "/admin/payments") && roles.has("approver")) ||
+    (under(next, "/staff/scan") && roles.has("staff")) ||
+    (under(next, "/staff/bus") && roles.has("bus_moderator")) ||
+    (!under(next, "/admin") && !under(next, "/staff/scan") && !under(next, "/staff/bus"));
+  return allowed ? next : teamHome(roles);
 }
 
 // No 0/O, 1/l/I: the password is read aloud or typed from a chat message.

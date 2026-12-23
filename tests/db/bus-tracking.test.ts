@@ -206,3 +206,48 @@ describe("buses (tracker app)", () => {
     expect(rows[0].last_source).toBe("web");
   });
 });
+
+describe("set_moderator_buses (team screen)", () => {
+  const setBuses = (adminId: string, email: string, ids: string[]) =>
+    rpc<Outcome>("select public.set_moderator_buses($1, $2, $3::uuid[]) as r", [adminId, email, ids]);
+  const moderatorOf = async (busId: string) =>
+    (await pool.query("select moderator_id from public.buses where id = $1", [busId])).rows[0].moderator_id as string | null;
+
+  it("puts a person on one bus per day, moves them, replaces the old moderator and keeps the role in step", async () => {
+    const { admin, moderator, eventId, busId } = await setup();
+    const otherDay = await createEvent();
+    const bus2 = (await saveBus(admin.id, eventId, null, { name: "Bus 2", stops: [] })).id!;
+    const busOther = (await saveBus(admin.id, otherDay, null, { name: "Bus A", stops: [] })).id!;
+    const helper = await createUser();
+
+    // Takes over Bus 1 from the old moderator, plus a bus on the other day.
+    expect((await setBuses(admin.id, helper.email.toUpperCase(), [busId, busOther])).outcome).toBe("updated");
+    expect(await moderatorOf(busId)).toBe(helper.id);
+    expect(await moderatorOf(busOther)).toBe(helper.id);
+    expect(await roles(helper.id)).toEqual(["bus_moderator"]);
+    expect(await roles(moderator.id)).toEqual([]);
+    expect((await setBuses(admin.id, helper.email, [busOther, busId])).outcome).toBe("unchanged");
+
+    // Moves to Bus 2 the same day; Bus 1 is left without a moderator.
+    expect((await setBuses(admin.id, helper.email, [bus2, busOther])).outcome).toBe("updated");
+    expect(await moderatorOf(busId)).toBeNull();
+    expect(await moderatorOf(bus2)).toBe(helper.id);
+
+    // Off every bus: the role goes too.
+    expect((await setBuses(admin.id, helper.email, [])).outcome).toBe("updated");
+    expect(await roles(helper.id)).toEqual([]);
+
+    const audit = await pool.query("select details from public.audit_logs where target_id = $1 and action = 'staff.set_buses' order by id", [helper.id]);
+    expect(audit.rows[0].details.replaced).toEqual([{ bus_id: busId, moderator_id: moderator.id }]);
+  });
+
+  it("refuses two buses on one day, unknown buses or people, and non-admins", async () => {
+    const { admin, eventId, busId } = await setup();
+    const bus2 = (await saveBus(admin.id, eventId, null, { name: "Bus 2", stops: [] })).id!;
+    const helper = await createUser();
+    expect((await setBuses(admin.id, helper.email, [busId, bus2])).outcome).toBe("one_bus_per_day");
+    expect((await setBuses(admin.id, helper.email, ["00000000-0000-4000-8000-000000000099"])).outcome).toBe("not_found");
+    expect((await setBuses(admin.id, "nobody@example.test", [busId])).outcome).toBe("user_not_found");
+    expect((await setBuses(helper.id, helper.email, [busId])).outcome).toBe("forbidden");
+  });
+});

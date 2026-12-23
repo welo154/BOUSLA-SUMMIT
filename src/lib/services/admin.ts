@@ -19,6 +19,7 @@ import {
   type SchoolYear,
   type TicketStatus,
 } from "@/lib/constants";
+import type { Day } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { generateTempPassword, normalizePermissions, STAFF_PERMISSIONS, type StaffPermission } from "@/lib/staff-permissions";
 import { adminClient } from "@/lib/supabase/admin";
@@ -280,22 +281,57 @@ export async function setUserRole(adminId: string, email: string, role: StaffPer
   return data as AdminOutcome;
 }
 
+export interface StaffBus {
+  id: string;
+  name: string;
+  plate: string | null;
+  day: Day;
+  moderatorId: string | null;
+  moderatorEmail: string | null;
+}
+
+/** Every bus on both days, for the team screen's bus picker. Empty until buses are set up. */
+export async function listBusChoices(): Promise<StaffBus[]> {
+  const { data, error } = await adminClient()
+    .from("buses")
+    .select("id, name, plate, moderator_id, sort_order, events (kind)")
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
+  if (error) {
+    // Bus tracking not set up yet (upgrade not run): no picker.
+    log.warn("admin.bus_choices_failed", { code: error.code });
+    return [];
+  }
+  const rows = (data ?? []) as unknown as { id: string; name: string; plate: string | null; moderator_id: string | null; events: { kind: Day } | null }[];
+  const emails = await resolveUserEmails(rows.map((r) => r.moderator_id));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    plate: r.plate,
+    day: r.events?.kind ?? "summit",
+    moderatorId: r.moderator_id,
+    moderatorEmail: r.moderator_id ? (emails.get(r.moderator_id) ?? null) : null,
+  }));
+}
+
 export interface StaffMember {
   userId: string;
   email: string;
   permissions: StaffPermission[];
+  /** Buses they moderate (share the live location for), at most one per day. */
+  busIds: string[];
   /** Null until they have signed in once. */
   lastSignInAt: string | null;
   addedAt: string;
 }
 
-/** Everyone with a team permission, one row per person. */
-export async function listStaff(): Promise<StaffMember[]> {
+/** Everyone with a team permission or a bus to moderate, one row per person. */
+export async function listStaff(buses: StaffBus[] = []): Promise<StaffMember[]> {
   const { data, error } = await adminClient()
     .from("user_roles")
     .select("user_id, role, created_at")
-    // Bus moderators are managed per bus in /admin/buses.
-    .in("role", [...STAFF_PERMISSIONS])
+    // bus_moderator follows buses.moderator_id; listed with their buses.
+    .in("role", [...STAFF_PERMISSIONS, "bus_moderator"])
     .order("created_at", { ascending: true });
   if (error) throw new Error("Could not load staff");
   const byUser = new Map<string, { roles: string[]; addedAt: string }>();
@@ -314,6 +350,7 @@ export async function listStaff(): Promise<StaffMember[]> {
     userId: id,
     email: user?.email ?? "—",
     permissions: normalizePermissions(byUser.get(id)!.roles),
+    busIds: buses.filter((b) => b.moderatorId === id).map((b) => b.id),
     lastSignInAt: user?.last_sign_in_at ?? null,
     addedAt: byUser.get(id)!.addedAt,
   }));
@@ -327,11 +364,17 @@ export type StaffOutcome = { outcome: string; created?: boolean; tempPassword?: 
  * password that the organiser hands over themselves, so no email is sent and
  * Resend's daily limit is never touched.
  */
-export async function saveStaffMember(adminId: string, email: string, permissions: StaffPermission[]): Promise<StaffOutcome> {
+export async function saveStaffMember(
+  adminId: string,
+  email: string,
+  permissions: StaffPermission[],
+  /** Buses to moderate (one per day); undefined leaves their buses as they are. */
+  busIds?: string[],
+): Promise<StaffOutcome> {
   const db = adminClient();
   let createdId: string | null = null;
   let tempPassword: string | undefined;
-  if (permissions.length > 0) {
+  if (permissions.length > 0 || (busIds?.length ?? 0) > 0) {
     tempPassword = generateTempPassword();
     const created = await db.auth.admin.createUser({
       email,
@@ -357,8 +400,15 @@ export async function saveStaffMember(adminId: string, email: string, permission
     p_email: email,
     p_roles: permissions,
   });
-  const outcome = error ? "error" : ((data as { outcome: string }).outcome ?? "error");
+  let outcome = error ? "error" : ((data as { outcome: string }).outcome ?? "error");
   if (error) log.error("admin.staff_access_failed", { error: error.message });
+  if (busIds && (outcome === "updated" || outcome === "unchanged")) {
+    const buses = await db.rpc("set_moderator_buses", { p_admin_id: adminId, p_email: email, p_bus_ids: busIds });
+    const busOutcome = buses.error ? "error" : ((buses.data as { outcome: string }).outcome ?? "error");
+    if (buses.error) log.error("admin.staff_buses_failed", { error: buses.error.message });
+    if (busOutcome === "updated") outcome = "updated";
+    else if (busOutcome !== "unchanged") outcome = busOutcome;
+  }
   if (outcome !== "updated" && outcome !== "unchanged") {
     // Don't leave a fresh account behind if the permissions weren't saved.
     if (createdId) await db.auth.admin.deleteUser(createdId).catch(() => undefined);
@@ -376,7 +426,7 @@ export async function saveStaffMember(adminId: string, email: string, permission
 export async function resetStaffPassword(adminId: string, userId: string): Promise<StaffOutcome> {
   if (userId === adminId) return { outcome: "forbidden" };
   const db = adminClient();
-  const { data: roles, error } = await db.from("user_roles").select("role").eq("user_id", userId).in("role", [...STAFF_PERMISSIONS]);
+  const { data: roles, error } = await db.from("user_roles").select("role").eq("user_id", userId).in("role", [...STAFF_PERMISSIONS, "bus_moderator"]);
   if (error) return { outcome: "error" };
   if (!roles?.length) return { outcome: "not_found" };
   const tempPassword = generateTempPassword();

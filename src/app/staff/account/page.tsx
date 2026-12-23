@@ -13,7 +13,10 @@ export default async function StaffAccountPage() {
   const viewer = await requireViewer("/staff/account");
   const { t } = await getI18n();
   const s = t.admin.staffPage;
-  const perms = viewer.isAdmin ? (["admin"] as const) : ([...(viewer.isStaff ? ["staff"] : []), ...(viewer.isApprover ? ["approver"] : [])] as ("staff" | "approver")[]);
+  const perms: ("staff" | "approver" | "admin" | "bus_moderator")[] = [
+    ...(viewer.isAdmin ? (["admin"] as const) : [...(viewer.isStaff ? (["staff"] as const) : []), ...(viewer.isApprover ? (["approver"] as const) : [])]),
+    ...(viewer.isBusModerator ? (["bus_moderator"] as const) : []),
+  ];
   return (
     <>
       <SiteHeader variant="plain" />

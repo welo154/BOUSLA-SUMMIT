@@ -207,7 +207,8 @@ export const en = {
   workshopDay: {
     eyebrow: "Day 01 · Workshop day",
     heading: "Try a faculty for a day.",
-    lead: "Spend a day on the University of Hertfordshire campus. Pick one faculty and tour its specialisations with the people who teach them.",
+    hosts: "Workshops by the University of Hertfordshire and Bousla, held at the UH campus.",
+    lead: "Pick one faculty, spend the day inside it, and tour its specialisations with the people who teach them.",
     date: "Date",
     time: "Time",
     where: "Where",

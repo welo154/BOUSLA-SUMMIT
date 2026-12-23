@@ -1,6 +1,7 @@
 import { Bus, CalendarDays, Clock, ExternalLink, GraduationCap, Mail, MapPin, Navigation, Phone, Plus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { BouslaLogo } from "@/components/brand/logo";
 import { Sticker } from "@/components/brand/stickers";
 import { LiveAttendees } from "@/components/landing/live-attendees";
 import { RegisterCta } from "@/components/landing/register-cta";
@@ -342,7 +343,17 @@ export default async function HomePage(props: PageProps<"/">) {
               <h2 id="workshop-title" data-reveal="start" style={d(80)} className="mt-5 font-display text-giant font-bold uppercase">
                 {t.workshopDay.heading}
               </h2>
-              <p data-reveal="start" style={d(160)} className="mt-4 max-w-2xl text-lg leading-relaxed text-ink/85">
+              <div data-reveal="up" style={d(120)} className="mt-6 max-w-2xl rounded-[var(--radius-card)] border-brand bg-white p-5 rtl:mt-9 shadow-brutal sm:p-6" data-testid="workshop-hosts">
+                <div className="flex items-center gap-3 sm:gap-7">
+                  <Image src="/partners/uh.png" alt="University of Hertfordshire" width={480} height={92} sizes="320px" className="h-auto w-40 min-w-0 shrink sm:w-72" />
+                  <span aria-hidden className="font-display text-3xl font-bold text-violet sm:text-4xl">
+                    ×
+                  </span>
+                  <BouslaLogo className="h-12 w-auto shrink-0 text-ink sm:h-16" />
+                </div>
+                <p className="mt-4 text-lg font-bold leading-snug sm:text-xl">{t.workshopDay.hosts}</p>
+              </div>
+              <p data-reveal="start" style={d(160)} className="mt-6 max-w-2xl text-lg leading-relaxed text-ink/85">
                 {t.workshopDay.lead}
               </p>
 

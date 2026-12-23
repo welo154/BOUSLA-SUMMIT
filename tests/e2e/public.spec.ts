@@ -24,8 +24,8 @@ test.describe("public website", () => {
     await expect(page.locator("#tickets")).toContainText("2 days");
     await expect(page.locator("#tickets")).not.toContainText(/free|0 EGP/i);
     await expect(page.locator("#venue")).toContainText("Seven Pillars International School");
-    // Confirmed in the portfolio: 2:00 PM – 10:00 PM (Cairo).
-    await expect(page.locator("#venue")).toContainText(/2:00 pm – 10:00 pm/i);
+    // Confirmed in the portfolio: 12:00 PM – 10:00 PM (Cairo).
+    await expect(page.locator("#venue")).toContainText(/12:00 pm – 10:00 pm/i);
     // No map URL configured → honest placeholder, no fake link.
     await expect(page.locator("#venue").getByRole("link", { name: /open in maps/i })).toHaveCount(0);
   });
@@ -34,6 +34,11 @@ test.describe("public website", () => {
     await page.goto("/");
     const section = page.getByTestId("workshop-section");
     await expect(section.getByRole("heading", { level: 2 })).toBeVisible();
+    // Co-hosted by the university and Bousla: both logos and the campus line.
+    const hosts = section.getByTestId("workshop-hosts");
+    await expect(hosts.getByRole("img", { name: "University of Hertfordshire" })).toBeVisible();
+    await expect(hosts.getByRole("img", { name: /Bousla/ })).toBeVisible();
+    await expect(hosts).toContainText("University of Hertfordshire and Bousla, held at the UH campus");
     const facts = section.getByTestId("workshop-facts");
     await expect(facts).toContainText(/30 January 2027/);
     await expect(facts).toContainText("9:30 AM – 3:30 PM");

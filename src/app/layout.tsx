@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { BrandSvgDefs } from "@/components/brand/stickers";
 import { MotionProvider } from "@/components/motion/motion-provider";
 import { EARLY_INSTALL_CAPTURE } from "@/lib/pwa/early-install";
 import { PwaRegister } from "@/components/pwa/pwa-register";
+import { NavigationProgress } from "@/components/site/navigation-progress";
 import { publicEnv } from "@/lib/env-public";
 import { dirFor, getDictionary } from "@/lib/i18n";
 import { getLocale } from "@/lib/i18n/server";
@@ -46,6 +48,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <BrandSvgDefs />
         <MotionProvider />
         <PwaRegister />
+        <Suspense fallback={null}>
+          <NavigationProgress />
+        </Suspense>
         {children}
       </body>
     </html>

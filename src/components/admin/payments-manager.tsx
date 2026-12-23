@@ -22,6 +22,8 @@ export interface ReviewOrder {
   id: string;
   status: OrderStatus;
   amount: number;
+  /** School promo code used, with what it took off. */
+  promo?: { code: string; discount: number } | null;
   daysText: string;
   fullName: string;
   email: string;
@@ -63,7 +65,20 @@ function useRun() {
 }
 
 /** One booking with its receipt and the approve / send back / cancel controls. */
-export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary; locale: Locale; order: ReviewOrder; holdHours: number }) {
+export function OrderReviewCard({
+  t,
+  locale,
+  order,
+  holdHours,
+  canCancel = true,
+}: {
+  t: Dictionary;
+  locale: Locale;
+  order: ReviewOrder;
+  holdHours: number;
+  /** Cancelling a booking is for admins; payment approvers only approve or send back. */
+  canCancel?: boolean;
+}) {
   const { pending, state, run } = useRun();
   const [note, setNote] = useState("");
   const [rejecting, setRejecting] = useState(false);
@@ -100,6 +115,11 @@ export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary
             <div>
               <dt className="font-semibold text-ink/60">{p.amount}</dt>
               <dd className="ltr-iso font-display text-2xl font-bold">{formatEgp(order.amount, locale)}</dd>
+              {order.promo ? (
+                <dd className="text-xs font-semibold text-violet" data-testid="order-promo">
+                  <span dir="ltr">{fmt(p.promoUsed, { code: order.promo.code, amount: formatEgp(order.promo.discount, locale) })}</span>
+                </dd>
+              ) : null}
             </div>
             <div className="col-span-2">
               <dt className="font-semibold text-ink/60">{p.days}</dt>
@@ -224,20 +244,22 @@ export function OrderReviewCard({ t, locale, order, holdHours }: { t: Dictionary
                 {p.reject}
               </Button>
             )}
-            <ConfirmDialog
-              trigger={
-                <Button size="sm" variant="outline" disabled={pending}>
-                  <X aria-hidden />
-                  {p.cancelOrder}
-                </Button>
-              }
-              title={p.confirmCancel}
-              description={`${order.fullName} · ${order.daysText}`}
-              confirmLabel={p.cancelOrder}
-              cancelLabel={t.common.cancel}
-              tone="danger"
-              onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "cancel" }))}
-            />
+            {canCancel ? (
+              <ConfirmDialog
+                trigger={
+                  <Button size="sm" variant="outline" disabled={pending}>
+                    <X aria-hidden />
+                    {p.cancelOrder}
+                  </Button>
+                }
+                title={p.confirmCancel}
+                description={`${order.fullName} · ${order.daysText}`}
+                confirmLabel={p.cancelOrder}
+                cancelLabel={t.common.cancel}
+                tone="danger"
+                onConfirm={() => run(() => reviewOrderAction({ orderId: order.id, action: "cancel" }))}
+              />
+            ) : null}
           </div>
         </div>
       ) : null}

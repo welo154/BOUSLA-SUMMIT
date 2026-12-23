@@ -1,12 +1,13 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Bus, Check, CheckCircle2, Footprints, GraduationCap, Lock, MailCheck, MapPin, Ticket, Users } from "lucide-react";
+import { BadgeCheck, BadgePercent, Bus, Check, CheckCircle2, Clock, Footprints, GraduationCap, Lock, MailCheck, MapPin, Ticket, UserPlus, Users, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
-import { bookAction, bookParentAction, resendTicketLinkAction, type BookActionResult } from "@/app/actions/student";
+import { adminAddAttendeeAction, type AdminAddResult } from "@/app/actions/admin";
+import { bookAction, bookParentAction, checkPromoAction, resendTicketLinkAction, type PromoActionResult } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
 import { Checkbox, Field, FieldError, Input, Select } from "@/components/ui/form-controls";
@@ -14,8 +15,9 @@ import { BOOKING_SCHOOL_YEARS, workshopAllows, type Day, type Locale } from "@/l
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
-import { pointDetails, pointName, type PickupPointLabel } from "@/lib/transport";
+import { normalizePromoCode, promoDiscount, type PromoDiscount } from "@/lib/promo";
 import { finishSignInInBrowser } from "@/lib/supabase/handoff";
+import { pointDetails, pointMapUrl, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 import { z } from "zod";
 import { bookingSchemaFor, emailSchema, parentBookingSchemaFor, type BookingOptions } from "@/lib/validation";
@@ -52,8 +54,12 @@ interface BookingValues extends ProfileFormValues, Omit<ParentFormValues, keyof 
   workshopBus: "" | "yes" | "no";
   workshopPointId: string;
   facultyId: string;
-  /** Only when registering without a session (guest). */
+  /** School promo code (students only). */
+  promoCode: string;
+  /** Only when registering without a session (guest), or added by an admin. */
   email: string;
+  /** Admin only: already paid (ticket now) or pay later (InstaPay email). */
+  payment: "paid" | "later";
 }
 
 export function BookingForm({
@@ -67,9 +73,11 @@ export function BookingForm({
   holdHours,
   initial,
   preselect,
-  guest = false,
+  guest: guestProp = false,
   previewResult,
+  previewPromoCodes,
   audience = "student",
+  mode = "public",
 }: {
   t: Dictionary;
   locale: Locale;
@@ -86,11 +94,20 @@ export function BookingForm({
   /** No session yet: the form asks for the email too and books in one step. */
   guest?: boolean;
   /** Development preview only: answer submits with this instead of calling the server. */
-  previewResult?: BookActionResult;
+  previewResult?: AdminAddResult;
+  /** Development preview only: codes "Apply" accepts instead of asking the server. */
+  previewPromoCodes?: PromoDiscount[];
   /** "parent": the summit only, with the parent's own questions. */
   audience?: "student" | "parent";
+  /** "admin": a full admin adds someone by hand (email field, payment choice, no sign-in). */
+  mode?: "public" | "admin";
 }) {
   const parent = audience === "parent";
+  const isAdmin = mode === "admin";
+  const a = t.admin.add;
+  const guest = guestProp || isAdmin;
+  const [adminDone, setAdminDone] = useState<{ email: string; paid: boolean; registrationId: string | null; name: string } | null>(null);
+  const [existingId, setExistingId] = useState<string | null>(null);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
@@ -119,6 +136,8 @@ export function BookingForm({
     setError,
     setFocus,
     setValue,
+    getValues,
+    clearErrors,
     control,
     formState: { errors },
   } = useForm<BookingValues>({
@@ -139,7 +158,9 @@ export function BookingForm({
       workshopBus: "",
       workshopPointId: "",
       facultyId: "",
+      promoCode: "",
       email: "",
+      payment: "paid",
       relation: "",
       childName: "",
       childSchool: "",
@@ -152,10 +173,43 @@ export function BookingForm({
     shouldFocusError: true,
   });
 
-  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId, schoolYear] = useWatch({
+  const [wantSummit, wantWorkshop, summitBus, workshopBus, summitPointId, workshopPointId, facultyId, schoolYear, payment, promoCode] = useWatch({
     control,
-    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId", "schoolYear"],
+    name: ["wantSummit", "wantWorkshop", "summitBus", "workshopBus", "summitPointId", "workshopPointId", "facultyId", "schoolYear", "payment", "promoCode"],
   });
+  const markPaid = isAdmin && payment !== "later";
+
+  // School promo code: checked with "Apply", then shown in the total. The
+  // server checks it again when booking (it's the source of truth).
+  const [promo, setPromo] = useState<PromoDiscount | null>(null);
+  const [checkingPromo, startPromo] = useTransition();
+  const appliedPromo = promo && normalizePromoCode(promoCode) === promo.code ? promo : null;
+  const applyPromo = () => {
+    const code = normalizePromoCode(getValues("promoCode"));
+    clearErrors("promoCode");
+    if (!code) return;
+    startPromo(async () => {
+      let r: PromoActionResult;
+      try {
+        const sample = previewPromoCodes?.find((c) => c.code === code);
+        r = previewPromoCodes ? (sample ? { ok: true, discount: sample } : { ok: false, error: "promo_invalid" }) : await checkPromoAction(code);
+      } catch {
+        r = { ok: false, error: "failed" };
+      }
+      if (r.ok) {
+        setPromo(r.discount);
+        setValue("promoCode", r.discount.code);
+      } else {
+        setPromo(null);
+        setError("promoCode", { message: r.error === "rate_limited" ? "rate_limited" : r.error === "failed" ? "failed" : r.error });
+      }
+    });
+  };
+  const removePromo = () => {
+    setPromo(null);
+    setValue("promoCode", "");
+    clearErrors("promoCode");
+  };
 
   // Grade 9 comes to the summit only: the workshop day locks (and unticks).
   const workshopLocked = !parent && !workshopAllows(schoolYear);
@@ -169,7 +223,9 @@ export function BookingForm({
     workshop: !!wantWorkshop && options.workshopOpen,
     workshopBus: workshopBus === "yes",
   };
-  const total = bookingPrice(packages, want, held);
+  const listTotal = bookingPrice(packages, want, held);
+  const discount = appliedPromo && listTotal !== null ? promoDiscount(appliedPromo.kind, appliedPromo.value, listTotal) : 0;
+  const total = listTotal === null ? null : listTotal - discount;
   const saving = bundleSaving(packages, {
     summit: want.summit || held.summit,
     summitBus: want.summit ? want.summitBus : held.summitBus,
@@ -178,7 +234,12 @@ export function BookingForm({
   });
   const nothingChosen = !want.summit && !want.workshop;
   const price = (n: number | null) => (n === null ? "—" : n === 0 ? t.booking.free : formatEgp(n, locale));
-  const errorText = (key?: string) => (key ? ((t.validation as Record<string, string>)[key] ?? t.common.genericError) : undefined);
+  const errorText = (key?: string) =>
+    key === "rate_limited"
+      ? t.common.rateLimited
+      : key
+        ? ((t.validation as Record<string, string>)[key] ?? t.common.genericError)
+        : undefined;
   const dayTitle = (d: Day) => days.find((x) => x.day === d)?.title ?? t.days[d];
 
   let step = 1;
@@ -191,11 +252,24 @@ export function BookingForm({
     setFormError(null);
     setFormNotice(null);
     startTransition(async () => {
-      let result: BookActionResult;
+      let result: AdminAddResult;
       try {
-        result = previewResult ?? (await (parent ? bookParentAction(values) : bookAction(values)));
+        result =
+          previewResult ??
+          (await (isAdmin ? adminAddAttendeeAction(audience, values) : parent ? bookParentAction(values) : bookAction(values)));
       } catch {
         result = { ok: false, formError: "failed" };
+      }
+      if (isAdmin && result.ok) {
+        setAdminDone({ email: result.email, paid: result.orderStatus === "paid", registrationId: result.registrationId ?? null, name: values.fullName });
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        router.refresh();
+        return;
+      }
+      if (isAdmin && !result.ok && result.formError === "email_registered") {
+        setExistingId(result.registrationId ?? null);
+        setFormNotice(fmt(a.emailRegistered, { email: "\u2068" + (result.email ?? "") + "\u2069" }));
+        return;
       }
       if (result.ok && !result.signedIn && result.handoff && (await finishSignInInBrowser(result.handoff))) {
         // The server hit Supabase's sign-in limit; this browser finished it.
@@ -217,6 +291,7 @@ export function BookingForm({
         setFormNotice(fmt(t.booking.emailRegistered, { email: "\u2068" + (result.email ?? "") + "\u2069" }));
         return;
       }
+      if (result.formError === "promo") setPromo(null);
       if (result.fieldErrors) {
         const entries = Object.entries(result.fieldErrors);
         for (const [name, message] of entries) setError(name as keyof BookingValues, { message });
@@ -256,6 +331,8 @@ export function BookingForm({
                               : t.parent.registeredAsStudent
                           : result.formError === "price_unavailable"
                             ? t.booking.priceUnavailable
+                          : result.formError === "promo"
+                            ? t.booking.promoProblem
                             : result.formError
                               ? t.register.failed
                               : null;
@@ -264,6 +341,32 @@ export function BookingForm({
     });
   };
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => handleSubmit(submitValues)(e);
+
+  if (adminDone) {
+    return (
+      <div className="anim-page space-y-5 text-center" data-testid="admin-add-done" role="status">
+        <span className="mx-auto flex size-16 items-center justify-center rounded-full border-brand bg-blush shadow-brutal-sm">
+          <UserPlus aria-hidden className="size-8" />
+        </span>
+        <h2 className="font-display text-3xl font-bold uppercase" dir="auto">
+          {fmt(parent ? a.doneParentTitle : a.doneTitle, { name: adminDone.name })}
+        </h2>
+        <p className="mx-auto max-w-md text-lg">
+          {fmt(adminDone.paid ? a.donePaid : a.doneLater, { email: "\u2068" + adminDone.email + "\u2069" })}
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          {adminDone.registrationId ? (
+            <Button asChild variant="dark">
+              <Link href={`/admin/students/${adminDone.registrationId}`}>{a.openStudent}</Link>
+            </Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+            {parent ? a.addAnotherParent : a.addAnother}
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (done) {
     return (
@@ -288,9 +391,9 @@ export function BookingForm({
     <form onSubmit={onSubmit} noValidate className="space-y-10" data-testid="booking-form">
       {/* 1. Days */}
       <fieldset aria-describedby={errors.wantWorkshop ? "wantWorkshop-error" : "days-hint"}>
-        <legend className="font-display text-2xl font-bold uppercase">{parent ? t.parent.daysTitle : t.booking.daysTitle}</legend>
+        <legend className="font-display text-2xl font-bold uppercase">{isAdmin && !parent ? a.daysTitle : parent ? t.parent.daysTitle : t.booking.daysTitle}</legend>
         <p id="days-hint" className="mb-4 mt-1 text-sm text-ink/70">
-          {parent ? t.parent.daysHint : t.booking.daysHint}
+          {isAdmin && !parent ? a.daysHint : parent ? t.parent.daysHint : t.booking.daysHint}
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           {days.map((d) => {
@@ -447,10 +550,10 @@ export function BookingForm({
       {/* 4. About you */}
       <section aria-labelledby="about-title" className="space-y-5">
         <h2 id="about-title" className="font-display text-2xl font-bold uppercase">
-          {fmt(parent ? t.parent.aboutTitle : t.booking.aboutTitle, { n: num(aboutStep, locale) })}
+          {fmt(isAdmin ? (parent ? a.aboutParent : a.aboutStudent) : parent ? t.parent.aboutTitle : t.booking.aboutTitle, { n: num(aboutStep, locale) })}
         </h2>
         {guest ? (
-          <Field id="email" label={t.booking.email} hint={t.booking.emailHint} error={errorText(errors.email?.message)}>
+          <Field id="email" label={t.booking.email} hint={isAdmin ? a.emailHint : t.booking.emailHint} error={errorText(errors.email?.message)}>
             <Input
               id="email"
               type="email"
@@ -498,15 +601,43 @@ export function BookingForm({
               aria-describedby={errors.privacyAck ? "privacyAck-error" : undefined}
               required
             />
-            <span className="text-sm leading-relaxed">{t.register.privacyAck}</span>
+            <span className="text-sm leading-relaxed">{isAdmin ? a.privacyAck : t.register.privacyAck}</span>
           </label>
           <FieldError id="privacyAck-error" message={errorText(errors.privacyAck?.message)} />
         </div>
         <label className="flex cursor-pointer gap-3">
           <Checkbox {...register("marketingOptIn")} />
-          <span className="text-sm leading-relaxed">{t.register.marketing}</span>
+          <span className="text-sm leading-relaxed">{isAdmin ? a.marketing : t.register.marketing}</span>
         </label>
       </fieldset>
+
+      {isAdmin && total !== null && total > 0 && !nothingChosen ? (
+        <fieldset className="space-y-3" data-testid="admin-payment">
+          <legend className="mb-1.5 font-display text-2xl font-bold uppercase">{a.paymentTitle}</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(
+              [
+                { value: "paid", label: a.paidNow, hint: a.paidNowHint, Icon: BadgeCheck },
+                { value: "later", label: a.payLater, hint: fmt(a.payLaterHint, { hours: holdHours }), Icon: Clock },
+              ] as const
+            ).map(({ value, label, hint, Icon }) => (
+              <label
+                key={value}
+                className="flex cursor-pointer items-start gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm transition-colors has-[:checked]:bg-blush has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-tangerine/50"
+              >
+                <input type="radio" value={value} className="peer sr-only" {...register("payment")} />
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white">
+                  <Icon aria-hidden className="size-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold">{label}</span>
+                  <span className="block text-sm text-ink/70">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
 
       {/* Summary */}
       <Card className="p-5 sm:p-6" data-testid="booking-summary">
@@ -533,6 +664,19 @@ export function BookingForm({
             ))}
           {nothingChosen ? <li className="text-sm text-ink/70">{t.validation.day_required}</li> : null}
         </ul>
+        {!parent && !isAdmin ? (
+          <PromoField
+            t={t}
+            register={register as unknown as UseFormRegister<Record<string, unknown>>}
+            applied={appliedPromo}
+            discountText={discount > 0 ? price(discount) : null}
+            listTotalText={appliedPromo && listTotal !== null && !nothingChosen ? price(listTotal) : null}
+            checking={checkingPromo}
+            error={errorText(errors.promoCode?.message)}
+            onApply={applyPromo}
+            onRemove={removePromo}
+          />
+        ) : null}
         <div className="mt-4 flex items-baseline justify-between gap-3 border-t-2 border-dashed border-ink pt-4">
           <span className="font-display text-xl uppercase">{t.booking.total}</span>
           <span className="ltr-iso font-display text-3xl font-bold tabular-nums" data-testid="booking-total" aria-live="polite">
@@ -540,8 +684,12 @@ export function BookingForm({
           </span>
         </div>
         {saving > 0 && !nothingChosen ? <p className="mt-1 text-sm text-violet">{fmt(t.booking.bundleApplied, { amount: price(saving) })}</p> : null}
-        {total !== null && total > 0 ? (
-          <p className="mt-3 text-sm text-ink/80">{fmt(t.booking.payNote, { hours: holdHours })}</p>
+        {total !== null && total > 0 && !markPaid ? (
+          <p className="mt-3 text-sm text-ink/80">{fmt(isAdmin ? a.payLaterHint : t.booking.payNote, { hours: holdHours })}</p>
+        ) : appliedPromo && total === 0 && !nothingChosen ? (
+          <p className="mt-3 text-sm font-semibold text-success" data-testid="promo-free-note">
+            {t.booking.promoFreeNote}
+          </p>
         ) : null}
       </Card>
 
@@ -549,9 +697,17 @@ export function BookingForm({
         <div ref={alertRef} tabIndex={-1} className="outline-none" data-testid="email-registered">
           <Alert tone="info" live>
             {formNotice}{" "}
-            <Link href="/sign-in?next=%2Fdashboard" className="font-semibold underline">
-              {t.booking.haveTicketLink}
-            </Link>
+            {isAdmin ? (
+              existingId ? (
+                <Link href={`/admin/students/${existingId}`} className="font-semibold underline">
+                  {a.openStudent}
+                </Link>
+              ) : null
+            ) : (
+              <Link href="/sign-in?next=%2Fdashboard" className="font-semibold underline">
+                {t.booking.haveTicketLink}
+              </Link>
+            )}
           </Alert>
         </div>
       ) : null}
@@ -569,14 +725,117 @@ export function BookingForm({
       ) : null}
 
       <Button type="submit" size="lg" className="w-full" disabled={pending}>
-        <Ticket aria-hidden />
+        {isAdmin ? <UserPlus aria-hidden /> : <Ticket aria-hidden />}
         {pending
           ? t.booking.submitting
-          : total === 0 || nothingChosen || total === null
+          : isAdmin
+            ? parent
+              ? a.submitParent
+              : a.submit
+            : total === 0 || nothingChosen || total === null
             ? t.booking.submitFree
             : fmt(t.booking.submit, { price: price(total) })}
       </Button>
     </form>
+  );
+}
+
+/** "Have a school code?" in the booking summary. */
+function PromoField({
+  t,
+  register,
+  applied,
+  discountText,
+  listTotalText,
+  checking,
+  error,
+  onApply,
+  onRemove,
+}: {
+  t: Dictionary;
+  register: UseFormRegister<Record<string, unknown>>;
+  applied: PromoDiscount | null;
+  discountText: string | null;
+  listTotalText: string | null;
+  checking: boolean;
+  error?: string;
+  onApply: () => void;
+  onRemove: () => void;
+}) {
+  const free = applied?.kind === "percent" && applied.value >= 100;
+  const field = register("promoCode");
+  return (
+    <div className="mt-4 border-t-2 border-dashed border-ink pt-4" data-testid="promo-field">
+      <label htmlFor="promoCode" className="flex items-center gap-2 font-display text-base font-medium uppercase tracking-wide">
+        <BadgePercent aria-hidden className="size-5" />
+        {t.booking.promoTitle}
+      </label>
+      <p id="promoCode-hint" className="mt-1 text-sm text-ink/70">
+        {t.booking.promoHint}
+      </p>
+      <div className="mt-2 flex gap-2">
+        <Input
+          id="promoCode"
+          type="text"
+          dir="ltr"
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={60}
+          aria-label={t.booking.promoLabel}
+          placeholder={t.booking.promoPlaceholder}
+          className="min-w-0 flex-1 font-mono uppercase placeholder:normal-case"
+          {...field}
+          onKeyDown={(e) => {
+            // Enter applies the code instead of submitting the whole form.
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onApply();
+            }
+          }}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? "promoCode-error" : "promoCode-hint"}
+        />
+        {applied ? (
+          <Button type="button" variant="outline" onClick={onRemove} aria-label={t.booking.promoRemove}>
+            <X aria-hidden />
+            <span className="max-sm:sr-only">{t.booking.promoRemove}</span>
+          </Button>
+        ) : (
+          <Button type="button" variant="outline" onClick={onApply} disabled={checking} data-testid="promo-apply">
+            {checking ? t.booking.promoChecking : t.booking.promoApply}
+          </Button>
+        )}
+      </div>
+      <FieldError id="promoCode-error" message={error} />
+      {applied ? (
+        <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-success" role="status" data-testid="promo-applied">
+          <CheckCircle2 aria-hidden className="size-4 shrink-0" />
+          <span>
+            {free
+              ? fmt(t.booking.promoAppliedFree, { code: "\u2068" + applied.code + "\u2069" })
+              : fmt(t.booking.promoApplied, {
+                  code: "\u2068" + applied.code + "\u2069",
+                  discount: "\u2066" + (applied.kind === "percent" ? `${applied.value}%` : (discountText ?? "")) + "\u2069",
+                })}
+          </span>
+        </p>
+      ) : null}
+      {applied && discountText && listTotalText ? (
+        <dl className="mt-3 space-y-1 text-sm">
+          <div className="flex justify-between gap-3 text-ink/70">
+            <dt>{t.booking.total}</dt>
+            <dd className="ltr-iso tabular-nums line-through">{listTotalText}</dd>
+          </div>
+          <div className="flex justify-between gap-3 font-semibold text-violet">
+            <dt>{fmt(t.booking.promoLine, { code: "\u2068" + applied.code + "\u2069" })}</dt>
+            <dd className="ltr-iso tabular-nums" data-testid="promo-discount">
+              −{discountText}
+            </dd>
+          </div>
+        </dl>
+      ) : null}
+    </div>
   );
 }
 
@@ -623,6 +882,7 @@ function BusQuestion({
   const selected = day.points.find((p) => p.id === pointId);
   const time = selected ? formatClockTime(selected.pickup_time, locale) : null;
   const details = selected ? pointDetails(selected, locale) : null;
+  const mapUrl = selected ? pointMapUrl(selected) : null;
   const options = [
     {
       value: "yes",
@@ -698,12 +958,23 @@ function BusQuestion({
           </Select>
         </Field>
       ) : null}
-      {bus === "yes" && selected && (time || details) ? (
+      {bus === "yes" && selected && (time || details || mapUrl) ? (
         <p className="flex items-start gap-2 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm" aria-live="polite">
           <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
             {details ? <span className="block">{details}</span> : null}
             {time ? <span className="block font-semibold">{fmt(t.booking.pickupAt, { time })}</span> : null}
+            {mapUrl ? (
+              <a
+                href={mapUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-block font-semibold text-violet underline"
+                data-testid="pickup-map-link"
+              >
+                {t.transport.openInMaps}
+              </a>
+            ) : null}
           </span>
         </p>
       ) : null}

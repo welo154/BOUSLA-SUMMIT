@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Bus, Footprints, Pencil } from "lucide-react";
+import { Bus, Footprints, MapPin, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import type { Locale } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
-import { pointDetails, pointSummary } from "@/lib/transport";
+import { pointDetails, pointMapUrl, pointSummary } from "@/lib/transport";
 import { transportChoiceSchema } from "@/lib/validation";
 import { TransportFields, type PickupOption, type TransportFormValues } from "./transport-fields";
 
@@ -114,6 +114,7 @@ export function TransportPanel({
         ? pointSummary(currentPoint, locale)
         : t.transport.ownTransport;
   const details = needsTransport && currentPoint ? pointDetails(currentPoint, locale) : null;
+  const mapUrl = needsTransport && currentPoint ? pointMapUrl(currentPoint) : null;
 
   const body = (
     <>
@@ -126,6 +127,18 @@ export function TransportPanel({
             {summary}
           </p>
           {details ? <p className="text-sm text-ink/80">{details}</p> : null}
+          {mapUrl ? (
+            <a
+              href={mapUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-flex items-center gap-1 text-sm font-semibold text-violet underline"
+              data-testid="transport-map-link"
+            >
+              <MapPin aria-hidden className="size-4" />
+              {t.transport.openInMaps}
+            </a>
+          ) : null}
           {variant === "card" && !locked ? (
             <p className="mt-1 text-sm text-ink/70">
               {pointOnly ? (needsTransport ? t.transport.pointOnlyIntro : t.transport.busLocked) : t.transport.dashboardIntro}

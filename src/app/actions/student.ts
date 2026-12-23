@@ -13,10 +13,13 @@ import { getCurrentUser } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
 import { EVENT_STATS_CACHE_TAG, getEventDays, getEventForDay } from "@/lib/services/events";
 import { bookParentTicket, bookTickets, getOpenOrder, type BookOutcome } from "@/lib/services/booking";
+import { bookFailure } from "@/lib/booking-outcome";
 import { sendTicketLinkEmail } from "@/lib/services/email/auth-email";
 import { findOrCreateStudentAccount, startSession, ticketLinkUrl } from "@/lib/services/student-access";
 import { adminClient } from "@/lib/supabase/admin";
 import { getBookingContext } from "@/lib/services/booking-context";
+import { checkPromoCode } from "@/lib/services/promo-codes";
+import { promoCodeInputSchema, type PromoDiscount } from "@/lib/promo";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
 import { createUserClient } from "@/lib/supabase/server";
@@ -65,6 +68,8 @@ export type BookActionResult =
         /** This email is registered as the other kind of attendee (student vs parent). */
         | "wrong_audience"
         | "price_unavailable"
+        /** The promo code can't be used (see fieldErrors.promoCode for why). */
+        | "promo"
         /** This email already has a booking; we emailed them their ticket link. */
         | "email_registered";
       day?: Day;
@@ -94,7 +99,7 @@ function deliverSoon() {
   });
 }
 
-type BookingFailure = Extract<BookActionResult, { ok: false }>;
+export type BookingFailure = Extract<BookActionResult, { ok: false }>;
 
 /**
  * Books for one account. Used both for a signed-in student and for a new
@@ -131,61 +136,13 @@ async function bookFor(
 
 /** Turns a booking outcome (students or parents) into the form's answer. */
 function mapBookOutcome(result: BookOutcome): { ok: true; orderStatus: "paid" | "awaiting_payment" } | BookingFailure {
-  const day = "day" in result ? result.day : undefined;
-  switch (result.outcome) {
-    case "booked":
-      deliverSoon();
-      revalidatePath("/dashboard");
-      updateTag(EVENT_STATS_CACHE_TAG);
-      return { ok: true, orderStatus: "orderStatus" in result ? result.orderStatus : "awaiting_payment" };
-    case "closed":
-    case "event_not_found":
-      return { ok: false, formError: "closed", day };
-    case "sold_out":
-      return { ok: false, formError: "sold_out", day };
-    case "pending_order":
-      return { ok: false, formError: "pending_order" };
-    case "already_registered":
-      return { ok: false, formError: "already_registered", day };
-    case "grade_not_allowed":
-      return { ok: false, fieldErrors: { schoolYear: "grade_not_allowed" }, formError: "grade_not_allowed" };
-    case "grade_locked":
-      return { ok: false, fieldErrors: { schoolYear: "grade_locked" }, formError: "grade_locked" };
-    case "wrong_audience":
-      return {
-        ok: false,
-        formError: "wrong_audience",
-        registeredAs: (result as { attendee_type?: string }).attendee_type === "parent" ? "parent" : "student",
-      };
-    case "faculty_required":
-    case "invalid_faculty":
-      return { ok: false, fieldErrors: { facultyId: "faculty_unavailable" }, formError: "faculty_full" };
-    case "faculty_full":
-      return { ok: false, fieldErrors: { facultyId: "faculty_full" }, formError: "faculty_full" };
-    // Points changed while the form was open (e.g. one was hidden).
-    case "transport_required":
-      return {
-        ok: false,
-        fieldErrors: { [day === "workshop" ? "workshopBus" : "summitBus"]: "transport_required" },
-        formError: "transport_changed",
-      };
-    case "invalid_transport":
-      return {
-        ok: false,
-        fieldErrors: { [day === "workshop" ? "workshopPointId" : "summitPointId"]: "transport_point_unavailable" },
-        formError: "transport_changed",
-      };
-    case "transport_full":
-      return {
-        ok: false,
-        fieldErrors: { [day === "workshop" ? "workshopPointId" : "summitPointId"]: "transport_point_full" },
-        formError: "transport_full",
-      };
-    case "package_unavailable":
-      return { ok: false, formError: "price_unavailable" };
-    default:
-      return { ok: false, formError: "failed" };
+  if (result.outcome === "booked") {
+    deliverSoon();
+    revalidatePath("/dashboard");
+    updateTag(EVENT_STATS_CACHE_TAG);
+    return { ok: true, orderStatus: "orderStatus" in result ? result.orderStatus : "awaiting_payment" };
   }
+  return bookFailure(result);
 }
 
 /** Books a parent's summit ticket for one account (signed in or just created). */
@@ -481,4 +438,23 @@ export async function resendTicketLinkAction(rawEmail: unknown): Promise<LinkRes
   const ok = await sendTicketLinkEmail(profile.email, await ticketLinkUrl(profile.id), await getLocale());
   log.info("guest.link_resent", { ok });
   return { outcome: ok ? "sent" : "failed" };
+}
+
+export type PromoActionResult =
+  | { ok: true; discount: PromoDiscount }
+  | { ok: false; error: "promo_invalid" | "promo_expired" | "promo_used_up" | "promo_already_used" | "rate_limited" | "failed" };
+
+/** The booking form's "Apply" button: checks a school promo code and returns its discount. */
+export async function checkPromoAction(input: unknown): Promise<PromoActionResult> {
+  if (!isBackendConfigured()) return { ok: false, error: "failed" };
+  const parsed = promoCodeInputSchema.safeParse(input);
+  if (!parsed.success || !parsed.data) return { ok: false, error: "promo_invalid" };
+  if (await isLikelyBot("promo.check")) return { ok: false, error: "failed" };
+  const user = await getCurrentUser();
+  const limit = await rateLimit("promoCheck", user?.id ?? (await clientIp()));
+  if (!limit.allowed) return { ok: false, error: "rate_limited" };
+  const r = await checkPromoCode(user?.id ?? null, parsed.data);
+  if (r.outcome === "valid") return { ok: true, discount: r.discount };
+  if (r.outcome === "error") return { ok: false, error: "failed" };
+  return { ok: false, error: `promo_${r.outcome}` };
 }

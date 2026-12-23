@@ -1,19 +1,21 @@
-import { CalendarDays, Clock, ExternalLink, GraduationCap, Mail, MapPin, Navigation, Phone, Plus } from "lucide-react";
+import { Bus, CalendarDays, Clock, ExternalLink, GraduationCap, Mail, MapPin, Navigation, Phone, Plus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { BouslaLogo } from "@/components/brand/logo";
 import { Sticker } from "@/components/brand/stickers";
+import { LiveAttendees } from "@/components/landing/live-attendees";
 import { RegisterCta } from "@/components/landing/register-cta";
 import { TicketArt } from "@/components/landing/ticket-art";
 import { Tilt } from "@/components/motion/tilt";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
-import { partners, programmeDays, programmeStats, speakers, workshopFacultiesFallback, zones } from "@/content/site";
+import { community, partners, programmeDays, programmeStats, speakers, workshopFacultiesFallback, zones } from "@/content/site";
 import { daysUntil, formatEventDate, formatEventTimeRange, formatLongDate } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { formatEgp } from "@/lib/pricing";
 import { getPublicPrices, listFaculties } from "@/lib/services/booking";
-import { getPublicEvent } from "@/lib/services/events";
+import { getPublicAttendeeCount, getPublicEvent } from "@/lib/services/events";
 import { cn } from "@/lib/utils";
 import { venueDirectionsUrl, venueEmbedUrl, venueLocation, venueMapUrl } from "@/lib/venue";
 
@@ -21,7 +23,11 @@ const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
 export default async function HomePage(props: PageProps<"/">) {
   const { locale, t } = await getI18n();
-  const [{ display, registration, workshop }, prices] = await Promise.all([getPublicEvent(), getPublicPrices()]);
+  const [{ display, registration, workshop }, prices, attendees] = await Promise.all([
+    getPublicEvent(),
+    getPublicPrices(),
+    getPublicAttendeeCount(),
+  ]);
   const priceRows = ["summit", "summit_bus", "workshop", "workshop_bus", "both", "both_buses"].flatMap((code) =>
     prices.filter((p) => p.code === code),
   );
@@ -55,6 +61,8 @@ export default async function HomePage(props: PageProps<"/">) {
 
   const dateText = formatEventDate(display.starts_at, locale, false) ?? t.common.tba;
   const timeText = display.time_confirmed ? formatEventTimeRange(display.starts_at, display.ends_at, locale) : null;
+  // The day cards follow the times saved in /admin/settings, like the rest of the page.
+  const dayTimes = [workshopTime, timeText];
   const venueName = (ar ? display.venue_name_ar : display.venue_name_en) ?? null;
   const venueAddress = (ar ? display.venue_address_ar : display.venue_address_en) ?? null;
   const days = daysUntil(display.starts_at);
@@ -113,6 +121,12 @@ export default async function HomePage(props: PageProps<"/">) {
                 </Link>
               </Button>
             </div>
+
+            {attendees !== null ? (
+              <div className="anim-fade-up mt-6" style={d(700)}>
+                <LiveAttendees initial={attendees} t={t} locale={locale} />
+              </div>
+            ) : null}
 
             <ul className="mt-8 flex flex-wrap gap-3 text-sm">
               <li style={d(760)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-blush px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
@@ -209,6 +223,30 @@ export default async function HomePage(props: PageProps<"/">) {
         </div>
       </section>
 
+      {/* COMMUNITY */}
+      <section aria-labelledby="community-title" className="border-t-[3px] border-ink bg-lavender">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <h2 id="community-title" data-reveal="start" className="font-display text-giant font-bold uppercase">
+            {t.community.heading}
+          </h2>
+          <p data-reveal="start" style={d(120)} className="mt-3 rtl:mt-6 max-w-2xl text-lg text-ink/80">
+            {t.community.intro}
+          </p>
+          <ul className="mt-10 grid gap-6 md:grid-cols-3" data-testid="community">
+            {community.map((c, i) => (
+              <li key={c.title.en} data-reveal="up" style={d(i * 120)} className="card-hover rounded-[var(--radius-card)] border-brand bg-white p-6 shadow-brutal">
+                <p className="font-display text-6xl font-bold text-violet">
+                  <span className="ltr-iso">{c.value}</span>
+                </p>
+                <p className="mt-1 font-display text-sm font-bold uppercase tracking-widest text-plum">{c.label[locale]}</p>
+                <h3 className="mt-4 font-display text-2xl font-bold uppercase leading-tight">{c.title[locale]}</h3>
+                <p className="mt-2 text-ink/80">{c.body[locale]}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       {/* SEVEN ZONES */}
       <section aria-labelledby="expect-title" className="border-y-[3px] border-ink bg-blush">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
@@ -279,7 +317,7 @@ export default async function HomePage(props: PageProps<"/">) {
                     <dt className="sr-only">{t.venue.time}</dt>
                     <Clock aria-hidden className="size-5 shrink-0" />
                     <dd className="font-semibold" dir="auto">
-                      {day.time ? day.time[locale] : t.programme.timeTba}
+                      {dayTimes[i] ?? day.time?.[locale] ?? t.programme.timeTba}
                     </dd>
                   </div>
                 </dl>
@@ -305,7 +343,17 @@ export default async function HomePage(props: PageProps<"/">) {
               <h2 id="workshop-title" data-reveal="start" style={d(80)} className="mt-5 font-display text-giant font-bold uppercase">
                 {t.workshopDay.heading}
               </h2>
-              <p data-reveal="start" style={d(160)} className="mt-4 max-w-2xl text-lg leading-relaxed text-ink/85">
+              <div data-reveal="up" style={d(120)} className="mt-6 max-w-2xl rounded-[var(--radius-card)] border-brand bg-white p-5 rtl:mt-9 shadow-brutal sm:p-6" data-testid="workshop-hosts">
+                <div className="flex items-center gap-3 sm:gap-7">
+                  <Image src="/partners/uh.png" alt="University of Hertfordshire" width={480} height={92} sizes="320px" className="h-auto w-40 min-w-0 shrink sm:w-72" />
+                  <span aria-hidden className="font-display text-3xl font-bold text-violet sm:text-4xl">
+                    ×
+                  </span>
+                  <BouslaLogo className="h-12 w-auto shrink-0 text-ink sm:h-16" />
+                </div>
+                <p className="mt-4 text-lg font-bold leading-snug sm:text-xl">{t.workshopDay.hosts}</p>
+              </div>
+              <p data-reveal="start" style={d(160)} className="mt-6 max-w-2xl text-lg leading-relaxed text-ink/85">
                 {t.workshopDay.lead}
               </p>
 
@@ -425,7 +473,7 @@ export default async function HomePage(props: PageProps<"/">) {
             <h3 data-reveal="start" className="mt-16 font-display text-3xl font-bold uppercase">
               {t.programme.partnersHeading}
             </h3>
-            <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="partners">
+            <ul className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3" data-testid="partners">
               {partners.map((pt, i) => (
                 <li
                   key={pt.name}
@@ -437,8 +485,8 @@ export default async function HomePage(props: PageProps<"/">) {
                     {pt.logo ? (
                       <Image src={pt.logo} alt={pt.name} width={240} height={120} className="max-h-20 w-auto object-contain" />
                     ) : (
-                      <span className="font-display text-4xl font-bold text-violet" aria-hidden>
-                        UH
+                      <span className="ltr-iso font-display text-2xl font-bold text-violet sm:text-3xl" aria-hidden>
+                        {pt.name}
                       </span>
                     )}
                   </div>
@@ -579,6 +627,13 @@ export default async function HomePage(props: PageProps<"/">) {
                 </div>
               </div>
             </dl>
+            <div className="mt-6 flex gap-3 rounded-2xl border-2 border-ink bg-blush p-4" data-testid="shuttle">
+              <Bus aria-hidden className="mt-0.5 size-6 shrink-0 text-violet" />
+              <div>
+                <h3 className="font-display text-lg font-bold uppercase leading-tight">{t.venue.shuttleTitle}</h3>
+                <p className="mt-1 text-sm text-ink/85">{t.venue.shuttleBody}</p>
+              </div>
+            </div>
             <div className="mt-6 flex flex-wrap gap-3">
               <Button asChild variant="sunset">
                 <a href={venueDirectionsUrl()} target="_blank" rel="noopener noreferrer">

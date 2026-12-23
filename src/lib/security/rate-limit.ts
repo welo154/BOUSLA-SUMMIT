@@ -26,6 +26,7 @@ export const LIMITS = {
   linkResendIp: { limit: 60, windowSeconds: 60 * 60 }, // "Email me my link again", per IP
   resend: { limit: 5, windowSeconds: 60 * 60 },
   receipt: { limit: 10, windowSeconds: 60 * 60 },
+  promoCheck: { limit: 20, windowSeconds: 15 * 60 }, // booking form "Apply code", per IP (stops guessing codes)
   profile: { limit: 30, windowSeconds: 60 * 60 },
   staffLookup: { limit: 240, windowSeconds: 60 }, // per staff member
   staffApprove: { limit: 120, windowSeconds: 60 },

@@ -8,8 +8,10 @@ import { requireViewer } from "@/lib/services/auth";
 export const metadata: Metadata = { title: "Admin", robots: { index: false } };
 
 /**
- * Admin shell. This check protects rendering; every admin action, export
- * and database function re-checks the admin role independently.
+ * Admin shell for admins and payment approvers. This check protects
+ * rendering; every admin page, action, export and database function
+ * re-checks the permission it needs independently (approvers only get
+ * /admin/payments; see requireAdminPage).
  */
 export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   const viewer = await requireViewer("/admin");
@@ -18,7 +20,7 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
     <>
       <SiteHeader variant="plain" />
       <main id="main" className="flex-1 overflow-x-clip bg-[#faf7ff]">
-        {!viewer.isAdmin ? (
+        {!viewer.isAdmin && !viewer.isApprover ? (
           <AccessDenied t={t} />
         ) : (
           <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
@@ -27,18 +29,28 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
               <p className="ltr-iso min-w-0 truncate text-sm text-ink/60">{viewer.email}</p>
             </div>
             <AdminNav
-              links={[
-                { href: "/admin", label: t.admin.overview },
-                { href: "/admin/payments", label: t.admin.payments },
-                { href: "/admin/students", label: t.admin.students },
-                { href: "/admin/faculties", label: t.admin.faculties },
-                { href: "/admin/transport", label: t.admin.transport },
-                { href: "/admin/buses", label: t.admin.buses },
-                { href: "/admin/settings", label: t.admin.settings },
-                { href: "/admin/staff", label: t.admin.staff },
-                { href: "/admin/audit", label: t.admin.audit },
-                { href: "/staff/scan", label: t.admin.scanner },
-              ]}
+              links={
+                viewer.isAdmin
+                  ? [
+                      { href: "/admin", label: t.admin.overview },
+                      { href: "/admin/payments", label: t.admin.payments },
+                      { href: "/admin/students", label: t.admin.students },
+                      { href: "/admin/faculties", label: t.admin.faculties },
+                      { href: "/admin/promo-codes", label: t.admin.promoCodes },
+                      { href: "/admin/transport", label: t.admin.transport },
+                      { href: "/admin/buses", label: t.admin.buses },
+                      { href: "/admin/settings", label: t.admin.settings },
+                      { href: "/admin/staff", label: t.admin.staff },
+                      { href: "/admin/audit", label: t.admin.audit },
+                      { href: "/staff/scan", label: t.admin.scanner },
+                    ]
+                  : [
+                      // Payment approvers: only the receipts queue (plus the scanner if they also scan).
+                      { href: "/admin/payments", label: t.admin.payments },
+                      ...(viewer.isStaff ? [{ href: "/staff/scan", label: t.admin.scanner }] : []),
+                      { href: "/staff/account", label: t.common.myAccount },
+                    ]
+              }
             />
             <div className="anim-page mt-6 sm:mt-8">{children}</div>
           </div>

@@ -15,6 +15,8 @@ export interface PaymentPanelProps {
   t: Dictionary;
   locale: Locale;
   amount: number;
+  /** What a school promo code took off (0 = none). */
+  discount?: number;
   status: Extract<OrderStatus, "awaiting_payment" | "in_review">;
   /** What the order covers, e.g. "Workshop day + bus · Bousla Summit". */
   orderText: string;
@@ -219,6 +221,11 @@ export function PaymentPanel(p: PaymentPanelProps) {
                 {amountText}
               </p>
               <p className="text-sm text-ink/75">{p.orderText}</p>
+              {p.discount ? (
+                <p className="text-sm font-semibold text-violet" data-testid="payment-discount">
+                  {fmt(t.payment.discountNote, { amount: formatEgp(p.discount, locale) })}
+                </p>
+              ) : null}
             </div>
             {p.holdText ? (
               <p className={cn("flex items-center gap-2 text-sm font-semibold", left !== null && left < 6 * 3_600_000 && "text-danger")}>

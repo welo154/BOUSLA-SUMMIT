@@ -21,7 +21,7 @@ export async function createUser(email = `s-${randomUUID()}@example.test`): Prom
   return { id: rows[0].id, email };
 }
 
-export async function grantRole(userId: string, role: "staff" | "admin"): Promise<void> {
+export async function grantRole(userId: string, role: "staff" | "admin" | "approver"): Promise<void> {
   await pool.query("insert into public.user_roles (user_id, role) values ($1, $2) on conflict do nothing", [
     userId,
     role,

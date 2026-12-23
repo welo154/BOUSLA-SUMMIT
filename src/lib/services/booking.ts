@@ -142,6 +142,8 @@ export interface StudentOrder {
   review_note: string | null;
   paid_at: string | null;
   created_at: string;
+  /** What a promo code took off (0 without one, or before the 21 Dec upgrade). */
+  discount_egp?: number;
 }
 
 const ORDER_COLUMNS =
@@ -151,17 +153,16 @@ const ORDER_COLUMNS =
 export async function getOpenOrder(userId: string): Promise<StudentOrder | null> {
   const db = adminClient();
   await db.rpc("expire_order_holds");
-  const { data, error } = await db
-    .from("orders")
-    .select(ORDER_COLUMNS)
-    .eq("user_id", userId)
-    .in("status", ["awaiting_payment", "in_review"])
-    .maybeSingle();
+  const open = (columns: string) =>
+    db.from("orders").select(columns).eq("user_id", userId).in("status", ["awaiting_payment", "in_review"]).maybeSingle();
+  let { data, error } = await open(`${ORDER_COLUMNS}, discount_egp`);
+  // 42703: discount_egp not added yet (upgrade-2026-12-21-promo-codes.sql).
+  if (error?.code === "42703") ({ data, error } = await open(ORDER_COLUMNS));
   if (error) {
     log.error("orders.open_failed", { error: error.message });
     return null;
   }
-  return (data as StudentOrder | null) ?? null;
+  return (data as unknown as StudentOrder | null) ?? null;
 }
 
 /** The most recent order that expired (to tell the student their hold ran out). */
@@ -286,6 +287,9 @@ export async function bookTickets(
       p_reference: generateReference(),
       p_token_hash: toByteaHex(hashToken(token, keys)),
       p_token_ciphertext: encryptToken(token, user.id, keys),
+      // Only sent with a code, so the site keeps working on a database
+      // without the promo codes upgrade.
+      ...(data.promoCode ? { p_promo_code: data.promoCode } : {}),
     });
     if (error) {
       log.error("booking.rpc_failed", { error: error.message, code: error.code });
@@ -445,6 +449,9 @@ export interface OrderRow {
   reference: string | null;
   /** "parent" for parents (null before the 15 Dec upgrade). */
   attendee_type?: "student" | "parent" | null;
+  /** School promo code used, and what it took off (absent before the 21 Dec upgrade). */
+  promo_code?: string | null;
+  discount_egp?: number;
 }
 
 export const ORDERS_PAGE_SIZE = 20;

@@ -17,13 +17,16 @@ import {
 import { formatEgp } from "@/lib/pricing";
 import { formatDateTime } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
-import { getStudentDetail } from "@/lib/services/admin";
+import { getStudentDetail, type StudentDetail } from "@/lib/services/admin";
+import { DeleteStudent, StudentDetailsCard } from "@/components/admin/student-manage";
 import { getEventDays } from "@/lib/services/events";
 import { listTransportPoints } from "@/lib/services/transport";
+import { requireAdminPage } from "@/lib/services/auth";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function StudentDetailPage(props: PageProps<"/admin/students/[id]">) {
+  await requireAdminPage();
   const { id } = await props.params;
   if (!UUID_RE.test(id)) notFound();
   const { locale, t } = await getI18n();
@@ -66,11 +69,16 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="p-5 shadow-brutal-sm">
-          <h3 className="mb-2 font-display text-xl font-bold uppercase">{d.registration}</h3>
+        <StudentDetailsCard
+          t={t}
+          locale={locale}
+          title={d.registration}
+          registrationId={s.registration_id}
+          audience={s.attendee_type === "parent" ? "parent" : "student"}
+          initial={editValues(s)}
+        >
           <dl>
             {row(c.email, <span className="ltr-iso">{s.email}</span>)}
-            {row("", <span className="text-xs text-ink/60">{d.emailLocked}</span>)}
             {row(d.phone, s.phone ? <span className="ltr-iso">{s.phone}</span> : "—")}
             {s.attendee_type === "parent" ? (
               <>
@@ -97,7 +105,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
             {row(d.marketing, s.marketing_opt_in ? d.yes : d.no)}
             {row(c.registered, formatDateTime(s.registered_at, locale))}
           </dl>
-        </Card>
+        </StudentDetailsCard>
         <Card className="p-5 shadow-brutal-sm">
           <h3 className="mb-2 font-display text-xl font-bold uppercase">{d.ticket}</h3>
           <dl>
@@ -169,6 +177,37 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
           </ul>
         </Card>
       </div>
+
+      <DeleteStudent
+        t={t}
+        registrationId={s.registration_id}
+        name={s.full_name}
+        email={s.email}
+        audience={s.attendee_type === "parent" ? "parent" : "student"}
+        backHref={`/admin/students?day=${day}`}
+      />
     </div>
   );
+}
+
+/** The edit form's starting values (empty strings for unanswered questions). */
+function editValues(s: StudentDetail) {
+  return {
+    email: s.email,
+    fullName: s.full_name,
+    phone: s.phone ?? "",
+    governorate: s.governorate,
+    marketingOptIn: s.marketing_opt_in,
+    schoolName: s.school_name ?? "",
+    schoolYear: s.school_year ?? "",
+    certificateType: s.certificate_type ?? "",
+    relation: s.relation ?? "",
+    childName: s.child_name ?? "",
+    childSchool: s.child_school ?? "",
+    childGrade: s.child_grade ?? "",
+    occupation: s.occupation ?? "",
+    educationLevel: s.education_level ?? "",
+    heardFrom: s.heard_from ?? "",
+    interests: s.interests ?? [],
+  };
 }

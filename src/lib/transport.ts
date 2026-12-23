@@ -8,6 +8,9 @@ export interface PickupPointLabel {
   details_en: string | null;
   details_ar: string | null;
   pickup_time: string | null;
+  /** Map position set by an admin in Buses (null = not on the map yet). */
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export function pointName(p: Pick<PickupPointLabel, "name_en" | "name_ar">, locale: Locale): string {
@@ -16,6 +19,12 @@ export function pointName(p: Pick<PickupPointLabel, "name_en" | "name_ar">, loca
 
 export function pointDetails(p: PickupPointLabel, locale: Locale): string | null {
   return (locale === "ar" ? p.details_ar : p.details_en) || null;
+}
+
+/** Google Maps link to the pickup point, or null when it isn't on the map. */
+export function pointMapUrl(p: Pick<PickupPointLabel, "latitude" | "longitude">): string | null {
+  if (p.latitude == null || p.longitude == null) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}`;
 }
 
 /** "Nasr City · 7:30 am" — name plus pickup time when one is set. */

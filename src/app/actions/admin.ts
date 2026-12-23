@@ -7,7 +7,8 @@ import { isEmailConfigured } from "@/lib/env";
 import { fromCairoLocalInput } from "@/lib/format";
 import { log } from "@/lib/log";
 import { rateLimit } from "@/lib/security/rate-limit";
-import { setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
+import { resetStaffPassword, saveStaffMember, setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
+import { normalizePermissions } from "@/lib/staff-permissions";
 import { authorize } from "@/lib/services/auth";
 import { deleteFaculty, reviewOrder, saveFaculty, savePackagePrices, savePaymentSettings } from "@/lib/services/booking";
 import { processOutbox } from "@/lib/services/email/outbox";
@@ -16,6 +17,14 @@ import { EVENT_CACHE_TAG, EVENT_STATS_CACHE_TAG, getCurrentEvent, getEventForDay
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { deleteTransportPoint, saveTransportPoint, setTransportChoice } from "@/lib/services/transport";
 import {
+  adminParentEditSchema,
+  adminPaymentChoiceSchema,
+  adminStudentEditSchema,
+  bookingSchemaFor,
+  emailSchema,
+  parentBookingSchemaFor,
+  type ParentFieldsData,
+  type ProfileUpdateData,
   adminTransportChoiceSchema,
   eventSettingsSchema,
   facultySchema,
@@ -23,12 +32,28 @@ import {
   packagePricesSchema,
   paymentSettingsSchema,
   roleChangeSchema,
+  staffAccessSchema,
   ticketActionSchema,
   toTransportChoice,
   transportPointSchema,
 } from "@/lib/validation";
 import { z } from "zod";
-import type { TransportActionResult } from "./student";
+import { generatePromoCodes, promoBatchSchema, promoCodesSourceSchema } from "@/lib/promo";
+import {
+  addPromoCodes,
+  createPromoBatch,
+  deletePromoBatch,
+  deletePromoCode,
+  listPromoCodes,
+  setPromoCodeActive,
+  updatePromoBatch,
+  type PromoCodeRow,
+} from "@/lib/services/promo-codes";
+import type { BookActionResult, TransportActionResult } from "./student";
+import { bookFailure } from "@/lib/booking-outcome";
+import { getLocale } from "@/lib/i18n/server";
+import { adminAddAttendee, adminDeleteAttendee, adminUpdateAttendee } from "@/lib/services/admin-students";
+import { getBookingContext } from "@/lib/services/booking-context";
 
 export interface AdminActionState {
   outcome: string | null;
@@ -37,14 +62,19 @@ export interface AdminActionState {
   retryAfterSeconds?: number;
   fieldErrors?: Record<string, string>;
   emailConfigured?: boolean;
+  /** Shown once to the organiser after adding a team member or resetting a password. */
+  tempPassword?: string;
+  email?: string;
+  /** With code_taken: the codes that already exist. */
+  codes?: string[];
 }
 
-async function guard(): Promise<{ adminId: string } | { error: AdminActionState }> {
-  const viewer = await authorize("admin");
+async function guard(role: "admin" | "approver" = "admin"): Promise<{ adminId: string; isAdmin: boolean } | { error: AdminActionState }> {
+  const viewer = await authorize(role);
   if (!viewer) return { error: { outcome: "forbidden" } };
   const limit = await rateLimit("adminAction", viewer.user.id);
   if (!limit.allowed) return { error: { outcome: "rate_limited" } };
-  return { adminId: viewer.user.id };
+  return { adminId: viewer.user.id, isAdmin: viewer.isAdmin };
 }
 
 export async function ticketStatusAction(input: unknown): Promise<AdminActionState> {
@@ -139,6 +169,27 @@ export async function roleAction(input: unknown): Promise<AdminActionState> {
   return { outcome: r.outcome };
 }
 
+/** Add a team member or change what they may do ([] removes them from the team). */
+export async function saveStaffAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = staffAccessSchema.safeParse(input);
+  if (!parsed.success) return { outcome: "invalid", fieldErrors: { email: "invalid_email" } };
+  const r = await saveStaffMember(g.adminId, parsed.data.email, normalizePermissions(parsed.data.permissions));
+  revalidatePath("/admin/staff");
+  return { outcome: r.outcome, tempPassword: r.tempPassword, email: r.email };
+}
+
+/** A new one-time password for a team member, shown once to the organiser. */
+export async function resetStaffPasswordAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ userId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await resetStaffPassword(g.adminId, parsed.data.userId);
+  return { outcome: r.outcome, tempPassword: r.tempPassword, email: r.email };
+}
+
 function firstIssues(issues: { path: PropertyKey[]; message: string }[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of issues) out[String(i.path[0] ?? "form")] ??= i.message;
@@ -189,10 +240,12 @@ export async function adminSetTransportAction(registrationId: string, input: unk
 
 /** Approve / send back / cancel a booking. Approving issues the QR ticket and emails it. */
 export async function reviewOrderAction(input: unknown): Promise<AdminActionState> {
-  const g = await guard();
+  // Payment approvers may approve and send back; cancelling stays with admins.
+  const g = await guard("approver");
   if ("error" in g) return g.error;
   const parsed = orderReviewSchema.safeParse(input);
   if (!parsed.success) return { outcome: "invalid", fieldErrors: firstIssues(parsed.error.issues) };
+  if (parsed.data.action === "cancel" && !g.isAdmin) return { outcome: "forbidden" };
   const r = await reviewOrder(g.adminId, parsed.data.orderId, parsed.data.action, parsed.data.note || null);
   // Approving queues the ticket email(s); sending back queues a "new receipt please" email.
   if (isEmailConfigured() && r.outcome === "updated" && parsed.data.action !== "cancel") {
@@ -245,4 +298,210 @@ export async function deleteFacultyAction(input: unknown): Promise<AdminActionSt
   const r = await deleteFaculty(g.adminId, parsed.data.id);
   revalidatePath("/", "layout");
   return { outcome: r.outcome, count: r.count };
+}
+
+/* ---------------------------------------------------------------------------
+ * School promo codes (admins only)
+ * ------------------------------------------------------------------------- */
+
+function promoExpiry(value: string): string | null | "invalid" {
+  if (!value) return null;
+  return fromCairoLocalInput(value) ?? "invalid";
+}
+
+function promoResult(r: { outcome: string; count?: number; field?: string; codes?: string[] }): AdminActionState {
+  if (r.outcome === "invalid") return { outcome: "invalid", fieldErrors: { [r.field ?? "form"]: "required" } };
+  return { outcome: r.outcome, count: r.count, codes: r.codes };
+}
+
+/** Creates a list of codes (made here, or typed by the organiser). */
+export async function createPromoBatchAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const obj = (typeof input === "object" && input ? input : {}) as { source?: unknown };
+  const batch = promoBatchSchema.safeParse(input);
+  const source = promoCodesSourceSchema.safeParse(obj.source);
+  if (!batch.success || !source.success) {
+    return {
+      outcome: "invalid",
+      fieldErrors: {
+        ...(batch.success ? {} : firstIssues(batch.error.issues)),
+        ...(source.success ? {} : firstIssues(source.error.issues)),
+      },
+    };
+  }
+  const expires = promoExpiry(batch.data.expires_at);
+  if (expires === "invalid") return { outcome: "invalid", fieldErrors: { expires_at: "invalid_date" } };
+  const make = () => (source.data.mode === "generate" ? generatePromoCodes(source.data.count, source.data.prefix) : source.data.codes);
+  let r = await createPromoBatch(g.adminId, batch.data, expires, make());
+  // A generated code that happens to exist already: make a fresh set once.
+  if (r.outcome === "code_taken" && source.data.mode === "generate") r = await createPromoBatch(g.adminId, batch.data, expires, make());
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function updatePromoBatchAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const id = z.object({ id: z.uuid() }).safeParse(input);
+  const batch = promoBatchSchema.safeParse(input);
+  if (!id.success) return { outcome: "bad_request" };
+  if (!batch.success) return { outcome: "invalid", fieldErrors: firstIssues(batch.error.issues) };
+  const expires = promoExpiry(batch.data.expires_at);
+  if (expires === "invalid") return { outcome: "invalid", fieldErrors: { expires_at: "invalid_date" } };
+  const r = await updatePromoBatch(g.adminId, id.data.id, batch.data, expires);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function addPromoCodesAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const obj = (typeof input === "object" && input ? input : {}) as { source?: unknown };
+  const id = z.object({ id: z.uuid() }).safeParse(input);
+  const source = promoCodesSourceSchema.safeParse(obj.source);
+  if (!id.success) return { outcome: "bad_request" };
+  if (!source.success) return { outcome: "invalid", fieldErrors: firstIssues(source.error.issues) };
+  const make = () => (source.data.mode === "generate" ? generatePromoCodes(source.data.count, source.data.prefix) : source.data.codes);
+  let r = await addPromoCodes(g.adminId, id.data.id, make());
+  if (r.outcome === "code_taken" && source.data.mode === "generate") r = await addPromoCodes(g.adminId, id.data.id, make());
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function deletePromoBatchAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await deletePromoBatch(g.adminId, parsed.data.id);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function setPromoCodeActiveAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid(), active: z.boolean() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await setPromoCodeActive(g.adminId, parsed.data.id, parsed.data.active);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+export async function deletePromoCodeAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await deletePromoCode(g.adminId, parsed.data.id);
+  revalidatePath("/admin/promo-codes");
+  return promoResult(r);
+}
+
+/** The codes of one list, for the expanded list on the admin screen. */
+export async function listPromoCodesAction(input: unknown): Promise<PromoCodeRow[] | null> {
+  const viewer = await authorize("admin");
+  if (!viewer) return null;
+  const parsed = z.object({ id: z.uuid() }).safeParse(input);
+  if (!parsed.success) return null;
+  return listPromoCodes(parsed.data.id);
+}
+
+/* ---------------------------------------------------------------------------
+ * Students and parents: add, edit, delete (full admins only)
+ * ------------------------------------------------------------------------- */
+
+export type AdminAddResult = BookActionResult & { registrationId?: string | null };
+
+/**
+ * An admin adds a student or parent by hand. Same checks as the public form
+ * (window, capacity, buses, faculties, price). `payment` "paid" issues the
+ * ticket right away; "later" sends the usual InstaPay payment email.
+ */
+export async function adminAddAttendeeAction(audience: unknown, input: unknown): Promise<AdminAddResult> {
+  const g = await guard();
+  if ("error" in g) return { ok: false, formError: g.error.outcome === "rate_limited" ? "rate_limited" : "auth" };
+  const who = audience === "parent" ? "parent" : "student";
+  const raw = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const { options } = await getBookingContext(null);
+  const schema = who === "parent" ? parentBookingSchemaFor(options) : bookingSchemaFor(options);
+  const parsed = schema.safeParse(raw);
+  const email = emailSchema.safeParse(raw.email ?? "");
+  if (!parsed.success || !email.success) {
+    const fieldErrors = parsed.success ? {} : firstIssues(parsed.error.issues);
+    if (fieldErrors.wantSummit && who === "parent") return { ok: false, formError: "closed", day: "summit" };
+    if (!email.success) fieldErrors.email = raw.email ? "invalid_email" : "required";
+    return { ok: false, fieldErrors };
+  }
+  const paid = adminPaymentChoiceSchema.parse(raw.payment) === "paid";
+  const r = await adminAddAttendee(g.adminId, who, email.data, parsed.data, paid, await getLocale());
+  switch (r.outcome) {
+    case "booked":
+      if (isEmailConfigured()) {
+        after(async () => {
+          await processOutbox(5).catch((err) => log.error("outbox.inline_failed", { error: String(err) }));
+        });
+      }
+      updateTag(EVENT_STATS_CACHE_TAG);
+      revalidatePath("/admin", "layout");
+      return { ok: true, orderStatus: r.orderStatus, signedIn: false, email: r.email, registrationId: r.registrationId };
+    case "email_registered":
+      return { ok: false, formError: "email_registered", email: r.email, registrationId: r.registrationId };
+    case "staff_account":
+      return { ok: false, fieldErrors: { email: "staff_account" } };
+    case "account_failed":
+      return { ok: false, formError: "failed" };
+    default:
+      return bookFailure(r.result);
+  }
+}
+
+export type AdminEditResult =
+  | { ok: true; emailChanged: boolean; ticketEmailQueued: boolean }
+  | { ok: false; fieldErrors?: Record<string, string>; formError?: string };
+
+/** An admin edits a student's or parent's details (bound to the registration id). */
+export async function adminUpdateAttendeeAction(registrationId: string, audience: unknown, input: unknown): Promise<AdminEditResult> {
+  const g = await guard();
+  if ("error" in g) return { ok: false, formError: g.error.outcome ?? "forbidden" };
+  if (!z.uuid().safeParse(registrationId).success) return { ok: false, formError: "bad_request" };
+  const parsed = audience === "parent" ? adminParentEditSchema.safeParse(input) : adminStudentEditSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: firstIssues(parsed.error.issues) };
+  const { email, ...fields } = parsed.data;
+  const r = await adminUpdateAttendee(
+    g.adminId,
+    registrationId,
+    audience === "parent"
+      ? { email, audience: "parent", fields: fields as ParentFieldsData }
+      : { email, audience: "student", fields: fields as ProfileUpdateData },
+  );
+  if (r.outcome === "updated") {
+    if (r.ticketEmailQueued && isEmailConfigured()) {
+      after(async () => {
+        await processOutbox(5).catch((err) => log.error("outbox.inline_failed", { error: String(err) }));
+      });
+    }
+    revalidatePath("/admin", "layout");
+    return { ok: true, emailChanged: r.emailChanged, ticketEmailQueued: r.ticketEmailQueued };
+  }
+  if (r.outcome === "email_taken") return { ok: false, fieldErrors: { email: "email_taken" } };
+  if (r.outcome === "staff_account") return { ok: false, fieldErrors: { email: "staff_email_locked" } };
+  if (r.outcome === "grade_locked") return { ok: false, fieldErrors: { schoolYear: "grade_locked" } };
+  return { ok: false, formError: r.outcome };
+}
+
+/** Deletes a student or parent with every booking, payment and receipt. */
+export async function adminDeleteAttendeeAction(input: unknown): Promise<AdminActionState> {
+  const g = await guard();
+  if ("error" in g) return g.error;
+  const parsed = z.object({ registrationId: z.uuid() }).safeParse(input);
+  if (!parsed.success) return { outcome: "bad_request" };
+  const r = await adminDeleteAttendee(g.adminId, parsed.data.registrationId);
+  if (r.outcome === "deleted") {
+    updateTag(EVENT_STATS_CACHE_TAG);
+    revalidatePath("/admin", "layout");
+    return { outcome: "deleted_student", email: r.email };
+  }
+  return { outcome: r.outcome === "staff_account" ? "staff_account" : r.outcome };
 }

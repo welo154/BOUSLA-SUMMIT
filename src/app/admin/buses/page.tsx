@@ -6,9 +6,11 @@ import { getI18n } from "@/lib/i18n/server";
 import { resolveAdminDay } from "@/lib/services/admin-day";
 import { busSchemaReady, getBusBoard, listCheckpoints } from "@/lib/services/buses";
 import { getTransportSummary } from "@/lib/services/transport";
+import { requireAdminPage } from "@/lib/services/auth";
 
 /** Live bus tracking: the map of the day's buses, then bus/route/moderator setup. */
 export default async function BusesPage(props: PageProps<"/admin/buses">) {
+  await requireAdminPage();
   const { locale, t } = await getI18n();
   const sel = await resolveAdminDay((await props.searchParams).day);
   const event = sel?.event;

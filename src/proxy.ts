@@ -56,7 +56,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Skip static assets, images, the cron/worker endpoint and the bus tracker endpoint.
-    "/((?!_next/static|_next/image|favicon.ico|sw.js|brand/|api/cron|api/track|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?|ttf|otf)$).*)",
+    // Skip static assets, images, the cron/worker endpoint, the bus tracker endpoint and the public attendee count.
+    "/((?!_next/static|_next/image|favicon.ico|sw.js|brand/|api/cron|api/track|api/attendees|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?|ttf|otf)$).*)",
   ],
 };

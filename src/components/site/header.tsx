@@ -11,7 +11,14 @@ import { LanguageSwitch } from "./language-switch";
 import { MobileMenu } from "./mobile-menu";
 import { MobileTabBar } from "./mobile-tabbar";
 
-export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | "plain" }) {
+export async function SiteHeader({
+  variant = "poster",
+  tabBar = true,
+}: {
+  variant?: "poster" | "plain";
+  /** The phone tab bar. Off on pages with their own bottom action bar (the scanner). */
+  tabBar?: boolean;
+}) {
   const { locale, t } = await getI18n();
   const viewer = await getViewer().catch(() => null);
 
@@ -30,6 +37,8 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
         ...(viewer.isBusModerator ? [{ href: "/staff/bus", label: t.common.myBus }] : []),
         ...(viewer.isStaff ? [{ href: "/staff/scan", label: t.common.scanner }] : []),
         ...(viewer.isAdmin ? [{ href: "/admin", label: t.common.admin }] : []),
+        ...(!viewer.isAdmin && viewer.isApprover ? [{ href: "/admin/payments", label: t.common.payments }] : []),
+        ...(!viewer.isAdmin && viewer.isTeam ? [{ href: "/staff/account", label: t.common.myAccount }] : []),
       ]
     : [];
 
@@ -114,17 +123,19 @@ export async function SiteHeader({ variant = "poster" }: { variant?: "poster" | 
           />
         </div>
       </div>
-      <MobileTabBar
-        ticketHref={viewer ? "/dashboard" : "/register"}
-        labels={{
-          tabBar: t.nav.tabBar,
-          home: t.nav.home,
-          programme: t.nav.programme,
-          venue: t.nav.venue,
-          ticket: viewer ? t.nav.myTicket : t.nav.getTicket,
-          menu: t.nav.menu,
-        }}
-      />
+      {tabBar ? (
+        <MobileTabBar
+          ticketHref={viewer ? "/dashboard" : "/register"}
+          labels={{
+            tabBar: t.nav.tabBar,
+            home: t.nav.home,
+            programme: t.nav.programme,
+            venue: t.nav.venue,
+            ticket: viewer ? t.nav.myTicket : t.nav.getTicket,
+            menu: t.nav.menu,
+          }}
+        />
+      ) : null}
       <div aria-hidden className="scroll-progress absolute inset-x-0 -bottom-[3px] h-[3px] bg-amber" />
     </header>
   );

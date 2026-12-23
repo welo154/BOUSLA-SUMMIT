@@ -27,8 +27,6 @@ export async function SiteFooter() {
           <p className="mt-4 font-display text-2xl uppercase tracking-wide">{t.common.tagline}</p>
           <p className="mt-4 text-sm text-blush/90">
             {fmt(t.footer.poweredBy, { name: organisers.poweredBy[locale] })}
-            <br />
-            {fmt(t.footer.sponsoredBy, { name: organisers.sponsor[locale] })}
           </p>
           <p className="mt-3 max-w-md text-sm text-blush/80">{t.footer.privacy}</p>
         </div>

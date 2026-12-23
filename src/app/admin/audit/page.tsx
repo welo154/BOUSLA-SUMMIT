@@ -2,8 +2,10 @@ import { Card } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
 import { listAudit } from "@/lib/services/admin";
+import { requireAdminPage } from "@/lib/services/auth";
 
 export default async function AuditPage() {
+  await requireAdminPage();
   const { locale, t } = await getI18n();
   const rows = await listAudit(200);
   const a = t.admin.auditPage;

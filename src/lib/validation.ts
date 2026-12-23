@@ -14,6 +14,7 @@ import {
   TICKET_STATUSES,
   workshopAllows,
 } from "./constants";
+import { promoCodeInputSchema } from "./promo";
 
 /**
  * Shared schemas. Used client-side for friendly inline validation and
@@ -189,6 +190,8 @@ export function bookingSchemaFor(o: BookingOptions) {
       workshopBus: yesNo.optional().catch(undefined),
       workshopPointId: optionalUuid("transport_point_required"),
       facultyId: optionalUuid("faculty_required"),
+      /** School promo code (optional). */
+      promoCode: promoCodeInputSchema,
       // Read again here (validated above) so the grade/workshop check runs on the first submit.
       schoolYear: z.string().optional().catch(undefined),
     })
@@ -428,8 +431,14 @@ export const ticketActionSchema = z.object({
 
 export const roleChangeSchema = z.object({
   email: emailSchema,
-  role: z.enum(["staff", "admin"]),
+  role: z.enum(["staff", "admin", "approver"]),
   grant: z.boolean(),
+});
+
+/** A team member's whole set of permissions ([] removes them from the team). */
+export const staffAccessSchema = z.object({
+  email: emailSchema,
+  permissions: z.array(z.enum(["staff", "approver", "admin"])).max(3),
 });
 
 /* ---------------------------------------------------------------------------
@@ -476,3 +485,15 @@ export const busFinishSchema = z.object({ busId: z.uuid(), finished: z.boolean()
 export const pointLocationSchema = z
   .object({ pointId: z.uuid(), lat: latSchema.nullable(), lng: lngSchema.nullable() })
   .refine((v) => (v.lat === null) === (v.lng === null), "invalid");
+
+/* ---------------------------------------------------------------------------
+ * Admin: students and parents managed by hand
+ * ------------------------------------------------------------------------- */
+
+/** An admin edits a student's details, email included. */
+export const adminStudentEditSchema = profileUpdateSchema.extend({ email: emailSchema });
+/** An admin edits a parent's details, email included. */
+export const adminParentEditSchema = parentFieldsSchema.extend({ email: emailSchema });
+
+/** Adding someone by hand: "paid" issues the ticket now, "later" sends the InstaPay payment email. */
+export const adminPaymentChoiceSchema = z.enum(["paid", "later"]).catch("paid");

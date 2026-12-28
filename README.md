@@ -249,6 +249,8 @@ Security headers (CSP, HSTS, `Permissions-Policy: camera=(self)`, `X-Frame-Optio
 
 ## Testing
 
+GitHub runs all of these on every pull request (`.github/workflows/tests.yml`).
+
 ```bash
 npm run lint
 ```

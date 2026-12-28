@@ -8,6 +8,7 @@ import { redact } from "@/lib/log";
 import { ilikeOrFilter } from "@/lib/services/admin";
 import { computeRegistrationState } from "@/lib/services/events";
 import { safeNextPath } from "@/lib/security/request";
+import { cn } from "@/lib/utils";
 
 describe("CSV export", () => {
   it("neutralises spreadsheet formulas", () => {
@@ -116,5 +117,12 @@ describe("admin search filter", () => {
   it("quotes values and strips PostgREST/LIKE metacharacters", () => {
     expect(ilikeOrFilter(["full_name", "email"], 'Mo"na%_*\\')).toBe('full_name.ilike."%Mo na%",email.ilike."%Mo na%"');
     expect(ilikeOrFilter(["a"], "x),or(id.eq.1")).toBe('a.ilike."%x),or(id.eq.1%"');
+  });
+});
+
+describe("cn", () => {
+  it("keeps the brand font sizes next to a text colour, and lets a later size win", () => {
+    expect(cn("text-mega text-blush")).toBe("text-mega text-blush");
+    expect(cn("text-giant text-ink", "text-lg")).toBe("text-ink text-lg");
   });
 });

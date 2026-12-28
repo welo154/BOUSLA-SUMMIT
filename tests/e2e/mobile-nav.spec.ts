@@ -67,3 +67,22 @@ test.describe("mobile tab bar", () => {
     expect(overflow).toBeLessThanOrEqual(0);
   });
 });
+
+// The space Safari leaves on an iPhone 14, with its own bars showing.
+for (const locale of ["en", "ar"]) {
+  test(`the phone hero shows a big title and the booking button without scrolling (${locale})`, async ({ page, context }) => {
+    await context.addCookies([{ name: "bousla_locale", value: locale, domain: "localhost", path: "/" }]);
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("lang", locale);
+    const title = page.locator("#hero-title");
+    await expect(title).toBeVisible();
+    const { size, height } = await title.evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), height: el.getBoundingClientRect().height }));
+    expect(size).toBeGreaterThanOrEqual(40);
+    expect(height).toBeLessThan(size * 2.5); // two lines, one per phrase
+    // Room under the button for the second button and the seat numbers. Polled: it fades up into place.
+    const button = page.locator("section[aria-labelledby=hero-title] a").first();
+    const bar = (await page.locator(".mobile-tabbar").boundingBox())!;
+    await expect.poll(async () => { const b = (await button.boundingBox())!; return bar.y - b.y - b.height; }).toBeGreaterThan(180);
+  });
+}

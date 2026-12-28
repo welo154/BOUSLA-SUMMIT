@@ -73,7 +73,7 @@ export default async function AdminStudentsPreviewPage(props: PageProps<"/dev/ad
 
   const days: BookingDay[] = [
     { day: "workshop", title: t.days.workshop, dateText: ar ? "السبت 30 يناير" : "Sat 30 Jan", venueText: "University of Hertfordshire", bookable: true, unavailable: null, points: SAMPLE_POINTS },
-    { day: "summit", title: t.days.summit, dateText: ar ? "الجمعة 5 فبراير" : "Fri 5 Feb", venueText: "Seven Pillars International School", bookable: true, unavailable: null, points: SAMPLE_POINTS },
+    { day: "summit", title: t.days.summit, dateText: ar ? "الجمعة 5 فبراير" : "Fri 5 Feb", venueText: t.common.tba, bookable: true, unavailable: null, points: SAMPLE_POINTS },
   ];
   const a = t.admin.add;
   return (

@@ -7,8 +7,8 @@
  */
 /**
  * Shown only when the backend is not configured (e.g. local preview).
- * Mirrors the seeded event row: Friday 5 Feb 2027, 12:00–10:00 PM at Seven
- * Pillars International School. Once Supabase is configured, the database
+ * Mirrors the seeded event row: Friday 5 Feb 2027, 12:00–10:00 PM with
+ * no venue announced yet. Once Supabase is configured, the database
  * row (editable in /admin/settings) is used instead.
  */
 export const fallbackEvent = {
@@ -17,10 +17,10 @@ export const fallbackEvent = {
   starts_at: "2027-02-05T10:00:00.000Z", // 5 Feb 2027, 12:00 PM Africa/Cairo
   ends_at: "2027-02-05T20:00:00.000Z", // 10:00 PM Africa/Cairo
   time_confirmed: true,
-  venue_name_en: "Seven Pillars International School",
-  venue_name_ar: "مدرسة سفن بيلارز الدولية",
-  venue_address_en: "New Administrative Capital, Egypt",
-  venue_address_ar: "العاصمة الإدارية الجديدة، مصر",
+  venue_name_en: null,
+  venue_name_ar: null,
+  venue_address_en: null,
+  venue_address_ar: null,
   map_url: null,
   contact_email: null,
   contact_phone: null,
@@ -122,7 +122,8 @@ export interface ProgrammeDay {
   label: Bilingual;
   /** ISO date (Cairo) used for localised formatting. */
   date: string;
-  venue: Bilingual;
+  /** Null = the venue saved in /admin/settings ("To be announced" while empty). */
+  venue: Bilingual | null;
   title: Bilingual;
   body: Bilingual;
   /** Used until the live event row has a confirmed time; null = not announced. */
@@ -145,7 +146,7 @@ export const programmeDays: ProgrammeDay[] = [
   {
     label: { en: "Day 02", ar: "اليوم الثاني" },
     date: "2027-02-05T10:00:00.000Z",
-    venue: { en: "Seven Pillars International School", ar: "مدرسة سفن بيلارز الدولية" },
+    venue: null,
     title: { en: "The Bousla Summit", ar: "قمة بوصلة" },
     body: {
       en: "The main event, bringing together students, universities, professionals, speakers and interactive experiences.",

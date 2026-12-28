@@ -1,24 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { renderTicketEmail } from "@/lib/services/email/templates";
-import { venueDirectionsUrl, venueEmbedUrl, venueLocation, venueMapUrl } from "@/lib/venue";
+import { eventVenue, venuePosition } from "@/lib/venue";
 
-describe("venue location", () => {
-  it("points directions at the school's coordinates", () => {
-    const url = new URL(venueDirectionsUrl());
-    expect(url.hostname).toBe("www.google.com");
-    expect(url.searchParams.get("api")).toBe("1");
-    expect(url.searchParams.get("destination")).toBe(`${venueLocation.lat},${venueLocation.lng}`);
+const none = { venue_name_en: null, venue_name_ar: null, venue_address_en: null, venue_address_ar: null, map_url: null };
+const hall = { ...none, venue_name_en: "New Hall", venue_name_ar: "القاعة الجديدة", venue_address_en: "1 Nile St, Cairo", venue_address_ar: "١ شارع النيل" };
+
+describe("event venue", () => {
+  it("is null until the venue has a name, even with a leftover address or map link", () => {
+    expect(eventVenue(none, "en")).toBeNull();
+    const leftover = { ...hall, venue_name_en: null, venue_name_ar: "", map_url: "https://www.google.com/maps?q=30.1,31.4" };
+    expect(eventVenue(leftover, "ar")).toBeNull();
+    expect(venuePosition(leftover)).toBeNull();
   });
 
-  it("uses the organiser's map link when set, else the school's place page", () => {
-    expect(venueMapUrl(null)).toBe(`https://www.google.com/maps?cid=${venueLocation.cid}`);
-    expect(venueMapUrl("https://maps.app.goo.gl/abc")).toBe("https://maps.app.goo.gl/abc");
+  it("builds map, directions and embed from the saved name and address", () => {
+    const v = eventVenue(hall, "ar")!;
+    expect(v.name).toBe("القاعة الجديدة");
+    expect(new URL(v.directionsUrl).searchParams.get("destination")).toBe("New Hall, 1 Nile St, Cairo");
+    expect(new URL(v.mapUrl).searchParams.get("query")).toBe("New Hall, 1 Nile St, Cairo");
+    expect(new URL(v.embedUrl).searchParams.get("hl")).toBe("ar");
+    expect(new URL(v.embedUrl).searchParams.get("output")).toBe("embed");
   });
 
-  it("embeds the map in the page language", () => {
-    const ar = new URL(venueEmbedUrl("ar"));
-    expect(ar.searchParams.get("hl")).toBe("ar");
-    expect(ar.searchParams.get("output")).toBe("embed");
+  it("prefers the organiser's map link and its exact position", () => {
+    const map_url = "https://www.google.com/maps?q=30.1,31.4";
+    const v = eventVenue({ ...hall, map_url }, "en")!;
+    expect(v.mapUrl).toBe(map_url);
+    expect(new URL(v.directionsUrl).searchParams.get("destination")).toBe("30.1,31.4");
+    expect(venuePosition({ ...hall, map_url })).toEqual({ lat: 30.1, lng: 31.4, name_en: "New Hall", name_ar: "القاعة الجديدة" });
+  });
+
+  it("falls back to the other language when only one name is saved", () => {
+    expect(eventVenue({ ...none, venue_name_en: "New Hall" }, "ar")?.name).toBe("New Hall");
   });
 
   it("adds a directions link to the ticket email in both languages", () => {
@@ -28,16 +41,22 @@ describe("venue location", () => {
       reference: "BSL-7KQ4-M2XD",
       eventTitle: "Bousla Summit",
       dateText: null,
-      venueText: "Seven Pillars International School",
+      venueText: "New Hall",
       dashboardUrl: "https://bousla.example/sign-in",
-      directionsUrl: venueDirectionsUrl(),
+      directionsUrl: eventVenue(hall, "en")!.directionsUrl,
     };
     const en = renderTicketEmail({ ...base, locale: "en" });
     expect(en.html).toContain("Get directions on Google Maps");
-    expect(en.html).toContain("destination=30.0265343,31.6816084");
-    expect(en.text).toContain(`Get directions on Google Maps: ${venueDirectionsUrl()}`);
+    expect(en.html).toContain("destination=New%20Hall");
+    expect(en.text).toContain(`Get directions on Google Maps: ${base.directionsUrl}`);
     const ar = renderTicketEmail({ ...base, locale: "ar" });
     expect(ar.html).toContain("الاتجاهات على خرائط جوجل");
     expect(renderTicketEmail({ ...base, locale: "en", directionsUrl: null }).html).not.toContain("Get directions");
+  });
+
+  it("emails say the venue is to be announced when it is empty", () => {
+    const base = { kind: "registration_confirmation" as const, name: "Mona", reference: "BSL-7KQ4-M2XD", eventTitle: "Bousla Summit", dateText: null, venueText: null, dashboardUrl: "https://bousla.example/sign-in", directionsUrl: null };
+    expect(renderTicketEmail({ ...base, locale: "en" }).text).toMatch(/Venue: To be announced/i);
+    expect(renderTicketEmail({ ...base, locale: "ar" }).text).toContain("المكان: ");
   });
 });

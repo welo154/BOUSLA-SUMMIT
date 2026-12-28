@@ -1,11 +1,10 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { BusBoard, BusStopView, BusView } from "@/lib/bus-tracking";
-import type { Day } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import type { BusInput } from "@/lib/validation";
-import { venueLocation } from "@/lib/venue";
+import { venuePosition, type VenueFields } from "@/lib/venue";
 import { resolveUserEmails } from "./admin";
 import { getTransportSummary } from "./transport";
 
@@ -141,16 +140,9 @@ async function loadStops(busIds: string[]): Promise<StopRow[]> {
   return (data ?? []) as unknown as StopRow[];
 }
 
-/** Where a day's buses go: the summit venue is known; the workshop's isn't mapped yet. */
-function destinationFor(day: Day): BusBoard["destination"] {
-  if (day === "summit") {
-    return { lat: venueLocation.lat, lng: venueLocation.lng, name_en: "Seven Pillars International School", name_ar: "مدرسة سفن بيلارز الدولية" };
-  }
-  return null;
-}
-
 /** Everything the admin live map shows for one day. Caller must be an admin. */
-export async function getBusBoard(eventId: string, day: Day): Promise<BusBoard> {
+export async function getBusBoard(event: VenueFields & { id: string }): Promise<BusBoard> {
+  const eventId = event.id;
   const db = adminClient();
   const { data, error } = await db.from("buses").select(BUS_COLUMNS).eq("event_id", eventId).order("sort_order").order("name");
   if (error) throw new Error(`Could not load buses: ${error.message}`);
@@ -175,7 +167,7 @@ export async function getBusBoard(eventId: string, day: Day): Promise<BusBoard> 
   const trailRows = (pings.data ?? []) as { bus_id: string; lat: number; lng: number }[];
   return {
     generatedAt: new Date().toISOString(),
-    destination: destinationFor(day),
+    destination: venuePosition(event),
     buses: buses.map((b) =>
       toView(
         b,

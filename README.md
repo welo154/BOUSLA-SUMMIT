@@ -58,7 +58,7 @@ tests/ unit/ db/ e2e/
 
 The reference site (byf.obmeducation.com) could not be reached from the build environment, so the design follows the principles in the brief (oversized type, outlined cards, offset shadows, ticket perforations, sticker accents, dot texture) in Bousla's own palette. No BYF content, imagery or wording is used.
 
-**Event content.** The date (Friday 5 Feb 2027) and venue (Seven Pillars International School) come from the supplied poster. The seed migration stores them with `time_confirmed = false` (the site shows only the date), **capacity 0** and **registration closed** until an admin configures the event. The "7 zones", speakers and instructors highlights come from the supplied artwork; edit them in `src/content/site.ts`. The speakers section is hidden until confirmed people are added.
+**Event content.** The date (Friday 5 Feb 2027) comes from the supplied poster. The summit venue is **to be announced**: while the venue name is empty in **/admin/settings**, the site, tickets and emails say so and show no map or directions. Saving a name, address and Google Maps link there brings them all back, with no code change. The seed migration stores the event with `time_confirmed = false` (the site shows only the date), **capacity 0** and **registration closed** until an admin configures the event. The "7 zones", speakers and instructors highlights come from the supplied artwork; edit them in `src/content/site.ts`. The speakers section is hidden until confirmed people are added.
 
 ---
 
@@ -109,6 +109,7 @@ See `.env.example`. Server-only values (`SUPABASE_SECRET_KEY`, `TICKET_ENCRYPTIO
    - **Already set up before the InstaPay link (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-instapay-link.sql`. It adds the "Pay with InstaPay" link and saves the organisers' InstaPay details. Safe before or after deploying.
    - **Already have live bus tracking but not the tracker app?** Run `supabase/upgrade-2026-12-13-tracker-app.sql` right before deploying that version.
    - **Email retries every 5 minutes (19 Dec 2026):** fill in the site URL and `CRON_SECRET` at the top of `supabase/upgrade-2026-12-19-email-retry-schedule.sql` and run it. Vercel Hobby only allows a daily cron, so this schedules the email worker from Supabase (pg_cron + pg_net) instead.
+   - **Summit venue removed (28 Dec 2026):** run `supabase/upgrade-2026-12-28-summit-venue-tba.sql` to clear Seven Pillars from the event. Safe before or after deploying.
    - **Already set up before live bus tracking (13 Dec 2026)?** Run `supabase/upgrade-2026-12-13-bus-tracking.sql` in the SQL Editor right before deploying that version. It adds buses, their moderators and routes, the location trail and checkpoint map positions.
 3. **Auth → Providers → Email**: enabled, "Confirm email" on. Disable password sign-ups if you only want links/codes.
 4. **Auth → URL Configuration**: Site URL = `NEXT_PUBLIC_SITE_URL`. Add `https://<your-domain>/auth/callback` (and preview URLs) to Redirect URLs.

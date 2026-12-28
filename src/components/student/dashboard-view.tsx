@@ -1,9 +1,8 @@
 import { CheckCircle2, ExternalLink, Info, MapPin, Navigation, ScanLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import type { Locale, TicketStatus } from "@/lib/constants";
+import type { TicketStatus } from "@/lib/constants";
 import type { Dictionary } from "@/lib/i18n";
-import { venueDirectionsUrl, venueLocation, venueMapUrl } from "@/lib/venue";
 import { TicketActions, type TicketImageData } from "./ticket-actions";
 import { TicketCard, type TicketDayRow } from "./ticket-card";
 
@@ -13,14 +12,13 @@ export interface DashboardPlace {
   title: string;
   venueText: string;
   address: string | null;
-  mapUrl: string;
-  directionsUrl: string;
+  /** Null while the venue is not announced. */
+  links: { map: string; directions: string } | null;
 }
 
 /** Presentational dashboard body shared by /dashboard and the dev preview. */
 export function DashboardTicketSection({
   t,
-  locale,
   holderName,
   reference,
   status,
@@ -32,14 +30,12 @@ export function DashboardTicketSection({
   canResend,
   transportText = null,
   transportPanel = null,
-  mapUrl = null,
   days = null,
   sideTop = null,
-  places = null,
+  places,
   parentOf = null,
 }: {
   t: Dictionary;
-  locale: Locale;
   holderName: string;
   reference: string;
   status: TicketStatus;
@@ -52,27 +48,15 @@ export function DashboardTicketSection({
   transportText?: string | null;
   /** Optional "change transport" card shown in the side column. */
   transportPanel?: React.ReactNode;
-  /** Organiser-set Google Maps link (admin settings); falls back to the school's place page. */
-  mapUrl?: string | null;
   /** Per-day rows on a ticket that covers more than one day. */
   days?: TicketDayRow[] | null;
   /** Shown first in the side column (payment panel, add-a-day…). */
   sideTop?: React.ReactNode;
-  /** Venues per booked day; defaults to the summit venue. */
-  places?: DashboardPlace[] | null;
+  /** Venues per booked day. */
+  places: DashboardPlace[];
   /** Parent tickets: "Parent of …". */
   parentOf?: string | null;
 }) {
-  const venues: DashboardPlace[] = places ?? [
-    {
-      key: "summit",
-      title: venueText,
-      venueText,
-      address: venueLocation.fullAddress[locale],
-      mapUrl: venueMapUrl(mapUrl),
-      directionsUrl: venueDirectionsUrl(),
-    },
-  ];
   const image: TicketImageData | null = qr
     ? {
         pngDataUrl: qr.pngDataUrl,
@@ -131,28 +115,30 @@ export function DashboardTicketSection({
             <MapPin aria-hidden className="size-6" />
             {t.venue.gettingThere}
           </h2>
-          <p className="mt-2 text-ink/80">{t.venue.gettingThereBody}</p>
-          {venues.map((v) => (
+          {places.some((v) => v.links) ? <p className="mt-2 text-ink/80">{t.venue.gettingThereBody}</p> : null}
+          {places.map((v) => (
             <div key={v.key} className="mt-4" data-testid={`venue-${v.key}`}>
-              {venues.length > 1 ? <p className="font-display text-lg font-bold uppercase">{v.title}</p> : null}
+              {places.length > 1 ? <p className="font-display text-lg font-bold uppercase">{v.title}</p> : null}
               <p className="mt-1 rounded-xl border-2 border-dashed border-ink bg-blush-50 p-3 text-sm">
                 <span className="block font-semibold">{v.venueText}</span>
                 {v.address ? <span className="block">{v.address}</span> : null}
               </p>
-              <div className="mt-3 flex flex-wrap gap-3">
-                <Button asChild variant="sunset" size="sm">
-                  <a href={v.directionsUrl} target="_blank" rel="noopener noreferrer">
-                    <Navigation aria-hidden />
-                    {t.venue.directions}
-                  </a>
-                </Button>
-                <Button asChild variant="outline" size="sm">
-                  <a href={v.mapUrl} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink aria-hidden />
-                    {t.venue.openMap}
-                  </a>
-                </Button>
-              </div>
+              {v.links ? (
+                <div className="mt-3 flex flex-wrap gap-3">
+                  <Button asChild variant="sunset" size="sm">
+                    <a href={v.links.directions} target="_blank" rel="noopener noreferrer">
+                      <Navigation aria-hidden />
+                      {t.venue.directions}
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={v.links.map} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink aria-hidden />
+                      {t.venue.openMap}
+                    </a>
+                  </Button>
+                </div>
+              ) : null}
             </div>
           ))}
         </Card>

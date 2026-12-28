@@ -60,7 +60,7 @@ export function WorkshopSeatCounter({
       <div className="flex items-center justify-between gap-3">
         <p className="font-display text-sm font-bold uppercase tracking-wide">{s.title}</p>
         <span className="inline-flex items-center gap-1.5 rounded bg-ink px-2 py-0.5 text-xs font-bold uppercase text-white">
-          <span aria-hidden className="size-2 rounded-full bg-amber motion-safe:animate-pulse" />
+          <span aria-hidden className="size-2 rounded-full bg-amber motion-desk:animate-pulse" />
           {s.live}
         </span>
       </div>

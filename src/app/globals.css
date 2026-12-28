@@ -1,6 +1,16 @@
 @import "tailwindcss";
 
 /*
+ * Decorative motion that never ends, follows the scroll, or hides content
+ * until it scrolls in runs only on computers (mouse or trackpad). On iPhones
+ * it kept the CPU and graphics busy the whole visit, until iOS closed the page
+ * ("A problem repeatedly occurred"). Use `motion-desk:` for such decoration;
+ * tests/e2e/phone-stability.spec.ts fails if it reaches phones.
+ * Keep the query in step with DESK_MOTION in motion-provider.tsx.
+ */
+@custom-variant motion-desk (@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine));
+
+/*
  * Bousla design tokens
  * Colours sampled from the supplied Bousla poster and speaker cards
  * (docs/brand). Fonts: Oswald (Latin) + KO Banzeen (Arabic), loaded locally
@@ -201,6 +211,7 @@
    Motion system
    - Load choreography (.anim-*), scroll reveals ([data-reveal] + .is-in, set
      by <MotionProvider>), hover/press micro-interactions, parallax (--sy).
+   - Endless, scroll-driven and reveal motion is for computers only (motion-desk).
    - Hidden-before-reveal states apply only when html.motion-ready is set by
      JS AND the user hasn't asked for reduced motion, so content is always
      visible without JS or with reduced motion.
@@ -292,15 +303,69 @@
     animation: check-bounce 0.6s var(--ease-spring) 0.1s both;
   }
 
-  /* Stickers: pop in, then float forever; wiggle on hover of their group. */
+  /* Stickers: pop in (and float on computers, below); wiggle on hover of their group. */
   .sticker-float {
-    animation:
-      sticker-pop 0.7s var(--ease-spring) var(--pd, 0ms) both,
-      float 6s ease-in-out calc(var(--pd, 0ms) + 0.7s) infinite;
+    animation: sticker-pop 0.7s var(--ease-spring) var(--pd, 0ms) both;
   }
   .group:hover .sticker-wiggle,
   .sticker-wiggle:hover {
     animation: wiggle 0.7s var(--ease-spring);
+  }
+
+  /* --- Micro-interactions ------------------------------------------------- */
+  .card-hover {
+    transition:
+      translate 0.3s var(--ease-spring),
+      box-shadow 0.3s var(--ease-spring);
+  }
+  .card-hover:hover {
+    translate: calc(var(--dir) * -4px) -4px;
+    box-shadow: calc(var(--dir) * 10px) 10px 0 0 var(--color-ink);
+  }
+  .link-underline {
+    background: linear-gradient(currentColor, currentColor) no-repeat;
+    background-size: 0% 3px;
+    background-position: var(--underline-from, left) 92%;
+    transition: background-size 0.35s var(--ease-out);
+  }
+  [dir="rtl"] .link-underline {
+    --underline-from: right;
+  }
+  .link-underline:hover,
+  .link-underline[aria-current="page"] {
+    background-size: 100% 3px;
+  }
+  .marquee:hover .animate-marquee {
+    animation-play-state: paused;
+  }
+  .scan-line {
+    animation: scan-line 2.2s ease-in-out infinite;
+  }
+
+  /* FAQ: smooth open/close where supported (progressive enhancement). */
+  @supports (interpolate-size: allow-keywords) {
+    :root {
+      interpolate-size: allow-keywords;
+    }
+    details.faq::details-content {
+      block-size: 0;
+      overflow: hidden;
+      transition:
+        block-size 0.4s var(--ease-out),
+        content-visibility 0.4s allow-discrete;
+    }
+    details.faq[open]::details-content {
+      block-size: auto;
+    }
+  }
+}
+
+/* --- Computers only: endless, scroll-driven and reveal motion ------------- */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .sticker-float {
+    animation:
+      sticker-pop 0.7s var(--ease-spring) var(--pd, 0ms) both,
+      float 6s ease-in-out calc(var(--pd, 0ms) + 0.7s) infinite;
   }
 
   /* Parallax: elements opt in with --px (scroll factor). Uses the independent
@@ -339,32 +404,6 @@
     animation: stamp 0.7s var(--ease-spring) var(--sd, 350ms) both;
   }
 
-  /* --- Micro-interactions ------------------------------------------------- */
-  .card-hover {
-    transition:
-      translate 0.3s var(--ease-spring),
-      box-shadow 0.3s var(--ease-spring);
-  }
-  .card-hover:hover {
-    translate: calc(var(--dir) * -4px) -4px;
-    box-shadow: calc(var(--dir) * 10px) 10px 0 0 var(--color-ink);
-  }
-  .link-underline {
-    background: linear-gradient(currentColor, currentColor) no-repeat;
-    background-size: 0% 3px;
-    background-position: var(--underline-from, left) 92%;
-    transition: background-size 0.35s var(--ease-out);
-  }
-  [dir="rtl"] .link-underline {
-    --underline-from: right;
-  }
-  .link-underline:hover,
-  .link-underline[aria-current="page"] {
-    background-size: 100% 3px;
-  }
-  .marquee:hover .animate-marquee {
-    animation-play-state: paused;
-  }
   .pulse-ring {
     animation: pulse-ring 1.8s ease-out infinite;
   }
@@ -373,25 +412,21 @@
     background-size: 200% 100%;
     animation: shimmer 3.5s ease-in-out infinite;
   }
-  .scan-line {
-    animation: scan-line 2.2s ease-in-out infinite;
-  }
 
-  /* FAQ: smooth open/close where supported (progressive enhancement). */
-  @supports (interpolate-size: allow-keywords) {
-    :root {
-      interpolate-size: allow-keywords;
-    }
-    details.faq::details-content {
-      block-size: 0;
-      overflow: hidden;
-      transition:
-        block-size 0.4s var(--ease-out),
-        content-visibility 0.4s allow-discrete;
-    }
-    details.faq[open]::details-content {
-      block-size: auto;
-    }
+  /* Sections off screen stand still (set by <MotionProvider>). */
+  [data-offscreen],
+  [data-offscreen] *,
+  [data-offscreen] *::before,
+  [data-offscreen] *::after {
+    animation-play-state: paused !important;
+  }
+}
+
+/* Safety net for phones and tablets: decoration in a public page that slips
+   through plays once and stops. Loading indicators are exempt. */
+@media (hover: none), (pointer: coarse) {
+  .calm-on-touch :not(.skeleton, .loading-compass, .animate-spin) {
+    animation-iteration-count: 1 !important;
   }
 }
 

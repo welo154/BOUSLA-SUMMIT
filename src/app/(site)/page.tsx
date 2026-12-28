@@ -191,7 +191,7 @@ export default async function HomePage(props: PageProps<"/">) {
 
       {/* MARQUEE */}
       <div className="marquee overflow-hidden border-b-[3px] border-ink bg-amber py-3 text-maroon" aria-hidden>
-        <div className="flex w-max motion-safe:animate-marquee">
+        <div className="flex w-max motion-desk:animate-marquee">
           {[0, 1].map((k) => (
             <div key={k} className="flex shrink-0 items-center gap-8 pe-8 font-display text-2xl font-bold uppercase tracking-wide sm:text-3xl">
               {Array.from({ length: 4 }, (_, i) => (
@@ -199,7 +199,7 @@ export default async function HomePage(props: PageProps<"/">) {
                   <span>Find ur path</span>
                   <span className="font-arabic">بوصلة</span>
                   <span>Shape ur future</span>
-                  <Sticker icon="compass" className="size-9 motion-safe:animate-[spin_8s_linear_infinite]" />
+                  <Sticker icon="compass" className="size-9 motion-desk:animate-[spin_8s_linear_infinite]" />
                 </span>
               ))}
             </div>
@@ -739,7 +739,7 @@ export default async function HomePage(props: PageProps<"/">) {
 
       {/* MARQUEE (reverse) */}
       <div className="marquee overflow-hidden border-t-[3px] border-ink bg-ink py-3 text-blush" aria-hidden>
-        <div className="flex w-max motion-safe:animate-marquee [animation-direction:reverse]">
+        <div className="flex w-max motion-desk:animate-marquee [animation-direction:reverse]">
           {[0, 1].map((k) => (
             <div key={k} className="flex shrink-0 items-center gap-8 pe-8 font-display text-2xl font-bold uppercase tracking-wide sm:text-3xl">
               {Array.from({ length: 4 }, (_, i) => (

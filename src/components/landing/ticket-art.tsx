@@ -32,7 +32,7 @@ export function TicketArt({
   return (
     <div className={cn("relative mx-auto w-full max-w-[600px] text-ink", className)} aria-hidden>
       <div
-        className="relative [container-type:inline-size] motion-safe:animate-float [animation-delay:1.5s]"
+        className="relative [container-type:inline-size] motion-desk:animate-float [animation-delay:1.5s]"
         style={{ "--r": "-4deg", transform: "rotate(-4deg)" } as React.CSSProperties}
       >
         <svg viewBox="0 0 612 352" className="block w-full rtl:-scale-x-100" focusable="false">
@@ -79,7 +79,7 @@ export function TicketArt({
             >
               {t.ticketArt.admitOne}
             </span>
-            <Sticker icon="compass" className="w-[17cqw] motion-safe:animate-[spin_14s_linear_infinite]" rotate={8} />
+            <Sticker icon="compass" className="w-[17cqw] motion-desk:animate-[spin_14s_linear_infinite]" rotate={8} />
             <div className="leading-none">
               <span className="block font-display text-[9cqw] font-bold text-ink">7</span>
               <span className="font-display text-[2.6cqw] uppercase tracking-widest text-plum">{workshop ? t.ticketArt.faculties : t.ticketArt.zones}</span>

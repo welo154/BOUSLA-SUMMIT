@@ -106,7 +106,7 @@ export function LiveAttendees({
       <span className="relative flex size-11 shrink-0 items-center justify-center rounded-xl border-2 border-ink bg-amber">
         <Users aria-hidden className="size-5 text-maroon" />
         <span className="absolute -end-1 -top-1 flex size-3" aria-hidden>
-          <span className="absolute inline-flex size-full rounded-full bg-magenta opacity-75 motion-safe:animate-ping" />
+          <span className="absolute inline-flex size-full rounded-full bg-magenta opacity-75 motion-desk:animate-ping" />
           <span className="relative inline-flex size-3 rounded-full border border-ink bg-magenta" />
         </span>
       </span>

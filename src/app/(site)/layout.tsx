@@ -7,7 +7,7 @@ export default function SiteLayout({ children }: LayoutProps<"/">) {
   return (
     <>
       <SiteHeader variant="poster" />
-      <main id="main" className="flex-1 overflow-x-clip">
+      <main id="main" className="calm-on-touch flex-1 overflow-x-clip">
         {children}
       </main>
       <SiteFooter />

@@ -2,7 +2,14 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { fallbackEvent } from "@/content/site";
-import { attendeeCount, remainingAfterOffline, seatsTaken } from "@/lib/attendee-counter";
+import {
+  OFFLINE_WORKSHOP_RESERVATIONS,
+  attendeeCount,
+  remainingAfterOffline,
+  seatsTaken,
+  workshopSeats,
+  type WorkshopSeats,
+} from "@/lib/attendee-counter";
 import { isBackendConfigured, serverEnv } from "@/lib/env";
 import { log } from "@/lib/log";
 import type { Day } from "@/lib/constants";
@@ -127,13 +134,13 @@ export const getEventStats = cache(async (eventId: string): Promise<EventStats |
 // register_for_event function enforces capacity itself, and admin pages keep
 // using the uncached getEventStats.
 const loadPublicSeats = unstable_cache(
-  async (eventId: string): Promise<{ remaining: number; taken: number }> => {
+  async (eventId: string): Promise<{ remaining: number; taken: number; capacity: number }> => {
     const { data, error } = await adminClient().rpc("event_stats", { p_event_id: eventId });
     if (error) throw new Error(error.message);
     const stats = data as EventStats;
-    return { remaining: stats.remaining, taken: seatsTaken(stats) };
+    return { remaining: stats.remaining, taken: seatsTaken(stats), capacity: stats.capacity };
   },
-  ["event-public-seats"],
+  ["event-public-seats-v2"],
   { tags: [EVENT_STATS_CACHE_TAG], revalidate: 15 },
 );
 
@@ -141,12 +148,15 @@ const loadPublicSeats = unstable_cache(
  * Seats left as the public sees them. On the summit day the people confirmed
  * offline (OFFLINE_ATTENDEES) hold seats too, so they are taken off here: with
  * 1,000 seats and nobody booked online yet, visitors see 550 left, and the
- * booking form treats the day as sold out once those 550 are gone.
+ * booking form treats the day as sold out once those 550 are gone. Workshop
+ * seats reserved offline (OFFLINE_WORKSHOP_RESERVATIONS) work the same way.
  */
 export async function getPublicRemaining(eventId: string): Promise<number | null> {
   try {
-    const [{ remaining }, summit] = await Promise.all([loadPublicSeats(eventId), getCurrentEvent()]);
-    return summit?.id === eventId ? remainingAfterOffline(remaining) : remaining;
+    const [{ remaining }, { summit, workshop }] = await Promise.all([loadPublicSeats(eventId), getEventDays()]);
+    if (summit?.id === eventId) return remainingAfterOffline(remaining);
+    if (workshop?.id === eventId) return remainingAfterOffline(remaining, OFFLINE_WORKSHOP_RESERVATIONS);
+    return remaining;
   } catch (e) {
     log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
     return null;
@@ -167,6 +177,30 @@ export async function getPublicAttendeeCount(): Promise<number | null> {
   if (!event) return null;
   try {
     return attendeeCount((await loadPublicSeats(event.id)).taken);
+  } catch (e) {
+    log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
+    return null;
+  }
+}
+
+/**
+ * The public workshop counter (reserved / left / capacity). Capacity is the
+ * workshop's own, saved in /admin/settings. Null when it can't be loaded, so
+ * pages hide the counter instead of showing made-up numbers.
+ */
+export async function getPublicWorkshopSeats(): Promise<WorkshopSeats | null> {
+  // Development-only preview without a backend, e.g. DEV_WORKSHOP_PREVIEW=40/300
+  // (seats booked online/capacity). Ignored in production.
+  const preview = process.env.NODE_ENV !== "production" ? process.env.DEV_WORKSHOP_PREVIEW : undefined;
+  if (preview) {
+    const [taken, capacity] = preview.split("/").map(Number);
+    return workshopSeats(taken, capacity);
+  }
+  const event = await getWorkshopEvent();
+  if (!event) return null;
+  try {
+    const { taken, capacity } = await loadPublicSeats(event.id);
+    return workshopSeats(taken, capacity);
   } catch (e) {
     log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
     return null;
@@ -205,6 +239,15 @@ export function combineRegistrationStates(summit: RegistrationState, workshop: R
   if (workshop.kind === "not_yet") return workshop;
   if (summit.kind === "sold_out" && workshop.kind === "sold_out") return summit;
   return summit.kind === "unavailable" ? workshop : summit;
+}
+
+/**
+ * Workshop tickets are the priority: pages lead with them until the workshop
+ * day is sold out, closed or not open yet, then fall back to general wording.
+ * ("unavailable" = no backend; the register page explains that itself.)
+ */
+export function workshopLeads(workshop: RegistrationState): boolean {
+  return workshop.kind === "open" || workshop.kind === "unavailable";
 }
 
 /** Public view model: real event if configured, otherwise the documented fallback. */

@@ -64,6 +64,21 @@ test.describe("public website", () => {
     await expect(section.locator("a[data-register-cta]")).toContainText("احجز يوم الورش");
   });
 
+  test("every ticket button leads to workshop booking; the summit stays one tap away", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/");
+    const ctas = page.locator("main a[data-register-cta]");
+    await expect(ctas).toHaveCount(4); // hero, workshop, tickets, closing banner
+    for (const cta of await ctas.all()) await expect(cta).toHaveAttribute("href", "/register?day=workshop");
+    await expect(page.locator("header").getByRole("link", { name: "Book workshop" }).first()).toHaveAttribute("href", "/register?day=workshop");
+    await expect(page.getByRole("link", { name: "Summit tickets", exact: true })).toHaveAttribute("href", "/register?day=summit");
+    // The workshop section comes before the summit's own sections.
+    const top = (id: string) => page.locator(id).evaluate((el) => el.getBoundingClientRect().top);
+    expect(await top("#workshop")).toBeLessThan(await top("#about"));
+    // No backend, so no seat numbers are invented.
+    await expect(page.getByTestId("workshop-seats")).toHaveCount(0);
+  });
+
   test("language switch sets lang/dir and persists", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");

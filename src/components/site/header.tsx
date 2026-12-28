@@ -4,8 +4,10 @@ import { signOutAction } from "@/app/actions/auth";
 import { BouslaLogo } from "@/components/brand/logo";
 import { InstallAppButton } from "@/components/pwa/install-app";
 import { Button } from "@/components/ui/button";
+import { BOOK_HREF } from "@/lib/constants";
 import { getI18n } from "@/lib/i18n/server";
 import { getViewer } from "@/lib/services/auth";
+import { getPublicEvent, workshopLeads } from "@/lib/services/events";
 import { cn } from "@/lib/utils";
 import { LanguageSwitch } from "./language-switch";
 import { MobileMenu } from "./mobile-menu";
@@ -20,12 +22,13 @@ export async function SiteHeader({
   tabBar?: boolean;
 }) {
   const { locale, t } = await getI18n();
-  const viewer = await getViewer().catch(() => null);
+  const [viewer, { workshop }] = await Promise.all([getViewer().catch(() => null), getPublicEvent()]);
+  const bookLabel = workshopLeads(workshop.registration) ? t.common.bookWorkshop : t.common.registerFree;
 
   const anchors = [
+    { href: "/#workshop", label: t.nav.workshop },
     { href: "/#about", label: t.nav.about },
     { href: "/#programme", label: t.nav.programme },
-    { href: "/#workshop", label: t.nav.workshop },
     { href: "/#speakers", label: t.nav.speakers },
     { href: "/#tickets", label: t.nav.tickets },
     { href: "/#venue", label: t.nav.venue },
@@ -60,7 +63,7 @@ export async function SiteHeader({
         <Link href="/sign-in">{t.common.signIn}</Link>
       </Button>
       <Button asChild variant="dark" size="sm">
-        <Link href="/register">{t.common.registerFree}</Link>
+        <Link href={BOOK_HREF}>{bookLabel}</Link>
       </Button>
     </>
   );
@@ -98,7 +101,7 @@ export async function SiteHeader({
           ))}
         </nav>
 
-        <div className="hidden items-center gap-3 lg:flex">
+        <div className="hidden items-center gap-1.5 lg:flex xl:gap-3">
           {langSwitch}
           {authActions}
         </div>
@@ -106,7 +109,7 @@ export async function SiteHeader({
         <div className="flex items-center gap-2 lg:hidden">
           {!viewer ? (
             <Button asChild variant="dark" size="sm" className="hidden min-[400px]:inline-flex">
-              <Link href="/register">{t.common.registerFree}</Link>
+              <Link href={BOOK_HREF}>{bookLabel}</Link>
             </Button>
           ) : null}
           <MobileMenu
@@ -125,7 +128,7 @@ export async function SiteHeader({
       </div>
       {tabBar ? (
         <MobileTabBar
-          ticketHref={viewer ? "/dashboard" : "/register"}
+          ticketHref={viewer ? "/dashboard" : BOOK_HREF}
           labels={{
             tabBar: t.nav.tabBar,
             home: t.nav.home,

@@ -15,7 +15,7 @@ import { TransportPanel } from "@/components/student/transport-panel";
 import { updateTransportAction } from "@/app/actions/student";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
-import type { Day, Locale, TicketStatus } from "@/lib/constants";
+import { BOOK_HREF, BOOK_SUMMIT_HREF, type Day, type Locale, type TicketStatus } from "@/lib/constants";
 import { formatDateTime, formatEventDate } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
@@ -255,7 +255,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           </p>
           <p className="mt-2 text-ink/80">{t.payment.expiredBody}</p>
           <Button asChild className="mt-6">
-            <Link href="/register">{t.payment.bookAgain}</Link>
+            <Link href={expiredOrder.includes_workshop ? BOOK_HREF : BOOK_SUMMIT_HREF}>{t.payment.bookAgain}</Link>
           </Button>
         </Card>
       ) : null}
@@ -266,7 +266,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
             <p className="font-display text-2xl font-bold uppercase">{t.dashboard.notRegistered}</p>
             <p className="mt-2 text-ink/80">{t.dashboard.notRegisteredBody}</p>
             <Button asChild className="mt-6">
-              <Link href="/register">{t.dashboard.completeRegistration}</Link>
+              <Link href={BOOK_HREF}>{t.dashboard.completeRegistration}</Link>
             </Button>
           </Card>
         )

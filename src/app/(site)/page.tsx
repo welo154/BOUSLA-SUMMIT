@@ -6,16 +6,18 @@ import { Sticker } from "@/components/brand/stickers";
 import { LiveAttendees } from "@/components/landing/live-attendees";
 import { RegisterCta } from "@/components/landing/register-cta";
 import { TicketArt } from "@/components/landing/ticket-art";
+import { WorkshopSeatCounter } from "@/components/landing/workshop-seat-counter";
 import { Tilt } from "@/components/motion/tilt";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { community, partners, programmeDays, programmeStats, speakers, workshopFacultiesFallback, zones } from "@/content/site";
+import { BOOK_SUMMIT_HREF } from "@/lib/constants";
 import { daysUntil, formatEventDate, formatEventTimeRange, formatLongDate } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { formatEgp } from "@/lib/pricing";
 import { getPublicPrices, listFaculties } from "@/lib/services/booking";
-import { getPublicAttendeeCount, getPublicEvent } from "@/lib/services/events";
+import { getPublicAttendeeCount, getPublicEvent, getPublicWorkshopSeats, workshopLeads } from "@/lib/services/events";
 import { cn } from "@/lib/utils";
 import { eventVenue } from "@/lib/venue";
 
@@ -23,15 +25,24 @@ const d = (ms: number) => ({ "--d": `${ms}ms` }) as React.CSSProperties;
 
 export default async function HomePage(props: PageProps<"/">) {
   const { locale, t } = await getI18n();
-  const [{ display, registration, workshop }, prices, attendees] = await Promise.all([
+  const [{ display, registration, workshop }, prices, attendees, seats] = await Promise.all([
     getPublicEvent(),
     getPublicPrices(),
     getPublicAttendeeCount(),
+    getPublicWorkshopSeats(),
   ]);
-  const priceRows = ["summit", "summit_bus", "workshop", "workshop_bus", "both", "both_buses"].flatMap((code) =>
+  // Workshop tickets are the priority: the page leads with them while they can be booked.
+  const lead = workshopLeads(workshop.registration);
+  const priceRows = ["workshop", "workshop_bus", "both", "both_buses", "summit", "summit_bus"].flatMap((code) =>
     prices.filter((p) => p.code === code),
   );
-  const fromPrice = prices.length > 0 ? Math.min(...prices.map((p) => p.price_egp)) : null;
+  const workshopPrice = prices.find((p) => p.code === "workshop")?.price_egp;
+  const fromPrice =
+    lead && workshopPrice !== undefined
+      ? workshopPrice
+      : prices.length > 0
+        ? Math.min(...prices.map((p) => p.price_egp))
+        : null;
   const search = await props.searchParams;
   const ar = locale === "ar";
 
@@ -65,7 +76,12 @@ export default async function HomePage(props: PageProps<"/">) {
   const dayTimes = [workshopTime, timeText];
   // Null until the organisers announce it: every venue line below then reads "To be announced".
   const venue = eventVenue(display, locale);
-  const days = daysUntil(display.starts_at);
+  // The hero sells the workshop day while it can be booked, else the summit.
+  const hero = lead
+    ? { date: workshopDate, time: workshopTime, venue: workshopDay.venue?.[locale] ?? null }
+    : { date: dateText, time: timeText, venue: venue?.name ?? null };
+  const bookLabel = lead ? t.hero.workshopCta : undefined;
+  const days = daysUntil(lead ? (workshop.event?.starts_at ?? workshopDay.date) : display.starts_at);
   const countdown =
     days === null ? null : days === 0 ? t.hero.today : days === 1 ? t.hero.dayToGo : fmt(t.hero.daysToGo, { days });
 
@@ -91,9 +107,10 @@ export default async function HomePage(props: PageProps<"/">) {
           <div>
             <p className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-blush bg-white/10 px-4 py-1.5 font-display text-sm uppercase tracking-widest text-blush">
               <span className="pulse-ring size-2 rounded-full bg-amber" aria-hidden />
-              {t.hero.eyebrow}
+              {lead ? t.hero.workshopEyebrow : t.hero.eyebrow}
             </p>
-            <h1 id="hero-title" className="mt-6 font-display text-mega font-bold uppercase text-blush">
+            {/* Two lines on desktop when selling the workshop, so the button and seat counter fit the first screen. */}
+            <h1 id="hero-title" className={cn("mt-6 font-display text-mega font-bold uppercase text-blush", lead && "lg:text-[3.4rem] lg:leading-[1.08] xl:text-[5rem]")}>
               <span className="anim-line">
                 <span className="block" style={d(120)}>
                   {t.hero.titleA}
@@ -109,12 +126,16 @@ export default async function HomePage(props: PageProps<"/">) {
               </span>
             </h1>
             <p className="anim-fade-up mt-6 max-w-xl text-lg leading-relaxed text-blush-50/95 sm:text-xl" style={d(480)}>
-              {t.hero.description}
+              {lead ? fmt(t.hero.workshopDescription, { count: workshopFaculties.length }) : t.hero.description}
             </p>
 
             <div className="anim-fade-up mt-8 grid gap-3 sm:flex sm:flex-wrap sm:items-center sm:gap-4 [&>a]:w-full sm:[&>a]:w-auto" style={d(620)}>
-              <RegisterCta state={registration} t={t} locale={locale} />
-              {venue ? (
+              <RegisterCta state={registration} t={t} locale={locale} label={bookLabel} />
+              {lead ? (
+                <Button asChild size="lg" variant="outline">
+                  <Link href={BOOK_SUMMIT_HREF}>{t.hero.summitCta}</Link>
+                </Button>
+              ) : venue ? (
                 <Button asChild size="lg" variant="outline">
                   <Link href="#venue">
                     <MapPin aria-hidden />
@@ -124,7 +145,11 @@ export default async function HomePage(props: PageProps<"/">) {
               ) : null}
             </div>
 
-            {attendees !== null ? (
+            {lead && seats ? (
+              <div className="anim-fade-up mt-6" style={d(700)}>
+                <WorkshopSeatCounter initial={seats} t={t} locale={locale} />
+              </div>
+            ) : attendees !== null ? (
               <div className="anim-fade-up mt-6" style={d(700)}>
                 <LiveAttendees initial={attendees} t={t} locale={locale} />
               </div>
@@ -133,18 +158,18 @@ export default async function HomePage(props: PageProps<"/">) {
             <ul className="mt-8 flex flex-wrap gap-3 text-sm">
               <li style={d(760)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-blush px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
                 <CalendarDays aria-hidden className="size-4" />
-                {dateText}
+                {hero.date}
               </li>
-              {timeText ? (
+              {hero.time ? (
                 <li style={d(800)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
                   <Clock aria-hidden className="size-4" />
-                  <span dir="auto">{timeText}</span>
+                  <span dir="auto">{hero.time}</span>
                 </li>
               ) : null}
-              {venue ? (
+              {hero.venue ? (
                 <li style={d(840)} className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 font-display font-semibold uppercase tracking-wide text-ink">
                   <MapPin aria-hidden className="size-4" />
-                  {venue.name}
+                  {hero.venue}
                 </li>
               ) : null}
               {countdown ? (
@@ -158,7 +183,7 @@ export default async function HomePage(props: PageProps<"/">) {
 
           <div className="anim-ticket-drop parallax w-full max-w-[600px] justify-self-center lg:justify-self-end" style={{ "--px": -0.06 } as React.CSSProperties}>
             <Tilt>
-              <TicketArt t={t} locale={locale} dateText={dateText} venueText={venue?.name ?? t.common.tba} />
+              <TicketArt t={t} locale={locale} dateText={hero.date} venueText={hero.venue ?? t.common.tba} workshop={lead} />
             </Tilt>
           </div>
         </div>
@@ -181,6 +206,114 @@ export default async function HomePage(props: PageProps<"/">) {
           ))}
         </div>
       </div>
+
+      {/* WORKSHOP DAY */}
+      <section id="workshop" aria-labelledby="workshop-title" className="scroll-mt-24 border-b-[3px] border-ink bg-lavender" data-testid="workshop-section">
+        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
+          <div className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
+            <div>
+              <p data-reveal="start" className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-1.5 font-display text-sm font-bold uppercase tracking-widest text-violet">
+                <GraduationCap aria-hidden className="size-4" />
+                {t.workshopDay.eyebrow}
+              </p>
+              <h2 id="workshop-title" data-reveal="start" style={d(80)} className="mt-5 font-display text-giant font-bold uppercase">
+                {t.workshopDay.heading}
+              </h2>
+              <div data-reveal="up" style={d(120)} className="mt-6 max-w-2xl rounded-[var(--radius-card)] border-brand bg-white p-5 rtl:mt-9 shadow-brutal sm:p-6" data-testid="workshop-hosts">
+                <div className="flex items-center gap-3 sm:gap-7">
+                  <Image src="/partners/uh.png" alt="University of Hertfordshire" width={480} height={92} sizes="320px" className="h-auto w-40 min-w-0 shrink sm:w-72" />
+                  <span aria-hidden className="font-display text-3xl font-bold text-violet sm:text-4xl">
+                    ×
+                  </span>
+                  <BouslaLogo className="h-12 w-auto shrink-0 text-ink sm:h-16" />
+                </div>
+                <p className="mt-4 text-lg font-bold leading-snug sm:text-xl">{t.workshopDay.hosts}</p>
+              </div>
+              <p data-reveal="start" style={d(160)} className="mt-6 max-w-2xl text-lg leading-relaxed text-ink/85">
+                {t.workshopDay.lead}
+              </p>
+
+              <dl data-reveal="up" style={d(220)} className="mt-8 grid gap-3 sm:grid-cols-2" data-testid="workshop-facts">
+                {[
+                  { icon: CalendarDays, term: t.workshopDay.date, value: workshopDate },
+                  { icon: Clock, term: t.workshopDay.time, value: workshopTime ?? t.programme.timeTba },
+                  { icon: MapPin, term: t.workshopDay.where, value: t.workshopDay.whereValue },
+                  { icon: GraduationCap, term: t.workshopDay.who, value: t.workshopDay.whoValue },
+                ].map(({ icon: Icon, term, value }) => (
+                  <div key={term} className="flex gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm">
+                    <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-violet" />
+                    <div>
+                      <dt className="font-display text-xs uppercase tracking-widest text-plum">{term}</dt>
+                      <dd className="font-semibold" dir="auto">
+                        {value}
+                      </dd>
+                    </div>
+                  </div>
+                ))}
+              </dl>
+
+              <h3 data-reveal="start" className="mt-10 font-display text-2xl font-bold uppercase">
+                {fmt(t.workshopDay.facultiesHeading, { count: workshopFaculties.length })}
+              </h3>
+              <ul className="mt-4 flex flex-wrap gap-2.5" data-testid="workshop-faculties">
+                {workshopFaculties.map((f, i) => (
+                  <li
+                    key={f.name}
+                    data-reveal="pop"
+                    style={d(i * 60)}
+                    className="inline-flex items-baseline gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 shadow-brutal-sm"
+                  >
+                    <span className="font-display text-base font-semibold uppercase leading-tight">{f.name}</span>
+                    {f.specialisations > 0 ? (
+                      <span className="text-xs font-semibold text-plum">
+                        {f.specialisations === 1
+                          ? t.workshopDay.specialisationOne
+                          : fmt(t.workshopDay.specialisations, { count: f.specialisations })}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+
+              <ol className="mt-8 space-y-3">
+                {t.workshopDay.steps.map((step, i) => (
+                  <li key={step} data-reveal="start" style={d(i * 120)} className="flex items-start gap-3">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-magenta font-display text-lg font-bold">
+                      {i + 1}
+                    </span>
+                    <span className="pt-1">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            <div data-reveal="tilt" style={d(200)} className="relative self-start lg:sticky lg:top-28">
+              <Sticker icon="pencil" className="absolute -end-4 -top-10 z-10 w-24" rotate={12} float wiggle />
+              <div className="rounded-[var(--radius-card)] border-brand bg-white p-7 shadow-brutal">
+                <h3 className="font-display text-lg uppercase tracking-[0.2em] text-plum">{t.workshopDay.pricesHeading}</h3>
+                <dl className="mt-4 grid gap-2" data-testid="workshop-prices">
+                  {workshopPrices.map((p) => (
+                    <div key={p.code} className="flex items-baseline justify-between gap-3 border-b border-dashed border-ink/30 pb-2">
+                      <dt className="font-semibold">{p.label}</dt>
+                      <dd className="ltr-iso font-display text-2xl font-bold tabular-nums">{formatEgp(p.price, locale)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {seats && lead ? <WorkshopSeatCounter initial={seats} t={t} locale={locale} className="mt-6 shadow-none" /> : null}
+                <div className="mt-6">
+                  <RegisterCta
+                    state={workshop.event ? workshop.registration : registration}
+                    t={t}
+                    locale={locale}
+                    label={t.workshopDay.cta}
+                    variant="dark"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* ABOUT */}
       <section id="about" aria-labelledby="about-title" className="relative bg-paper bg-dots">
@@ -327,117 +460,15 @@ export default async function HomePage(props: PageProps<"/">) {
               </li>
             ))}
           </ol>
+          {/* The summit's own counter, next to the summit day while the hero sells the workshop. */}
+          {lead && seats && attendees !== null ? (
+            <div data-reveal="up" className="mt-8 flex lg:justify-end">
+              <LiveAttendees initial={attendees} t={t} locale={locale} />
+            </div>
+          ) : null}
           <p data-reveal="up" className="mt-10 rounded-2xl border-brand bg-magenta p-5 text-center font-display text-xl font-semibold uppercase shadow-brutal-sm">
             {t.programme.tagline}
           </p>
-        </div>
-      </section>
-
-      {/* WORKSHOP DAY */}
-      <section id="workshop" aria-labelledby="workshop-title" className="scroll-mt-24 border-y-[3px] border-ink bg-lavender" data-testid="workshop-section">
-        <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-24">
-          <div className="grid gap-10 lg:grid-cols-[1.15fr_0.85fr]">
-            <div>
-              <p data-reveal="start" className="inline-flex items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-1.5 font-display text-sm font-bold uppercase tracking-widest text-violet">
-                <GraduationCap aria-hidden className="size-4" />
-                {t.workshopDay.eyebrow}
-              </p>
-              <h2 id="workshop-title" data-reveal="start" style={d(80)} className="mt-5 font-display text-giant font-bold uppercase">
-                {t.workshopDay.heading}
-              </h2>
-              <div data-reveal="up" style={d(120)} className="mt-6 max-w-2xl rounded-[var(--radius-card)] border-brand bg-white p-5 rtl:mt-9 shadow-brutal sm:p-6" data-testid="workshop-hosts">
-                <div className="flex items-center gap-3 sm:gap-7">
-                  <Image src="/partners/uh.png" alt="University of Hertfordshire" width={480} height={92} sizes="320px" className="h-auto w-40 min-w-0 shrink sm:w-72" />
-                  <span aria-hidden className="font-display text-3xl font-bold text-violet sm:text-4xl">
-                    ×
-                  </span>
-                  <BouslaLogo className="h-12 w-auto shrink-0 text-ink sm:h-16" />
-                </div>
-                <p className="mt-4 text-lg font-bold leading-snug sm:text-xl">{t.workshopDay.hosts}</p>
-              </div>
-              <p data-reveal="start" style={d(160)} className="mt-6 max-w-2xl text-lg leading-relaxed text-ink/85">
-                {t.workshopDay.lead}
-              </p>
-
-              <dl data-reveal="up" style={d(220)} className="mt-8 grid gap-3 sm:grid-cols-2" data-testid="workshop-facts">
-                {[
-                  { icon: CalendarDays, term: t.workshopDay.date, value: workshopDate },
-                  { icon: Clock, term: t.workshopDay.time, value: workshopTime ?? t.programme.timeTba },
-                  { icon: MapPin, term: t.workshopDay.where, value: t.workshopDay.whereValue },
-                  { icon: GraduationCap, term: t.workshopDay.who, value: t.workshopDay.whoValue },
-                ].map(({ icon: Icon, term, value }) => (
-                  <div key={term} className="flex gap-3 rounded-2xl border-brand bg-white p-4 shadow-brutal-sm">
-                    <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-violet" />
-                    <div>
-                      <dt className="font-display text-xs uppercase tracking-widest text-plum">{term}</dt>
-                      <dd className="font-semibold" dir="auto">
-                        {value}
-                      </dd>
-                    </div>
-                  </div>
-                ))}
-              </dl>
-
-              <h3 data-reveal="start" className="mt-10 font-display text-2xl font-bold uppercase">
-                {fmt(t.workshopDay.facultiesHeading, { count: workshopFaculties.length })}
-              </h3>
-              <ul className="mt-4 flex flex-wrap gap-2.5" data-testid="workshop-faculties">
-                {workshopFaculties.map((f, i) => (
-                  <li
-                    key={f.name}
-                    data-reveal="pop"
-                    style={d(i * 60)}
-                    className="inline-flex items-baseline gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 shadow-brutal-sm"
-                  >
-                    <span className="font-display text-base font-semibold uppercase leading-tight">{f.name}</span>
-                    {f.specialisations > 0 ? (
-                      <span className="text-xs font-semibold text-plum">
-                        {f.specialisations === 1
-                          ? t.workshopDay.specialisationOne
-                          : fmt(t.workshopDay.specialisations, { count: f.specialisations })}
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-
-              <ol className="mt-8 space-y-3">
-                {t.workshopDay.steps.map((step, i) => (
-                  <li key={step} data-reveal="start" style={d(i * 120)} className="flex items-start gap-3">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-magenta font-display text-lg font-bold">
-                      {i + 1}
-                    </span>
-                    <span className="pt-1">{step}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            <div data-reveal="tilt" style={d(200)} className="relative self-start lg:sticky lg:top-28">
-              <Sticker icon="pencil" className="absolute -end-4 -top-10 z-10 w-24" rotate={12} float wiggle />
-              <div className="rounded-[var(--radius-card)] border-brand bg-white p-7 shadow-brutal">
-                <h3 className="font-display text-lg uppercase tracking-[0.2em] text-plum">{t.workshopDay.pricesHeading}</h3>
-                <dl className="mt-4 grid gap-2" data-testid="workshop-prices">
-                  {workshopPrices.map((p) => (
-                    <div key={p.code} className="flex items-baseline justify-between gap-3 border-b border-dashed border-ink/30 pb-2">
-                      <dt className="font-semibold">{p.label}</dt>
-                      <dd className="ltr-iso font-display text-2xl font-bold tabular-nums">{formatEgp(p.price, locale)}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <div className="mt-6">
-                  <RegisterCta
-                    state={workshop.event ? workshop.registration : registration}
-                    t={t}
-                    locale={locale}
-                    label={t.workshopDay.cta}
-                    variant="dark"
-                    href="/register?day=workshop"
-                  />
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -533,7 +564,7 @@ export default async function HomePage(props: PageProps<"/">) {
             <Sticker icon="ticket" className="absolute -end-6 -top-10 z-10 w-28" rotate={14} float delay={600} wiggle />
             <div className="rounded-[var(--radius-ticket)] border-brand bg-white shadow-[calc(var(--dir)*10px)_10px_0_0_var(--color-blush)]">
               <div className="p-7 pb-6">
-                <p className="font-display text-lg uppercase tracking-[0.2em] text-plum">{t.tickets.label}</p>
+                <p className="font-display text-lg uppercase tracking-[0.2em] text-plum">{lead && fromPrice !== null ? t.tickets.workshopLabel : t.tickets.label}</p>
                 {fromPrice !== null ? (
                   <>
                     <p className="mt-2 font-display text-xl uppercase tracking-wide text-plum">{t.tickets.from}</p>
@@ -571,7 +602,12 @@ export default async function HomePage(props: PageProps<"/">) {
                   ))}
                 </ul>
                 <div className="mt-7">
-                  <RegisterCta state={registration} t={t} locale={locale} label={t.tickets.cta} variant="dark" />
+                  <RegisterCta state={registration} t={t} locale={locale} label={bookLabel ?? t.tickets.cta} variant="dark" />
+                  {lead ? (
+                    <Link href={BOOK_SUMMIT_HREF} className="mt-4 inline-flex min-h-11 items-center font-semibold underline underline-offset-4">
+                      {t.tickets.summitLink}
+                    </Link>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -732,7 +768,7 @@ export default async function HomePage(props: PageProps<"/">) {
             {t.finalCta.body}
           </p>
           <div data-reveal="pop" style={d(300)} className="mt-8 flex justify-center">
-            <RegisterCta state={registration} t={t} locale={locale} size="xl" />
+            <RegisterCta state={registration} t={t} locale={locale} label={bookLabel} size="xl" />
           </div>
         </div>
       </section>

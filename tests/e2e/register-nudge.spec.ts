@@ -11,7 +11,7 @@ test.describe("register now reminder", () => {
     await expect(page.getByTestId("register-nudge")).toHaveCount(0);
   });
 
-  test("appears only after scrolling, with real numbers, and links to registration", async ({ page }) => {
+  test("appears only after scrolling, with real numbers, and links to workshop booking", async ({ page }) => {
     await page.goto(PREVIEW);
     const nudge = page.getByTestId("register-nudge");
     await expect(nudge).toHaveAttribute("data-state", "closed");
@@ -19,7 +19,16 @@ test.describe("register now reminder", () => {
     await expect(nudge).toHaveAttribute("data-state", "open");
     await expect(page.getByRole("complementary", { name: "Ticket reminder" })).toBeVisible();
     await expect(page.getByTestId("register-nudge-seats")).toHaveText("137 of 600 seats left");
-    await expect(nudge.getByRole("link", { name: "Book my seat" })).toHaveAttribute("href", "/register");
+    await expect(nudge).toContainText("Workshop seats are going");
+    await expect(nudge.getByRole("link", { name: "Book my workshop seat" })).toHaveAttribute("href", "/register?day=workshop");
+  });
+
+  test("falls back to the summit when the workshop can't be booked", async ({ page }) => {
+    await page.goto(`${PREVIEW}&day=summit`);
+    await page.mouse.wheel(0, 1200);
+    const nudge = page.getByTestId("register-nudge");
+    await expect(nudge).toHaveAttribute("data-state", "open");
+    await expect(nudge.getByRole("link", { name: "Book my seat" })).toHaveAttribute("href", "/register?day=summit");
   });
 
   test("dismissal is remembered across reloads", async ({ page }) => {

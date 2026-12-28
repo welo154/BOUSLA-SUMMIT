@@ -2,24 +2,23 @@ import "server-only";
 import { decideNudge, type NudgeData } from "@/lib/register-nudge";
 import { log } from "@/lib/log";
 import { getViewer } from "@/lib/services/auth";
-import { getPublicEvent, getPublicRemaining } from "@/lib/services/events";
+import { getPublicEvent, getPublicRemaining, getPublicWorkshopSeats } from "@/lib/services/events";
 import { createUserClient } from "@/lib/supabase/server";
 
-/** Does the signed-in user already hold a ticket for this event? (RLS-scoped read.) */
-async function viewerHasTicket(userId: string, eventId: string): Promise<boolean> {
+/** Does the signed-in user already hold a ticket for either day? (RLS-scoped read.) */
+async function viewerHasTicket(userId: string): Promise<boolean> {
   const supabase = await createUserClient();
   const { data, error } = await supabase
     .from("tickets")
     .select("id")
     .eq("user_id", userId)
-    .eq("event_id", eventId)
-    .maybeSingle();
+    .limit(1);
   if (error) {
     log.error("nudge.ticket_lookup_failed", { error: error.message });
     // Unsure: don't nag someone who may already be registered.
     return true;
   }
-  return Boolean(data);
+  return data.length > 0;
 }
 
 /**
@@ -32,20 +31,26 @@ export async function getRegisterNudge(): Promise<NudgeData | null> {
   const preview = process.env.NODE_ENV !== "production" ? process.env.DEV_NUDGE_PREVIEW : undefined;
   if (preview) {
     const [remaining, capacity] = preview.split("/").map(Number);
-    return decideNudge({ registration: { kind: "open" }, stats: { remaining, capacity }, viewer: null });
+    return decideNudge({ day: "workshop", registration: { kind: "open" }, stats: { remaining, capacity }, viewer: null });
   }
   try {
-    const { event, registration } = await getPublicEvent();
+    const { event, registration, workshop } = await getPublicEvent();
     if (!event || registration.kind !== "open") return null;
+    // Workshop seats first; the summit only once the workshop can't be booked.
+    const day = workshop.registration.kind === "open" ? "workshop" : "summit";
 
     // Same short-lived cached count the public register button uses, so the
     // reminder adds no stats query per page view.
-    const [remaining, viewer] = await Promise.all([getPublicRemaining(event.id), getViewer().catch(() => null)]);
-    const stats = remaining === null ? null : { remaining, capacity: event.capacity };
+    const loadStats = async () => {
+      if (day === "workshop") return getPublicWorkshopSeats();
+      const remaining = await getPublicRemaining(event.id);
+      return remaining === null ? null : { remaining, capacity: event.capacity };
+    };
+    const [stats, viewer] = await Promise.all([loadStats(), getViewer().catch(() => null)]);
     const viewerFacts = viewer
-      ? { isStaff: viewer.isTeam, hasTicket: await viewerHasTicket(viewer.user.id, event.id) }
+      ? { isStaff: viewer.isTeam, hasTicket: await viewerHasTicket(viewer.user.id) }
       : null;
-    return decideNudge({ registration, stats, viewer: viewerFacts });
+    return decideNudge({ day, registration, stats, viewer: viewerFacts });
   } catch (error) {
     log.error("nudge.load_failed", { error: error instanceof Error ? error.message : String(error) });
     return null;

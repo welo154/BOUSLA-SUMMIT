@@ -9,7 +9,7 @@ test.describe("mobile tab bar", () => {
     await page.goto("/");
     const bar = page.getByRole("navigation", { name: "Quick navigation" });
     await expect(bar).toBeVisible();
-    await expect(bar.getByRole("link", { name: "Get ticket" })).toHaveAttribute("href", "/register");
+    await expect(bar.getByRole("link", { name: "Get ticket" })).toHaveAttribute("href", "/register?day=workshop");
     for (const name of ["Home", "Programme", "Venue"]) await expect(bar.getByRole("link", { name })).toBeVisible();
     // Every tab is a comfortable thumb target (>= 48px tall).
     for (const tab of await bar.locator("a, button").all()) {

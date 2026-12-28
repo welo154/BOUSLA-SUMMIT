@@ -103,14 +103,15 @@ export default async function HomePage(props: PageProps<"/">) {
         <div className="pointer-events-none absolute inset-x-0 -top-72 bottom-0 bg-dots-light parallax" style={{ "--px": 0.25 } as React.CSSProperties} />
         <Sticker icon="compass" className="pointer-events-none absolute -end-14 -top-10 hidden w-44 opacity-30 xl:block" rotate={-10} parallax={0.2} />
         <Sticker icon="arrow" className="pointer-events-none absolute bottom-6 start-[38%] hidden w-28 opacity-30 lg:block" rotate={-20} parallax={-0.18} />
-        <div className="relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-24 pt-12 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:pb-28 lg:pt-20">
+        <div className={cn("relative mx-auto grid max-w-7xl items-center gap-14 px-4 pb-24 pt-12 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:pb-28 lg:pt-20", lead && "max-sm:pt-5")}>
           <div>
-            <p className="anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-blush bg-white/10 px-4 py-1.5 font-display text-sm uppercase tracking-widest text-blush">
+            <p className={cn("anim-fade-up inline-flex items-center gap-2 rounded-full border-2 border-blush bg-white/10 px-4 py-1.5 font-display text-sm uppercase tracking-widest text-blush", lead && "max-sm:text-xs max-sm:tracking-wide")}>
               <span className="pulse-ring size-2 rounded-full bg-amber" aria-hidden />
               {lead ? t.hero.workshopEyebrow : t.hero.eyebrow}
             </p>
-            {/* Two lines on desktop when selling the workshop, so the button and seat counter fit the first screen. */}
-            <h1 id="hero-title" className={cn("mt-6 font-display text-mega font-bold uppercase text-blush", lead && "lg:text-[3.4rem] lg:leading-[1.08] xl:text-[5rem]")}>
+            {/* When selling the workshop, the title is one line per phrase and the phone spacing is tight, so the
+                button and the seat counter's numbers fit the first screen. */}
+            <h1 id="hero-title" className={cn("mt-6 font-display text-mega font-bold uppercase text-blush", lead && "max-sm:mt-4 max-sm:text-[11.3vw] max-sm:leading-[0.95] max-sm:rtl:text-[11vw] max-sm:rtl:leading-[1.1] lg:text-[3.4rem] lg:leading-[1.08] xl:text-[5rem]")}>
               <span className="anim-line">
                 <span className="block" style={d(120)}>
                   {t.hero.titleA}
@@ -125,11 +126,11 @@ export default async function HomePage(props: PageProps<"/">) {
                 </span>
               </span>
             </h1>
-            <p className="anim-fade-up mt-6 max-w-xl text-lg leading-relaxed text-blush-50/95 sm:text-xl" style={d(480)}>
+            <p className={cn("anim-fade-up mt-6 max-w-xl text-lg leading-relaxed text-blush-50/95 sm:text-xl", lead && "max-sm:mt-3 max-sm:text-base max-sm:leading-normal")} style={d(480)}>
               {lead ? fmt(t.hero.workshopDescription, { count: workshopFaculties.length }) : t.hero.description}
             </p>
 
-            <div className="anim-fade-up mt-8 grid gap-3 sm:flex sm:flex-wrap sm:items-center sm:gap-4 [&>a]:w-full sm:[&>a]:w-auto" style={d(620)}>
+            <div className={cn("anim-fade-up mt-8 grid gap-3 sm:flex sm:flex-wrap sm:items-center sm:gap-4 [&>a]:w-full sm:[&>a]:w-auto", lead && "max-sm:mt-4")} style={d(620)}>
               <RegisterCta state={registration} t={t} locale={locale} label={bookLabel} />
               {lead ? (
                 <Button asChild size="lg" variant="outline">
@@ -146,7 +147,7 @@ export default async function HomePage(props: PageProps<"/">) {
             </div>
 
             {lead && seats ? (
-              <div className="anim-fade-up mt-6" style={d(700)}>
+              <div className="anim-fade-up mt-4 sm:mt-6" style={d(700)}>
                 <WorkshopSeatCounter initial={seats} t={t} locale={locale} />
               </div>
             ) : attendees !== null ? (

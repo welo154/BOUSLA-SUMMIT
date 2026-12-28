@@ -13,7 +13,7 @@ const stats = { remaining: 420, capacity: 600 };
 
 describe("register nudge: when to offer it", () => {
   it("offers real seat counts while registration is open", () => {
-    expect(decideNudge({ registration: open, stats, viewer: null })).toEqual({ seats: stats });
+    expect(decideNudge({ day: "workshop", registration: open, stats, viewer: null })).toEqual({ day: "workshop", seats: stats });
   });
 
   it("is never offered when registration isn't open", () => {
@@ -23,24 +23,26 @@ describe("register nudge: when to offer it", () => {
       { kind: "unavailable" },
       { kind: "not_yet", opensAt: "2027-01-01T00:00:00Z" },
     ] as const) {
-      expect(decideNudge({ registration, stats, viewer: null })).toBeNull();
+      expect(decideNudge({ day: "workshop", registration, stats, viewer: null })).toBeNull();
     }
   });
 
   it("is hidden for students who already have a ticket and for organisers", () => {
-    expect(decideNudge({ registration: open, stats, viewer: { hasTicket: true, isStaff: false } })).toBeNull();
-    expect(decideNudge({ registration: open, stats, viewer: { hasTicket: false, isStaff: true } })).toBeNull();
-    expect(decideNudge({ registration: open, stats, viewer: { hasTicket: false, isStaff: false } })).not.toBeNull();
+    expect(decideNudge({ day: "workshop", registration: open, stats, viewer: { hasTicket: true, isStaff: false } })).toBeNull();
+    expect(decideNudge({ day: "workshop", registration: open, stats, viewer: { hasTicket: false, isStaff: true } })).toBeNull();
+    expect(decideNudge({ day: "workshop", registration: open, stats, viewer: { hasTicket: false, isStaff: false } })).not.toBeNull();
   });
 
   it("drops the numbers instead of inventing them when stats are missing or odd", () => {
-    expect(decideNudge({ registration: open, stats: null, viewer: null })).toEqual({ seats: null });
-    expect(decideNudge({ registration: open, stats: { remaining: 5, capacity: 0 }, viewer: null })).toEqual({ seats: null });
-    expect(decideNudge({ registration: open, stats: { remaining: Number.NaN, capacity: 600 }, viewer: null })).toEqual({
+    expect(decideNudge({ day: "workshop", registration: open, stats: null, viewer: null })).toEqual({ day: "workshop", seats: null });
+    expect(decideNudge({ day: "workshop", registration: open, stats: { remaining: 5, capacity: 0 }, viewer: null })).toEqual({ day: "workshop", seats: null });
+    expect(decideNudge({ day: "workshop", registration: open, stats: { remaining: Number.NaN, capacity: 600 }, viewer: null })).toEqual({
+      day: "workshop",
       seats: null,
     });
     // Never shows more seats left than the capacity.
-    expect(decideNudge({ registration: open, stats: { remaining: 700, capacity: 600 }, viewer: null })).toEqual({
+    expect(decideNudge({ day: "workshop", registration: open, stats: { remaining: 700, capacity: 600 }, viewer: null })).toEqual({
+      day: "workshop",
       seats: { remaining: 600, capacity: 600 },
     });
   });

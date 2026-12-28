@@ -9,6 +9,7 @@ export const ar: Dictionary = {
   common: {
     siteName: "قمة بوصلة",
     registerFree: "احجز تذكرتك",
+    bookWorkshop: "احجز ورشتك",
     signIn: "تسجيل الدخول",
     signOut: "تسجيل الخروج",
     dashboard: "تذكرتي",
@@ -56,6 +57,11 @@ export const ar: Dictionary = {
     menu: "القائمة",
   },
   hero: {
+    workshopEyebrow: "يوم الورش · 30 يناير 2027 · الصفوف من العاشر إلى الثاني عشر",
+    workshopDescription:
+      "اقضِ يومًا كاملًا داخل كلية حقيقية في جامعة هيرتفوردشاير. اختر من بين {count} كليات، وتجوّل في معاملها، واكتشف إن كانت تناسبك قبل أن تختار.",
+    workshopCta: "احجز مقعدي في الورش",
+    summitCta: "تذاكر القمة",
     eyebrow: "من الصف التاسع إلى الثاني عشر · 30 يناير و5 فبراير 2027",
     titleA: "اكتشف طريقك.",
     titleB: "اصنع مستقبلك.",
@@ -65,7 +71,7 @@ export const ar: Dictionary = {
     ctaSecondary: "اعرف المكان",
     daysToGo: "باقي {days} يومًا",
     dayToGo: "باقي يوم واحد",
-    today: "القمة اليوم!",
+    today: "اليوم!",
   },
   attendees: {
     going: "مشارك حجزوا مكانهم",
@@ -74,6 +80,8 @@ export const ar: Dictionary = {
     justJoined: "+{n} حجزوا للتو",
   },
   ticketArt: {
+    workshop: "الورش",
+    faculties: "كليات",
     admitOne: "دخول فرد واحد",
     twoDays: "يومان",
     studentPass: "تذكرة طالب",
@@ -102,6 +110,8 @@ export const ar: Dictionary = {
     note: "يجري الانتهاء من الموضوعات ومواعيد الجلسات، وسيُنشر البرنامج التفصيلي فور تأكيده.",
   },
   tickets: {
+    workshopLabel: "تذكرة يوم الورش",
+    summitLink: "تريد القمة فقط؟ احجز تذاكر القمة",
     heading: "التذاكر",
     price: "جنيه",
     from: "تبدأ من",
@@ -120,7 +130,19 @@ export const ar: Dictionary = {
     opensAt: "يبدأ التسجيل {date}",
     seatsLeft: "الأماكن محدودة — سجّل مبكرًا",
   },
+  workshopSeats: {
+    title: "مقاعد الورش",
+    live: "مباشر",
+    reserved: "مقعد محجوز",
+    left: "مقعد متبقٍ",
+    of: "من إجمالي {capacity} مقعد",
+    justReserved: "+{n} حُجزت للتو",
+    prompt: "احجز مقعدك قبل نفاد الأماكن",
+  },
   nudge: {
+    workshopTitle: "مقاعد الورش تُحجز الآن",
+    workshopWhen: "السبت 30 يناير · جامعة هيرتفوردشاير",
+    workshopCta: "احجز مقعدي في الورش",
     label: "تذكير بالتذاكر",
     title: "المقاعد محدودة",
     seats: "المقاعد المتبقية: {remaining} من {capacity}",

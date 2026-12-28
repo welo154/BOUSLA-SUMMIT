@@ -4,7 +4,7 @@ import { Ticket, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { Locale } from "@/lib/constants";
+import { BOOK_HREF, BOOK_SUMMIT_HREF, type Locale } from "@/lib/constants";
 import { formatCount } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import {
@@ -36,7 +36,7 @@ function subscribeStorage(onChange: () => void) {
 const SERVER_SNAPSHOT = "server";
 
 /**
- * A small, dismissible "get your free ticket" reminder pinned to the bottom of
+ * A small, dismissible "book your workshop seat" reminder pinned to the bottom of
  * the screen. Deliberately gentle:
  *  - appears only after the visitor scrolls a bit or spends a few seconds on
  *    the page, never on first paint;
@@ -120,6 +120,7 @@ export function RegisterNudge({
   const shown = armed && !ctaInView;
 
   const { seats } = data;
+  const workshop = data.day === "workshop";
   const few = seats ? isFewSeats(seats) : false;
   const line = seats
     ? fmt(few ? t.nudge.fewSeats : t.nudge.seats, {
@@ -160,7 +161,8 @@ export function RegisterNudge({
             <Ticket className="size-5 -rotate-12" />
           </span>
           <div className="min-w-0">
-            <p className="font-display text-xl font-bold uppercase leading-tight tracking-wide">{t.nudge.title}</p>
+            <p className="font-display text-xl font-bold uppercase leading-tight tracking-wide">{workshop ? t.nudge.workshopTitle : t.nudge.title}</p>
+            {workshop ? <p className="mt-1 text-sm font-semibold text-violet">{t.nudge.workshopWhen}</p> : null}
             <p className={cn("mt-1 text-sm font-medium", few ? "text-maroon" : "text-ink/80")} data-testid="register-nudge-seats">
               {line}
             </p>
@@ -182,11 +184,11 @@ export function RegisterNudge({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:mt-4">
           <span className="hidden text-xs text-ink/70 sm:inline">{t.nudge.takes}</span>
           <Link
-            href="/register"
+            href={workshop ? BOOK_HREF : BOOK_SUMMIT_HREF}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 sm:w-auto rounded-full border-2 border-ink bg-blush px-5 font-display text-base font-semibold uppercase tracking-wide text-ink shadow-brutal-sm transition-[transform,box-shadow,background-color] duration-200 hover:bg-blush-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink active:translate-y-0.5 active:shadow-none motion-safe:hover:-translate-y-0.5"
           >
             <Ticket aria-hidden className="size-4" />
-            {t.nudge.cta}
+            {workshop ? t.nudge.workshopCta : t.nudge.cta}
           </Link>
         </div>
       </div>

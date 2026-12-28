@@ -6,10 +6,11 @@
  * invents scarcity: when the seat count is unknown it falls back to a plain
  * "places are limited" line.
  */
+import type { Day } from "@/lib/constants";
 import type { RegistrationState } from "@/lib/services/events";
 
 /** localStorage key holding the time (ms) the visitor last dismissed the reminder. */
-export const NUDGE_DISMISS_KEY = "bousla:register-nudge:dismissed-at";
+export const NUDGE_DISMISS_KEY = "bousla:workshop-nudge:dismissed-at";
 /** How long a dismissal is remembered. */
 export const NUDGE_SNOOZE_MS = 3 * 24 * 60 * 60 * 1000;
 /** Show after this much scrolling (fraction of the viewport height)… */
@@ -43,6 +44,8 @@ export interface NudgeSeats {
 }
 
 export interface NudgeData {
+  /** Which day the reminder sells: the workshop first, the summit once it can't be booked. */
+  day: Day;
   /** Real seat counts, or null when they could not be loaded. */
   seats: NudgeSeats | null;
 }
@@ -65,6 +68,7 @@ export function takenPercent(seats: NudgeSeats): number {
  * viewer already holds a ticket or is an organiser.
  */
 export function decideNudge(input: {
+  day: Day;
   registration: RegistrationState;
   stats: { remaining: number; capacity: number } | null;
   viewer: { hasTicket: boolean; isStaff: boolean } | null;
@@ -76,5 +80,5 @@ export function decideNudge(input: {
     s && Number.isFinite(s.remaining) && Number.isFinite(s.capacity) && s.capacity > 0 && s.remaining > 0
       ? { remaining: Math.min(s.remaining, s.capacity), capacity: s.capacity }
       : null;
-  return { seats };
+  return { day: input.day, seats };
 }

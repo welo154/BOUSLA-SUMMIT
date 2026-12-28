@@ -7,6 +7,7 @@ export const en = {
   common: {
     siteName: "Bousla Summit",
     registerFree: "Get tickets",
+    bookWorkshop: "Book workshop",
     signIn: "Sign in",
     signOut: "Sign out",
     dashboard: "My ticket",
@@ -54,6 +55,11 @@ export const en = {
     menu: "Menu",
   },
   hero: {
+    workshopEyebrow: "Workshop day · 30 Jan 2027 · Grades 10–12",
+    workshopDescription:
+      "Spend a full day inside a real faculty at the University of Hertfordshire. Pick from {count} faculties, tour the labs and find out if it’s for you before you choose.",
+    workshopCta: "Book my workshop seat",
+    summitCta: "Summit tickets",
     eyebrow: "Grades 9–12 · 30 Jan & 5 Feb 2027",
     titleA: "Find ur path.",
     titleB: "Shape ur future.",
@@ -72,6 +78,8 @@ export const en = {
     justJoined: "+{n} just booked",
   },
   ticketArt: {
+    workshop: "Workshop",
+    faculties: "Faculties",
     admitOne: "Admit one",
     twoDays: "2 days",
     studentPass: "Student pass",
@@ -100,6 +108,8 @@ export const en = {
     note: "Topics and session times are being finalised. The detailed agenda will be shared once confirmed.",
   },
   tickets: {
+    workshopLabel: "Workshop day ticket",
+    summitLink: "Only want the summit? Get summit tickets",
     heading: "Tickets",
     price: "EGP",
     from: "From",
@@ -118,7 +128,19 @@ export const en = {
     opensAt: "Registration opens {date}",
     seatsLeft: "Limited places — register early",
   },
+  workshopSeats: {
+    title: "Workshop seats",
+    live: "Live",
+    reserved: "reserved",
+    left: "seats left",
+    of: "out of {capacity} seats",
+    justReserved: "+{n} just reserved",
+    prompt: "Reserve yours before they’re gone",
+  },
   nudge: {
+    workshopTitle: "Workshop seats are going",
+    workshopWhen: "Sat 30 Jan · University of Hertfordshire",
+    workshopCta: "Book my workshop seat",
     label: "Ticket reminder",
     title: "Seats are limited",
     seats: "{remaining} of {capacity} seats left",

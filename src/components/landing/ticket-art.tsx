@@ -18,12 +18,15 @@ export function TicketArt({
   locale,
   dateText,
   venueText,
+  workshop = false,
   className,
 }: {
   t: Dictionary;
   locale: Locale;
   dateText: string;
   venueText: string;
+  /** The workshop day's ticket instead of the two-day one. */
+  workshop?: boolean;
   className?: string;
 }) {
   return (
@@ -49,7 +52,9 @@ export function TicketArt({
               </span>
             </div>
             <div className="flex items-end gap-[2cqw]">
-              <span className="font-display text-[15cqw] font-bold uppercase leading-[0.8] text-ink">{t.ticketArt.twoDays}</span>
+              <span className={cn("font-display font-bold uppercase leading-[0.8] text-ink", workshop ? "text-[10cqw]" : "text-[15cqw]")}>
+                {workshop ? t.ticketArt.workshop : t.ticketArt.twoDays}
+              </span>
               <span className="mb-[1cqw] rounded-lg bg-ink px-[1.6cqw] py-[0.5cqw] font-display text-[3.4cqw] font-semibold text-blush">
                 {t.ticketArt.price}
               </span>
@@ -77,7 +82,7 @@ export function TicketArt({
             <Sticker icon="compass" className="w-[17cqw] motion-safe:animate-[spin_14s_linear_infinite]" rotate={8} />
             <div className="leading-none">
               <span className="block font-display text-[9cqw] font-bold text-ink">7</span>
-              <span className="font-display text-[2.6cqw] uppercase tracking-widest text-plum">{t.ticketArt.zones}</span>
+              <span className="font-display text-[2.6cqw] uppercase tracking-widest text-plum">{workshop ? t.ticketArt.faculties : t.ticketArt.zones}</span>
             </div>
           </div>
         </div>

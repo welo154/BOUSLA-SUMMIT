@@ -2,7 +2,7 @@ import { Ticket } from "lucide-react";
 import Link from "next/link";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Badge } from "@/components/ui/card";
-import type { Locale } from "@/lib/constants";
+import { BOOK_HREF, type Locale } from "@/lib/constants";
 import { formatDateTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import type { RegistrationState } from "@/lib/services/events";
@@ -15,7 +15,7 @@ export function RegisterCta({
   label,
   size = "lg",
   variant = "primary",
-  href = "/register",
+  href = BOOK_HREF,
 }: {
   state: RegistrationState;
   t: Dictionary;
@@ -23,7 +23,7 @@ export function RegisterCta({
   label?: string;
   size?: ButtonProps["size"];
   variant?: ButtonProps["variant"];
-  /** Where the button goes when booking is open (e.g. "/register?day=workshop"). */
+  /** Where the button goes when booking is open (the workshop day unless told otherwise). */
   href?: string;
 }) {
   if (state.kind === "sold_out") {

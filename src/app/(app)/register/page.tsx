@@ -21,7 +21,9 @@ export const metadata: Metadata = { title: "Get tickets", robots: { index: false
 
 export default async function RegisterPage(props: PageProps<"/register">) {
   const { day, as } = await props.searchParams;
-  const preselect = day === "workshop" || day === "summit" ? day : undefined;
+  // Workshop tickets are the priority: plain /register links (shared QR, old
+  // posts) arrive with the workshop day picked too, unless they ask for the summit.
+  const preselect = day === "summit" ? "summit" : "workshop";
   // Independent lookups run together instead of one after another.
   const [{ locale, t }, { configured, event }, schemaReady, user] = await Promise.all([
     getI18n(),

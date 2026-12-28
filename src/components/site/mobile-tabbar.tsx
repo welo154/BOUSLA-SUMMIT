@@ -55,12 +55,12 @@ interface Labels {
  * while a form field has focus (so it never rides on top of the keyboard),
  * and is left out of print.
  */
-export function MobileTabBar({ labels, ticketHref }: { labels: Labels; ticketHref: "/register" | "/dashboard" }) {
+export function MobileTabBar({ labels, ticketHref }: { labels: Labels; ticketHref: string }) {
   const pathname = usePathname();
   const onHome = pathname === "/";
   const section = useCurrentSection(onHome);
 
-  const ticketActive = pathname.startsWith(ticketHref);
+  const ticketActive = pathname.startsWith(ticketHref.split("?")[0]);
 
   return (
     <nav aria-label={labels.tabBar} className="mobile-tabbar no-print fixed inset-x-0 bottom-0 z-30 lg:hidden">

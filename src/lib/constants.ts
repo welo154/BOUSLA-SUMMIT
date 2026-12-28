@@ -75,6 +75,14 @@ export const CERTIFICATE_LABELS: Record<CertificateType, { en: string; ar: strin
 export const DAYS = ["workshop", "summit"] as const;
 export type Day = (typeof DAYS)[number];
 
+/**
+ * Where every "get a ticket" link goes. Workshop tickets are the priority, so
+ * the workshop day arrives already picked; the booking form ignores it when
+ * the workshop can't be booked, and the summit stays one tap away.
+ */
+export const BOOK_HREF = "/register?day=workshop";
+export const BOOK_SUMMIT_HREF = "/register?day=summit";
+
 export const ORDER_STATUSES = ["awaiting_payment", "in_review", "paid", "expired", "cancelled"] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 

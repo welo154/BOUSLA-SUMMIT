@@ -6,7 +6,8 @@ import { getI18n } from "@/lib/i18n/server";
 /**
  * DEVELOPMENT-ONLY harness for the "register now" reminder, used by Playwright
  * without a Supabase backend. `?remaining=&capacity=` set the sample seat
- * counts; leave them out to see the no-count wording. 404 in production.
+ * counts; leave them out to see the no-count wording. `?day=summit` shows the
+ * summit version. 404 in production.
  */
 export default async function RegisterNudgePreviewPage(props: PageProps<"/dev/register-nudge-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
@@ -26,7 +27,7 @@ export default async function RegisterNudgePreviewPage(props: PageProps<"/dev/re
           <div key={i} className="h-40 rounded-card border-[3px] border-dashed border-ink/20" />
         ))}
       </div>
-      <RegisterNudge data={{ seats }} t={{ nudge: t.nudge }} locale={locale} preview />
+      <RegisterNudge data={{ day: search.day === "summit" ? "summit" : "workshop", seats }} t={{ nudge: t.nudge }} locale={locale} preview />
     </div>
   );
 }

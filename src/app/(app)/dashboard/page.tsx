@@ -26,7 +26,7 @@ import { getBookingContext } from "@/lib/services/booking-context";
 import type { EventRow } from "@/lib/services/events";
 import { getOwnerTicketQr, getStudentDashboard } from "@/lib/services/tickets";
 import { isTransportLocked, ticketTransportText } from "@/lib/transport";
-import { venueDirectionsUrl, venueLocation, venueMapUrl } from "@/lib/venue";
+import { eventVenue } from "@/lib/venue";
 
 export const metadata: Metadata = { title: "My ticket", robots: { index: false } };
 
@@ -39,27 +39,13 @@ function orderText(order: StudentOrder, t: Dictionary): string {
 }
 
 function placeFor(day: Day, event: EventRow, locale: Locale, t: Dictionary): DashboardPlace {
-  const ar = locale === "ar";
-  const venueText = (ar ? event.venue_name_ar : event.venue_name_en) ?? t.common.tba;
-  if (day === "summit") {
-    return {
-      key: day,
-      title: fmt(t.dashboard.venueFor, { day: t.days[day] }),
-      venueText,
-      address: venueLocation.fullAddress[locale],
-      mapUrl: venueMapUrl(event.map_url),
-      directionsUrl: venueDirectionsUrl(),
-    };
-  }
-  const address = (ar ? event.venue_address_ar : event.venue_address_en) ?? null;
-  const query = encodeURIComponent([event.venue_name_en, event.venue_address_en].filter(Boolean).join(", "));
+  const venue = eventVenue(event, locale);
   return {
     key: day,
     title: fmt(t.dashboard.venueFor, { day: t.days[day] }),
-    venueText,
-    address,
-    mapUrl: event.map_url || `https://www.google.com/maps/search/?api=1&query=${query}`,
-    directionsUrl: `https://www.google.com/maps/dir/?api=1&destination=${query}&travelmode=driving`,
+    venueText: venue?.name ?? t.common.tba,
+    address: venue ? venue.address : t.venue.mapTba,
+    links: venue ? { map: venue.mapUrl, directions: venue.directionsUrl } : null,
   };
 }
 
@@ -136,7 +122,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
       key: h.day,
       title: t.days[h.day],
       dateText: formatEventDate(event.starts_at, locale, event.time_confirmed) ?? t.common.tba,
-      venueText: (ar ? event.venue_name_ar : event.venue_name_en) ?? t.common.tba,
+      venueText: eventVenue(event, locale)?.name ?? t.common.tba,
       detail: faculty ? `${t.dashboard.faculty}: ${ar ? faculty.name_ar : faculty.name_en}` : null,
       transportText,
       note,
@@ -287,7 +273,6 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
       ) : (
         <DashboardTicketSection
           t={t}
-          locale={locale}
           holderName={name}
           reference={reference}
           status={status}
@@ -301,7 +286,6 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
               : null
           }
           canResend={paidDays.length > 0}
-          mapUrl={primary.map_url}
           transportText={transportText}
           days={shown.length > 1 || events.workshop ? dayRows : null}
           sideTop={sideTop}

@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   const event = await getEventForDay(day.data);
   if (!event) return NextResponse.json({ error: "not_found" }, { status: 404 });
   try {
-    const board = await getBusBoard(event.id, day.data);
+    const board = await getBusBoard(event);
     return NextResponse.json(board, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     log.error("buses.board_failed", { error: err instanceof Error ? err.message : String(err) });

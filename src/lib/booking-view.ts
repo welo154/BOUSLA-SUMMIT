@@ -3,10 +3,10 @@ import type { Locale } from "@/lib/constants";
 import { formatDateTime, formatEventDate, formatEventTimeRange } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import type { BookingContext } from "@/lib/services/booking-context";
+import { eventVenue } from "@/lib/venue";
 
 /** The days as the booking form shows them (public registration and the admin "add" page). */
 export function toBookingDays(ctx: BookingContext, t: Dictionary, locale: Locale): BookingDay[] {
-  const ar = locale === "ar";
   return ctx.days.map((d) => {
     const time = d.event.time_confirmed ? formatEventTimeRange(d.event.starts_at, d.event.ends_at, locale) : null;
     const date = formatEventDate(d.event.starts_at, locale, false) ?? t.common.tba;
@@ -29,7 +29,7 @@ export function toBookingDays(ctx: BookingContext, t: Dictionary, locale: Locale
       day: d.day,
       title: t.days[d.day],
       dateText: time ? `${date} · ${time}` : date,
-      venueText: (ar ? d.event.venue_name_ar : d.event.venue_name_en) ?? t.common.tba,
+      venueText: eventVenue(d.event, locale)?.name ?? t.common.tba,
       bookable: d.bookable,
       unavailable,
       points: d.points.map((p) => ({

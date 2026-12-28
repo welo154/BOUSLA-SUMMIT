@@ -23,11 +23,13 @@ test.describe("public website", () => {
     // Paid tickets: no "free" promise, and (with no backend) no invented prices.
     await expect(page.locator("#tickets")).toContainText("2 days");
     await expect(page.locator("#tickets")).not.toContainText(/free|0 EGP/i);
-    await expect(page.locator("#venue")).toContainText("Seven Pillars International School");
+    // No venue announced: says so, with no map, directions or old venue anywhere.
+    await expect(page.locator("#venue")).toContainText("To be announced");
+    await expect(page.getByTestId("venue-map")).toHaveCount(0);
+    await expect(page.locator("#venue").getByRole("link", { name: /directions|google maps/i })).toHaveCount(0);
+    await expect(page.locator("#programme")).toContainText("To be announced");
     // Confirmed in the portfolio: 12:00 PM – 10:00 PM (Cairo).
     await expect(page.locator("#venue")).toContainText(/12:00 pm – 10:00 pm/i);
-    // No map URL configured → honest placeholder, no fake link.
-    await expect(page.locator("#venue").getByRole("link", { name: /open in maps/i })).toHaveCount(0);
   });
 
   test("workshop day section: date, campus, grades, faculties, prices and a booking link", async ({ page, context }) => {

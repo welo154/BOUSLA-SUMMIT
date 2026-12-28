@@ -1,5 +1,4 @@
 import type { BusBoard, BusView } from "./bus-tracking";
-import { venueLocation } from "./venue";
 
 /**
  * Sample buses for the development previews (/dev/bus-preview,
@@ -82,7 +81,7 @@ export function sampleBoard(now: number = Date.now()): BusBoard {
   ];
   return {
     generatedAt: new Date(now).toISOString(),
-    destination: { lat: venueLocation.lat, lng: venueLocation.lng, name_en: "Seven Pillars International School", name_ar: "مدرسة سفن بيلارز الدولية" },
+    destination: null,
     buses,
   };
 }

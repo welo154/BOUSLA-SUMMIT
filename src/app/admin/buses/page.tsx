@@ -17,7 +17,7 @@ export default async function BusesPage(props: PageProps<"/admin/buses">) {
   if (!sel || !event) return <Alert tone="warning">{t.common.notConfigured}</Alert>;
   if (!(await busSchemaReady())) return <Alert tone="warning">{t.admin.busesPage.schemaMissing}</Alert>;
   const [board, checkpoints, summary] = await Promise.all([
-    getBusBoard(event.id, sel.day),
+    getBusBoard(event),
     listCheckpoints(event.id),
     getTransportSummary(event.id),
   ]);

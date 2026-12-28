@@ -34,7 +34,7 @@ export default async function RegisterPreviewPage(props: PageProps<"/dev/registe
       day: "summit",
       title: t.days.summit,
       dateText: ar ? "الجمعة 5 فبراير" : "Fri 5 Feb",
-      venueText: "Seven Pillars International School",
+      venueText: t.common.tba,
       bookable: true,
       unavailable: null,
       points: SAMPLE_POINTS,

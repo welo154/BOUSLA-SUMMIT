@@ -44,7 +44,7 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
           key: "summit",
           title: t.days.summit,
           dateText: summitDate,
-          venueText: ar ? "مدرسة سفن بيلارز الدولية" : "Seven Pillars International School",
+          venueText: t.common.tba,
           transportText: t.transport.ownTransport,
           note: pending ? t.dashboard.dayPending : null,
         },
@@ -63,7 +63,6 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
       </Alert>
       <DashboardTicketSection
         t={t}
-        locale={locale}
         holderName={typeof name === "string" ? name : parent ? (ar ? "هدى علي" : "Hoda Ali") : ar ? "منى أحمد عبد الرحمن" : "Mona Ahmed"}
         reference="BSL-7KQ4-M2XD"
         parentOf={parent ? fmt(t.parent.parentOf, { name: ar ? "منى أحمد" : "Mona Ahmed" }) : null}
@@ -95,10 +94,24 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
         }
         eventTitle={twoDays ? t.days.both : locale === "ar" ? "قمة بوصلة" : "Bousla Summit"}
         dateText={formatEventDate("2027-02-04T22:00:00.000Z", locale, false) ?? ""}
-        venueText={locale === "ar" ? "مدرسة سفن بيلارز الدولية" : "Seven Pillars International School"}
+        venueText={t.common.tba}
         checkedInText={null}
         transportText={locale === "ar" ? "مدينة نصر · 7:30 ص" : "Nasr City · 7:30 am"}
         canResend={false}
+        places={[
+          ...(twoDays
+            ? [
+                {
+                  key: "workshop",
+                  title: fmt(t.dashboard.venueFor, { day: t.days.workshop }),
+                  venueText: ar ? "جامعة هيرتفوردشاير" : "University of Hertfordshire",
+                  address: null,
+                  links: { map: "https://www.google.com/maps/search/?api=1&query=UH", directions: "https://www.google.com/maps/dir/?api=1&destination=UH" },
+                },
+              ]
+            : []),
+          { key: "summit", title: fmt(t.dashboard.venueFor, { day: t.days.summit }), venueText: t.common.tba, address: t.venue.mapTba, links: null },
+        ]}
       />
       <InstallAppCard t={t.pwa} className="mt-12 max-w-2xl" />
     </div>

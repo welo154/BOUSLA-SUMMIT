@@ -6,7 +6,7 @@ import { formatEgp } from "@/lib/pricing";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
 import { ticketTransportText, type PickupPointLabel } from "@/lib/transport";
-import { venueDirectionsUrl } from "@/lib/venue";
+import { eventVenue } from "@/lib/venue";
 import { getOwnerTicketQr } from "@/lib/services/tickets";
 import { ticketLinkUrl } from "@/lib/services/student-access";
 import { ownTransportLabel, renderPaymentEmail, renderTicketEmail } from "./templates";
@@ -114,6 +114,7 @@ type EventInfo = {
   venue_name_ar: string | null;
   venue_address_en: string | null;
   venue_address_ar: string | null;
+  map_url: string | null;
 };
 
 const DAY_TITLES = {
@@ -147,7 +148,7 @@ async function loadTicketSet(ticketId: string) {
   const all = [p, ...((siblings ?? []) as unknown as TicketRow[])];
   const { data: events } = await db
     .from("events")
-    .select("id, kind, title_en, title_ar, starts_at, time_confirmed, venue_name_en, venue_name_ar, venue_address_en, venue_address_ar")
+    .select("id, kind, title_en, title_ar, starts_at, time_confirmed, venue_name_en, venue_name_ar, venue_address_en, venue_address_ar, map_url")
     .in(
       "id",
       all.map((x) => x.event_id),
@@ -213,8 +214,10 @@ async function buildMessage(row: OutboxRow) {
     });
   }
 
-  const venueOf = (e: EventInfo) =>
-    [ar ? e.venue_name_ar : e.venue_name_en, ar ? e.venue_address_ar : e.venue_address_en].filter(Boolean).join(" — ") || null;
+  const venueOf = (e: EventInfo) => {
+    const v = eventVenue(e, row.locale);
+    return v ? [v.name, v.address].filter(Boolean).join(" — ") : null;
+  };
   const transportOf = (x: TicketRow) =>
     x.registrations
       ? ticketTransportText(x.registrations.needs_transport, x.registrations.transport_points, row.locale, ownTransportLabel(row.locale))
@@ -245,8 +248,8 @@ async function buildMessage(row: OutboxRow) {
     dateText: formatEventDate(event.starts_at, row.locale, event.time_confirmed),
     venueText: venueOf(event),
     transportText: transportOf(ticket),
-    // Directions point at the summit venue; the workshop day uses its own map link on the ticket page.
-    directionsUrl: event.kind === "workshop" ? null : venueDirectionsUrl(),
+    // No link while the venue isn't announced; the workshop day uses its own map link on the ticket page.
+    directionsUrl: event.kind === "workshop" ? null : (eventVenue(event, row.locale)?.directionsUrl ?? null),
     dashboardUrl,
     qrCid: qrBase64 ? QR_CID : null,
     days,

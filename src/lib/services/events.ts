@@ -3,7 +3,6 @@ import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { fallbackEvent } from "@/content/site";
 import {
-  OFFLINE_WORKSHOP_RESERVATIONS,
   attendeeCount,
   remainingAfterOffline,
   seatsTaken,
@@ -134,13 +133,13 @@ export const getEventStats = cache(async (eventId: string): Promise<EventStats |
 // register_for_event function enforces capacity itself, and admin pages keep
 // using the uncached getEventStats.
 const loadPublicSeats = unstable_cache(
-  async (eventId: string): Promise<{ remaining: number; taken: number; capacity: number }> => {
+  async (eventId: string): Promise<{ remaining: number; taken: number }> => {
     const { data, error } = await adminClient().rpc("event_stats", { p_event_id: eventId });
     if (error) throw new Error(error.message);
     const stats = data as EventStats;
-    return { remaining: stats.remaining, taken: seatsTaken(stats), capacity: stats.capacity };
+    return { remaining: stats.remaining, taken: seatsTaken(stats) };
   },
-  ["event-public-seats-v2"],
+  ["event-public-seats"],
   { tags: [EVENT_STATS_CACHE_TAG], revalidate: 15 },
 );
 
@@ -149,13 +148,13 @@ const loadPublicSeats = unstable_cache(
  * offline (OFFLINE_ATTENDEES) hold seats too, so they are taken off here: with
  * 1,000 seats and nobody booked online yet, visitors see 550 left, and the
  * booking form treats the day as sold out once those 550 are gone. Workshop
- * seats reserved offline (OFFLINE_WORKSHOP_RESERVATIONS) work the same way.
+ * seats work the same way (see workshopSeats).
  */
 export async function getPublicRemaining(eventId: string): Promise<number | null> {
   try {
-    const [{ remaining }, { summit, workshop }] = await Promise.all([loadPublicSeats(eventId), getEventDays()]);
+    const [{ remaining, taken }, { summit, workshop }] = await Promise.all([loadPublicSeats(eventId), getEventDays()]);
     if (summit?.id === eventId) return remainingAfterOffline(remaining);
-    if (workshop?.id === eventId) return remainingAfterOffline(remaining, OFFLINE_WORKSHOP_RESERVATIONS);
+    if (workshop?.id === eventId) return workshopSeats(taken, remaining)?.remaining ?? remaining;
     return remaining;
   } catch (e) {
     log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
@@ -184,23 +183,22 @@ export async function getPublicAttendeeCount(): Promise<number | null> {
 }
 
 /**
- * The public workshop counter (reserved / left / capacity). Capacity is the
- * workshop's own, saved in /admin/settings. Null when it can't be loaded, so
+ * The public workshop counter (reserved / left / total). Null when it can't be loaded, so
  * pages hide the counter instead of showing made-up numbers.
  */
 export async function getPublicWorkshopSeats(): Promise<WorkshopSeats | null> {
-  // Development-only preview without a backend, e.g. DEV_WORKSHOP_PREVIEW=40/300
-  // (seats booked online/capacity). Ignored in production.
+  // Development-only preview without a backend, e.g. DEV_WORKSHOP_PREVIEW=40/960
+  // (seats booked online/seats the website may still sell). Ignored in production.
   const preview = process.env.NODE_ENV !== "production" ? process.env.DEV_WORKSHOP_PREVIEW : undefined;
   if (preview) {
-    const [taken, capacity] = preview.split("/").map(Number);
-    return workshopSeats(taken, capacity);
+    const [taken, remaining] = preview.split("/").map(Number);
+    return workshopSeats(taken, remaining);
   }
   const event = await getWorkshopEvent();
   if (!event) return null;
   try {
-    const { taken, capacity } = await loadPublicSeats(event.id);
-    return workshopSeats(taken, capacity);
+    const { taken, remaining } = await loadPublicSeats(event.id);
+    return workshopSeats(taken, remaining);
   } catch (e) {
     log.error("events.stats_failed", { error: e instanceof Error ? e.message : String(e) });
     return null;

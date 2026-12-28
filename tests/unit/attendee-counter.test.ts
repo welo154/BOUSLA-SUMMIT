@@ -31,22 +31,26 @@ describe("attendee counter", () => {
 });
 
 describe("workshop seat counter", () => {
-  it("reserved and left always add up to the capacity", () => {
-    expect(workshopSeats(40, 300, 0)).toEqual({ reserved: 40, remaining: 260, capacity: 300 });
-    expect(workshopSeats(40, 300, 100)).toEqual({ reserved: 140, remaining: 160, capacity: 300 });
+  it("starts at 518 reserved and 982 left of 1,500", () => {
+    expect(workshopSeats(0, 1000)).toEqual({ reserved: 518, remaining: 982, capacity: 1500 });
   });
 
-  it("stops at the capacity", () => {
-    expect(workshopSeats(290, 300, 100)).toEqual({ reserved: 300, remaining: 0, capacity: 300 });
+  it("moves one seat from left to reserved per website booking", () => {
+    expect(workshopSeats(1, 999)).toEqual({ reserved: 519, remaining: 981, capacity: 1500 });
   });
 
-  it("has nothing to show without a capacity or a count", () => {
-    expect(workshopSeats(5, 0, 0)).toBeNull();
-    expect(workshopSeats(Number.NaN, 300, 0)).toBeNull();
+  it("shows the same numbers once the saved capacity is raised to 1,500", () => {
+    expect(workshopSeats(10, 1490)).toEqual({ reserved: 528, remaining: 972, capacity: 1500 });
   });
 
-  it("takes offline reservations off the seats the booking form offers", () => {
-    expect(remainingAfterOffline(300, 100)).toBe(200);
-    expect(remainingAfterOffline(50, 100)).toBe(0);
+  it("never offers more than the website may still sell, or goes below zero", () => {
+    expect(workshopSeats(100, 200)).toEqual({ reserved: 618, remaining: 200, capacity: 818 });
+    expect(workshopSeats(982, 18)?.remaining).toBe(0);
+    expect(workshopSeats(990, 10)?.remaining).toBe(0);
+  });
+
+  it("has nothing to show without usable numbers", () => {
+    expect(workshopSeats(Number.NaN, 300)).toBeNull();
+    expect(workshopSeats(5, Number.NaN)).toBeNull();
   });
 });

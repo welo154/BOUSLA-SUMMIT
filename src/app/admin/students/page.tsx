@@ -81,9 +81,9 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
         <div className="ms-auto flex flex-wrap gap-2">
           {isWorkshop ? (
             <Button asChild size="sm" variant="outline">
-              <Link href="/admin/students/new?as=staff" data-testid="add-staff-ticket">
+              <Link href="/admin/promo-codes" data-testid="staff-codes-link">
                 <BadgeCheck aria-hidden />
-                {t.staffTicket.add}
+                {t.staffTicket.manageCodes}
               </Link>
             </Button>
           ) : null}

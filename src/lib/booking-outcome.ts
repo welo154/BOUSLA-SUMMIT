@@ -3,7 +3,7 @@ import type { Day } from "@/lib/constants";
 
 type BookingFailure = Extract<BookActionResult, { ok: false }>;
 
-/** Turns a failed booking outcome (students or parents) into the form's answer. */
+/** Turns a failed booking outcome (students, parents or staff) into the form's answer. */
 export function bookFailure(result: { outcome: string; day?: Day }): BookingFailure {
   const day = "day" in result ? result.day : undefined;
   switch (result.outcome) {
@@ -56,6 +56,7 @@ export function bookFailure(result: { outcome: string; day?: Day }): BookingFail
     case "promo_expired":
     case "promo_used_up":
     case "promo_already_used":
+    case "promo_staff_code":
       return { ok: false, fieldErrors: { promoCode: result.outcome }, formError: "promo" };
     default:
       return { ok: false, formError: "failed" };

@@ -8,7 +8,7 @@ import { useForm, type UseFormRegister } from "react-hook-form";
 import { adminDeleteAttendeeAction, adminUpdateAttendeeAction, type AdminEditResult } from "@/app/actions/admin";
 import { ParentFields, type ParentFormValues } from "@/components/student/parent-fields";
 import { ProfileFields, type ProfileFormValues } from "@/components/student/profile-fields";
-import { StaffFields, type StaffFormValues } from "@/components/admin/staff-ticket-form";
+import { StaffFields, type StaffFormValues } from "@/components/student/staff-fields";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";

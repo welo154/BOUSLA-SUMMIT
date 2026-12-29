@@ -1,7 +1,7 @@
 import "server-only";
 import { toCsv } from "@/lib/csv";
 import { log } from "@/lib/log";
-import type { DiscountKind, PromoBatchInput, PromoDiscount } from "@/lib/promo";
+import type { DiscountKind, PromoBatchInput, PromoDiscount, PromoKind } from "@/lib/promo";
 import { adminClient } from "@/lib/supabase/admin";
 
 /*
@@ -11,7 +11,7 @@ import { adminClient } from "@/lib/supabase/admin";
 
 export type PromoCheck =
   | { outcome: "valid"; discount: PromoDiscount }
-  | { outcome: "invalid" | "expired" | "used_up" | "already_used" | "error" };
+  | { outcome: "invalid" | "expired" | "used_up" | "already_used" | "staff_code" | "error" };
 
 /** The booking form's "Apply": is this code usable, and what does it take off? */
 export async function checkPromoCode(userId: string | null, code: string): Promise<PromoCheck> {
@@ -23,6 +23,27 @@ export async function checkPromoCode(userId: string | null, code: string): Promi
   const r = (data ?? {}) as { outcome?: string; code?: string; discount_kind?: DiscountKind; discount_value?: number };
   if (r.outcome === "valid" && r.code && r.discount_kind && typeof r.discount_value === "number") {
     return { outcome: "valid", discount: { code: r.code, kind: r.discount_kind, value: r.discount_value } };
+  }
+  if (r.outcome === "invalid" || r.outcome === "expired" || r.outcome === "used_up" || r.outcome === "already_used" || r.outcome === "staff_code") {
+    return { outcome: r.outcome };
+  }
+  return { outcome: "error" };
+}
+
+export type StaffCodeCheck =
+  | { outcome: "valid"; code: string; busPrice: number }
+  | { outcome: "invalid" | "expired" | "used_up" | "already_used" | "error" };
+
+/** The staff form's first step: is this staff code usable, and what does the bus cost with it? */
+export async function checkStaffCode(userId: string | null, code: string): Promise<StaffCodeCheck> {
+  const { data, error } = await adminClient().rpc("check_staff_code", { p_user_id: userId, p_code: code });
+  if (error) {
+    log.error("promo.staff_check_failed", { error: error.message, code: error.code });
+    return { outcome: "error" };
+  }
+  const r = (data ?? {}) as { outcome?: string; code?: string; bus_price_egp?: number };
+  if (r.outcome === "valid" && r.code && typeof r.bus_price_egp === "number") {
+    return { outcome: "valid", code: r.code, busPrice: r.bus_price_egp };
   }
   if (r.outcome === "invalid" || r.outcome === "expired" || r.outcome === "used_up" || r.outcome === "already_used") {
     return { outcome: r.outcome };
@@ -47,6 +68,9 @@ export interface PromoBatch {
   /** Bookings that ever used one of its codes (a list with any can't be deleted). */
   ever_used_count: number;
   is_expired: boolean;
+  /** Absent before upgrade-2026-12-29-staff-promo-codes.sql. */
+  kind?: PromoKind;
+  bus_price_egp?: number | null;
 }
 
 export interface PromoCodeRow {
@@ -102,10 +126,19 @@ const batchData = (b: PromoBatchInput, expiresAt: string | null) => ({
   uses_per_code: b.uses_per_code,
   expires_at: expiresAt ?? "",
   is_active: b.is_active,
+  kind: b.kind,
+  bus_price_egp: b.bus_price_egp,
 });
 
-export const createPromoBatch = (adminId: string, b: PromoBatchInput, expiresAt: string | null, codes: string[]) =>
-  call("create_promo_batch", { p_admin_id: adminId, p_data: batchData(b, expiresAt), p_codes: codes });
+export async function createPromoBatch(adminId: string, b: PromoBatchInput, expiresAt: string | null, codes: string[]): Promise<Outcome> {
+  // A database without the staff codes upgrade would ignore the kind and make
+  // a free-entry code for students, so check first.
+  if (b.kind === "staff") {
+    const { error } = await adminClient().from("promo_batches").select("kind").limit(1);
+    if (error) return { outcome: error.code === "42703" ? "staff_not_ready" : "error" };
+  }
+  return call("create_promo_batch", { p_admin_id: adminId, p_data: batchData(b, expiresAt), p_codes: codes });
+}
 
 export const addPromoCodes = (adminId: string, batchId: string, codes: string[]) =>
   call("add_promo_codes", { p_admin_id: adminId, p_batch_id: batchId, p_codes: codes });
@@ -125,10 +158,10 @@ export const deletePromoCode = (adminId: string, codeId: string) =>
 /** One list's codes as CSV, to send to the school. */
 export async function exportPromoCodesCsv(batchId: string): Promise<{ csv: string; name: string; count: number } | null> {
   const db = adminClient();
-  const { data: batch } = await db.from("promo_batches").select("name, discount_kind, discount_value").eq("id", batchId).maybeSingle();
+  const { data: batch } = await db.from("promo_batches").select("*").eq("id", batchId).maybeSingle();
   if (!batch) return null;
   const codes = await listPromoCodes(batchId);
-  const discount = batch.discount_kind === "percent" ? `${batch.discount_value}%` : `EGP ${batch.discount_value}`;
+  const discount = batch.kind === "staff" ? `Staff, bus EGP ${batch.bus_price_egp}` : batch.discount_kind === "percent" ? `${batch.discount_value}%` : `EGP ${batch.discount_value}`;
   const csv = toCsv(
     ["code", "list", "discount", "active", "uses", "used_by"],
     codes.map((c) => [c.code, batch.name, discount, c.is_active ? "yes" : "no", c.use_count, c.used_by ?? ""]),

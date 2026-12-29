@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { staffRegisterHref } from "@/lib/promo";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -90,7 +91,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
   const ar = locale === "ar";
   const name = profile?.full_name ?? viewer.email;
   const isParent = profile?.attendee_type === "parent";
-  // Staff tickets are added and changed by organisers, never from this page.
+  // Staff register with their code; days are never added to a staff ticket.
   const isStaffTicket = profile?.attendee_type === "staff";
   const parentOf = isParent && profile?.child_name ? fmt(t.parent.parentOf, { name: profile.child_name }) : null;
 
@@ -256,11 +257,11 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
             {t.payment.expiredTitle}
           </p>
           <p className="mt-2 text-ink/80">{isStaffTicket ? t.staffTicket.expiredBody : t.payment.expiredBody}</p>
-          {isStaffTicket ? null : (
-            <Button asChild className="mt-6">
-              <Link href={expiredOrder.includes_workshop ? BOOK_HREF : BOOK_SUMMIT_HREF}>{t.payment.bookAgain}</Link>
-            </Button>
-          )}
+          <Button asChild className="mt-6">
+            <Link href={isStaffTicket ? staffRegisterHref() : expiredOrder.includes_workshop ? BOOK_HREF : BOOK_SUMMIT_HREF}>
+              {t.payment.bookAgain}
+            </Link>
+          </Button>
         </Card>
       ) : null}
 

@@ -74,16 +74,16 @@ test.describe("admin promo codes screen (dev preview)", () => {
   test("shows each code with its discount, uses and who used it", async ({ page }) => {
     await page.goto("/dev/promo-preview");
     const lists = page.getByTestId("promo-batch");
-    await expect(lists).toHaveCount(3);
+    await expect(lists).toHaveCount(4);
     await expect(lists.nth(0)).toContainText("TAJAN-BOUSLA");
     await expect(lists.nth(0).getByTestId("promo-discount-badge")).toHaveText("Free entry");
     await expect(lists.nth(0)).toContainText("3 of 50 students used it");
     await expect(lists.nth(0)).not.toContainText("Add more codes");
     await expect(lists.nth(1).getByTestId("promo-discount-badge")).toHaveText("50%");
     // A list made before codes were typed by hand still shows its codes.
-    await expect(lists.nth(2)).toContainText("40 codes");
-    await expect(lists.nth(2).getByTestId("promo-discount-badge")).toHaveText("EGP 50");
-    await expect(lists.nth(2)).toContainText("Switched off");
+    await expect(lists.nth(3)).toContainText("40 codes");
+    await expect(lists.nth(3).getByTestId("promo-discount-badge")).toHaveText("EGP 50");
+    await expect(lists.nth(3)).toContainText("Switched off");
 
     await lists.nth(0).getByRole("button", { name: "Who used it" }).click();
     await expect(lists.nth(0).getByTestId("promo-codes-table")).toContainText("Mona Adel, Youssef Hany, Salma Tarek");

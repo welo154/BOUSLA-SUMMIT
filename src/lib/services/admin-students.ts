@@ -2,15 +2,16 @@ import "server-only";
 import type { AttendeeType, Locale } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
-import type { BookingData, ParentBookingData, ParentFieldsData, ProfileUpdateData, StaffFieldsData, StaffTicketData } from "@/lib/validation";
-import { bookParentTicket, bookStaffTicket, bookTickets, getOpenOrder, RECEIPT_BUCKET, reviewOrder, type BookOutcome } from "./booking";
+import type { BookingData, ParentBookingData, ParentFieldsData, ProfileUpdateData, StaffFieldsData } from "@/lib/validation";
+import { bookParentTicket, bookTickets, getOpenOrder, RECEIPT_BUCKET, reviewOrder, type BookOutcome } from "./booking";
 import { getBookingContext } from "./booking-context";
 import { findOrCreateStudentAccount, hasStaffRole } from "./student-access";
 import { enqueueTicketEmail } from "./tickets";
 
 /*
- * Students, parents and staff tickets managed by a full admin: add one by hand,
- * edit their details (email included) and delete them with everything they booked.
+ * Students, parents and staff tickets managed by a full admin: add a student or
+ * parent by hand, edit anyone's details (email included) and delete them with
+ * everything they booked. Staff register themselves with a staff promo code.
  *
  * Every function assumes the caller was ALREADY authorized as a full admin
  * (server action → authorize("admin")). Bookings go through the same
@@ -114,46 +115,6 @@ async function settleOrder(adminId: string, booked: { orderId: string; orderStat
   if (review.outcome === "updated") return "paid";
   log.error("admin.add_approve_failed", { outcome: review.outcome });
   return "awaiting_payment";
-}
-
-/**
- * Gives a staff member a free workshop ticket. Unlike students, the email may
- * belong to a team member (their account and permissions stay as they are).
- */
-export async function adminAddStaffTicket(adminId: string, data: StaffTicketData, paid: boolean, locale: Locale): Promise<AddOutcome> {
-  const account = await findOrCreateStudentAccount(data.email);
-  if (!account) return { outcome: "account_failed" };
-
-  const ctx = await getBookingContext(account.userId);
-  const result = ctx.events.workshop
-    ? await bookStaffTicket(
-        adminId,
-        { id: account.userId, email: account.email },
-        ctx.events.workshop.id,
-        data,
-        ctx.options.workshopTransport,
-        locale,
-      )
-    : ({ outcome: "event_not_found", day: "workshop" } as const);
-
-  if (result.outcome !== "booked" || !("orderId" in result)) {
-    // Don't leave an empty account behind when the booking itself failed.
-    if (account.created) await adminClient().auth.admin.deleteUser(account.userId).catch(() => null);
-    if (["already_registered", "pending_order", "wrong_audience"].includes(result.outcome)) {
-      return { outcome: "email_registered", registrationId: await latestRegistrationId(account.userId), email: account.email };
-    }
-    return { outcome: "booking_failed", result };
-  }
-
-  const orderStatus = paid ? await settleOrder(adminId, result) : result.orderStatus;
-  await writeStudentAudit(adminId, "student.create", account.userId, {
-    email: account.email,
-    audience: "staff",
-    reference: result.reference,
-    amount_egp: result.amount,
-    marked_paid: paid && result.amount > 0 && orderStatus === "paid",
-  });
-  return { outcome: "booked", orderStatus, registrationId: await latestRegistrationId(account.userId), email: account.email };
 }
 
 async function writeStudentAudit(actorId: string, action: string, userId: string, details: Record<string, unknown>) {

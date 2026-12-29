@@ -1,8 +1,5 @@
 import { notFound } from "next/navigation";
 import { DeleteStudent, StudentDetailsCard } from "@/components/admin/student-manage";
-import type { AdminAddResult } from "@/app/actions/admin";
-import { StaffTicketForm } from "@/components/admin/staff-ticket-form";
-import { StaffBusPriceForm } from "@/components/admin/payments-manager";
 import { AudienceTabs } from "@/components/student/audience-tabs";
 import { BookingForm, type BookingDay } from "@/components/student/booking-form";
 import { Alert, Card } from "@/components/ui/card";
@@ -14,9 +11,8 @@ import { SAMPLE_FACULTIES, SAMPLE_PACKAGES, SAMPLE_POINTS } from "../samples";
 /**
  * DEVELOPMENT-ONLY harness for the admin student tools, with sample data and
  * no authentication. 404 in production.
- *   ?view=add            the "Add a student or parent" form (?as=parent|staff, ?result=done|later|registered)
+ *   ?view=add            the "Add a student or parent" form (?as=parent, ?result=done|later|registered)
  *   ?view=detail         a student's details card with Edit and Delete (?as=parent|staff)
- *   ?view=staff-price    the staff bus price on the payments page
  */
 export default async function AdminStudentsPreviewPage(props: PageProps<"/dev/admin-students-preview">) {
   if (process.env.NODE_ENV === "production") notFound();
@@ -25,14 +21,6 @@ export default async function AdminStudentsPreviewPage(props: PageProps<"/dev/ad
   const staff = as === "staff";
   const { locale, t } = await getI18n();
   const ar = locale === "ar";
-
-  if (view === "staff-price") {
-    return (
-      <div className="mx-auto max-w-5xl px-4 py-6">
-        <StaffBusPriceForm t={t} price={50} />
-      </div>
-    );
-  }
 
   if (view === "detail") {
     const c = t.admin.columns;
@@ -89,33 +77,15 @@ export default async function AdminStudentsPreviewPage(props: PageProps<"/dev/ad
     { day: "summit", title: t.days.summit, dateText: ar ? "الجمعة 5 فبراير" : "Fri 5 Feb", venueText: t.common.tba, bookable: true, unavailable: null, points: SAMPLE_POINTS },
   ];
   const a = t.admin.add;
-  const previewResult: AdminAddResult | undefined =
-    result === "done" || result === "later"
-              ? { ok: true, orderStatus: result === "done" ? "paid" : "awaiting_payment", signedIn: false, email: "mona@example.com", registrationId: "00000000-0000-4000-8000-0000000000aa" }
-              : result === "registered"
-                ? { ok: false, formError: "email_registered", email: "mona@example.com", registrationId: "00000000-0000-4000-8000-0000000000aa" }
-                : undefined;
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6">
       <Alert tone="warning">Development preview — sample data, submitting does nothing.</Alert>
       <div>
-        <h2 className="font-display text-3xl font-bold uppercase">{staff ? t.staffTicket.title : a.title}</h2>
-        <p className="mt-2 max-w-2xl text-ink/80">{staff ? t.staffTicket.intro : a.intro}</p>
+        <h2 className="font-display text-3xl font-bold uppercase">{a.title}</h2>
+        <p className="mt-2 max-w-2xl text-ink/80">{a.intro}</p>
       </div>
       <Card className="p-5 shadow-brutal-sm sm:p-8">
-        <AudienceTabs t={t} audience={staff ? "staff" : parent ? "parent" : "student"} base="/dev/admin-students-preview" labels={{ student: a.tabStudent, parent: a.tabParent, staff: t.staffTicket.badge, nav: a.tabsLabel }} />
-        {staff ? (
-          <StaffTicketForm
-            t={t}
-            locale={locale}
-            day={days[0]}
-            faculties={SAMPLE_FACULTIES}
-            busPrice={50}
-            holdHours={48}
-            teamEmails={["omar@example.com", "salma@example.com"]}
-            previewResult={previewResult}
-          />
-        ) : (
+        <AudienceTabs t={t} audience={parent ? "parent" : "student"} base="/dev/admin-students-preview" labels={{ student: a.tabStudent, parent: a.tabParent, nav: a.tabsLabel }} />
         <BookingForm
           key={parent ? "parent" : "student"}
           t={t}
@@ -128,9 +98,14 @@ export default async function AdminStudentsPreviewPage(props: PageProps<"/dev/ad
           audience={parent ? "parent" : "student"}
           mode="admin"
           options={{ summitOpen: true, workshopOpen: true, summitTransport: true, workshopTransport: true, faculties: true }}
-          previewResult={previewResult}
+          previewResult={
+            result === "done" || result === "later"
+              ? { ok: true, orderStatus: result === "done" ? "paid" : "awaiting_payment", signedIn: false, email: "mona@example.com", registrationId: "00000000-0000-4000-8000-0000000000aa" }
+              : result === "registered"
+                ? { ok: false, formError: "email_registered", email: "mona@example.com", registrationId: "00000000-0000-4000-8000-0000000000aa" }
+                : undefined
+          }
         />
-        )}
       </Card>
     </div>
   );

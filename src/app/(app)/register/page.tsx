@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthPanel } from "@/components/site/page-shell";
+import { StaffCodeLink } from "@/components/student/staff-code-link";
+import { StaffRegisterForm } from "@/components/student/staff-register-form";
 import { BookingForm } from "@/components/student/booking-form";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/card";
 import { toBookingDays, toFacultyOptions } from "@/lib/booking-view";
 import { formatDateTime } from "@/lib/format";
 import { AudienceTabs } from "@/components/student/audience-tabs";
+import { normalizePromoCode } from "@/lib/promo";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { getCurrentUser } from "@/lib/services/auth";
@@ -20,7 +23,7 @@ import { createUserClient } from "@/lib/supabase/server";
 export const metadata: Metadata = { title: "Get tickets", robots: { index: false } };
 
 export default async function RegisterPage(props: PageProps<"/register">) {
-  const { day, as } = await props.searchParams;
+  const { day, as, promo } = await props.searchParams;
   // Workshop tickets are the priority: plain /register links (shared QR, old
   // posts) arrive with the workshop day picked too, unless they ask for the summit.
   const preselect = day === "summit" ? "summit" : "workshop";
@@ -65,6 +68,42 @@ export default async function RegisterPage(props: PageProps<"/register">) {
   const ctx = await (visitorCtx ?? getBookingContext(user!.id));
 
   const anyHeld = ctx.days.some((d) => d.held);
+  // Staff use their own form. Their code decides, so it works while public
+  // registration is closed.
+  if (as === "staff" && ctx.events.workshop) {
+    if (anyHeld) redirect("/dashboard");
+    const workshop = ctx.days.find((d) => d.day === "workshop");
+    return (
+      <AuthPanel
+        wide
+        title={t.staffTicket.title}
+        intro={user ? fmt(t.staffTicket.introSignedIn, { email: "\u2068" + (user.email ?? "") + "\u2069" }) : t.staffTicket.intro}
+        sticker="pencil"
+      >
+        {workshop?.state.kind === "sold_out" ? (
+          <Alert tone="danger" className="mb-6">
+            {t.staffTicket.full}
+          </Alert>
+        ) : null}
+        <StaffRegisterForm
+          t={t}
+          locale={locale}
+          day={toBookingDays(ctx, t, locale).find((d) => d.day === "workshop")!}
+          faculties={toFacultyOptions(ctx, locale)}
+          holdHours={settings.hold_hours}
+          guest={!user}
+          initialCode={typeof promo === "string" ? normalizePromoCode(promo).slice(0, 40) : ""}
+          initial={profile ? { fullName: profile.full_name, phone: profile.phone ?? "" } : undefined}
+        />
+        <p className="mt-8 text-sm">
+          <Link href="/register" className="font-semibold underline underline-offset-4">
+            {t.staffTicket.notStaff}
+          </Link>
+        </p>
+      </AuthPanel>
+    );
+  }
+
   const anyBookable = ctx.days.some((d) => d.bookable);
   // Everything is booked already → the dashboard holds the ticket.
   if (anyHeld && !anyBookable && ctx.days.every((d) => d.held)) redirect("/dashboard");
@@ -147,6 +186,7 @@ export default async function RegisterPage(props: PageProps<"/register">) {
           </Link>
         </p>
       )}
+      {anyHeld ? null : <StaffCodeLink t={t} />}
       <BookingForm
         key={parent ? "parent" : "student"}
         t={t}

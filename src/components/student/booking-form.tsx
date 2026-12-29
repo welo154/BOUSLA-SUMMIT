@@ -15,7 +15,7 @@ import { BOOKING_SCHOOL_YEARS, workshopAllows, type Day, type Locale } from "@/l
 import { formatClockTime } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { bookingPrice, bundleSaving, dayPrice, formatEgp, NOTHING, type DaySelection, type TicketPackage } from "@/lib/pricing";
-import { normalizePromoCode, promoDiscount, type PromoDiscount } from "@/lib/promo";
+import { normalizePromoCode, promoDiscount, staffRegisterHref, type PromoDiscount } from "@/lib/promo";
 import { finishSignInInBrowser } from "@/lib/supabase/handoff";
 import { pointDetails, pointMapUrl, pointName, type PickupPointLabel } from "@/lib/transport";
 import { cn } from "@/lib/utils";
@@ -192,7 +192,7 @@ export function BookingForm({
       let r: PromoActionResult;
       try {
         const sample = previewPromoCodes?.find((c) => c.code === code);
-        r = previewPromoCodes ? (sample ? { ok: true, discount: sample } : { ok: false, error: "promo_invalid" }) : await checkPromoAction(code);
+        r = previewPromoCodes ? (sample ? { ok: true, discount: sample } : { ok: false, error: code.startsWith("STAFF") ? "promo_staff_code" : "promo_invalid" }) : await checkPromoAction(code);
       } catch {
         r = { ok: false, error: "failed" };
       }
@@ -675,6 +675,7 @@ export function BookingForm({
             error={errorText(errors.promoCode?.message)}
             onApply={applyPromo}
             onRemove={removePromo}
+            staffHref={errors.promoCode?.message === "promo_staff_code" ? staffRegisterHref(promoCode) : null}
           />
         ) : null}
         <div className="mt-4 flex items-baseline justify-between gap-3 border-t-2 border-dashed border-ink pt-4">
@@ -751,6 +752,7 @@ function PromoField({
   error,
   onApply,
   onRemove,
+  staffHref,
 }: {
   t: Dictionary;
   register: UseFormRegister<Record<string, unknown>>;
@@ -761,6 +763,8 @@ function PromoField({
   error?: string;
   onApply: () => void;
   onRemove: () => void;
+  /** Set when a staff code was typed here: where to use it instead. */
+  staffHref: string | null;
 }) {
   const free = applied?.kind === "percent" && applied.value >= 100;
   const field = register("promoCode");
@@ -808,6 +812,11 @@ function PromoField({
         )}
       </div>
       <FieldError id="promoCode-error" message={error} />
+      {staffHref ? (
+        <Link href={staffHref} className="mt-1 inline-block text-sm font-semibold text-violet underline" data-testid="promo-staff-link">
+          {t.staffTicket.useStaffForm}
+        </Link>
+      ) : null}
       {applied ? (
         <p className="mt-2 flex items-center gap-2 text-sm font-semibold text-success" role="status" data-testid="promo-applied">
           <CheckCircle2 aria-hidden className="size-4 shrink-0" />
@@ -865,6 +874,7 @@ export function BusQuestion({
   busError,
   pointError,
   onPickBus,
+  noHint,
 }: {
   t: Dictionary;
   locale: Locale;
@@ -878,6 +888,8 @@ export function BusQuestion({
   busError?: string;
   pointError?: string;
   onPickBus: () => void;
+  /** Under "No, I'll get there myself" (the student wording mentions parents). */
+  noHint?: string;
 }) {
   const selected = day.points.find((p) => p.id === pointId);
   const time = selected ? formatClockTime(selected.pickup_time, locale) : null;
@@ -890,7 +902,7 @@ export function BusQuestion({
       hint: busPrice ? fmt(t.booking.busYesHint, { price: formatEgp(busPrice, locale) }) : t.transport.yesHint,
       Icon: Bus,
     },
-    { value: "no", label: t.booking.busNo, hint: t.booking.busNoHint, Icon: Footprints },
+    { value: "no", label: t.booking.busNo, hint: noHint ?? t.booking.busNoHint, Icon: Footprints },
   ] as const;
   const busReg = register(busName);
   return (
@@ -983,7 +995,7 @@ export function BusQuestion({
 }
 
 /** "No email?" on the done screen: sends the personal ticket link again. */
-function ResendLink({ t, email }: { t: Dictionary; email: string }) {
+export function ResendLink({ t, email }: { t: Dictionary; email: string }) {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "rate_limited" | "failed">("idle");
   const send = async () => {
     setState("sending");

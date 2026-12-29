@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
+import { staffRegisterHref } from "@/lib/promo";
 import { proxy } from "@/proxy";
 
 describe("proxy forwards stray sign-in links to /auth/callback", () => {
@@ -24,5 +25,10 @@ describe("proxy forwards stray sign-in links to /auth/callback", () => {
     expect(a.headers.get("location")).toBeNull();
     const b = await proxy(new NextRequest("https://bousla.test/register"));
     expect(b.headers.get("location")).toBeNull();
+  });
+
+  it("leaves a shared staff link alone", async () => {
+    const res = await proxy(new NextRequest(`https://bousla.test${staffRegisterHref("BOUSLA-STAFF")}`));
+    expect(res.headers.get("location")).toBeNull();
   });
 });

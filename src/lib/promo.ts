@@ -6,6 +6,7 @@ import { z } from "zod";
  */
 
 export type DiscountKind = "percent" | "amount";
+export type PromoKind = "discount" | "staff";
 
 export interface PromoDiscount {
   code: string;
@@ -19,6 +20,13 @@ export const PROMO_CODE_PATTERN = /^[A-Z0-9][A-Z0-9-]{2,38}[A-Z0-9]$/;
 /** Upper-case without spaces: "nile 2027" → "NILE2027" (mirrors private.normalize_promo_code). */
 export function normalizePromoCode(input: string | null | undefined): string {
   return (input ?? "").replace(/\s+/g, "").toUpperCase();
+}
+
+/** Where staff register; with a code it is filled in for them. */
+export function staffRegisterHref(code?: string): string {
+  const c = normalizePromoCode(code);
+  // Not "code": the proxy sends any ?code= to the sign-in callback.
+  return `/register?as=staff${c ? `&promo=${encodeURIComponent(c)}` : ""}`;
 }
 
 /** What a discount takes off an amount, never more than the amount (mirrors private.promo_discount). */
@@ -72,11 +80,20 @@ export const promoBatchSchema = z
     /** Cairo local date-time from <input type="datetime-local">, or "". */
     expires_at: z.string().trim().max(40).optional().default(""),
     is_active: z.boolean().default(true),
+    /** "discount": students and schools. "staff": free workshop, only the bus is paid. */
+    kind: z.enum(["discount", "staff"]).default("discount"),
+    /** Staff codes only: what the bus costs with this code. */
+    bus_price_egp: z.union([z.string(), z.number()]).nullish().transform((v) => String(v ?? "").trim()),
   })
   .refine((v) => v.discount_kind !== "percent" || v.discount_value <= 100, {
     path: ["discount_value"],
     message: "percent_max",
-  });
+  })
+  .refine((v) => v.kind !== "staff" || (/^[0-9]{1,6}$/.test(v.bus_price_egp) && Number(v.bus_price_egp) <= 100000), {
+    path: ["bus_price_egp"],
+    message: "invalid_number",
+  })
+  .transform((v) => ({ ...v, bus_price_egp: v.kind === "staff" ? Number(v.bus_price_egp) : null }));
 export type PromoBatchInput = z.output<typeof promoBatchSchema>;
 
 /** How the new list gets its codes. */

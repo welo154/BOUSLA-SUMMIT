@@ -7,7 +7,6 @@ import {
   reviewOrderAction,
   savePaymentSettingsAction,
   savePricesAction,
-  saveStaffBusPriceAction,
   type AdminActionState,
 } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
@@ -339,50 +338,6 @@ export function PaymentSettingsForm({
             {pending ? t.common.saving : p.saveSettings}
           </Button>
         </div>
-      </form>
-    </Card>
-  );
-}
-
-/** What staff pay for the workshop bus (their workshop ticket is free). */
-export function StaffBusPriceForm({ t, price }: { t: Dictionary; price: number }) {
-  const { pending, state, run } = useRun();
-  const p = t.admin.paymentsPage;
-  const [v, setV] = useState(String(price));
-  const invalid = state.outcome === "invalid";
-  const message = state.outcome === "updated" ? { tone: "success" as const, text: p.saved } : invalid ? null : outcomeMessage(t, state);
-  return (
-    <Card className="p-5 shadow-brutal-sm" data-testid="staff-bus-price">
-      <h2 className="font-display text-2xl font-bold uppercase">{p.staffTitle}</h2>
-      <p className="mb-4 mt-1 text-sm text-ink/70">{p.staffIntro}</p>
-      <form
-        className="space-y-3"
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          run(() => saveStaffBusPriceAction(v));
-        }}
-      >
-        <Field id="staff-bus-price" label={p.staffBus} error={invalid ? t.validation.invalid_number : undefined} className="max-w-xs">
-          <Input
-            id="staff-bus-price"
-            value={v}
-            onChange={(e) => setV(e.target.value)}
-            inputMode="numeric"
-            dir="ltr"
-            className="shadow-none"
-            aria-invalid={invalid || undefined}
-            aria-describedby={invalid ? "staff-bus-price-error" : undefined}
-          />
-        </Field>
-        {message ? (
-          <Alert tone={message.tone} live>
-            {message.text}
-          </Alert>
-        ) : null}
-        <Button type="submit" variant="dark" disabled={pending}>
-          {pending ? t.common.saving : p.staffSave}
-        </Button>
       </form>
     </Card>
   );

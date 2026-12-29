@@ -12,13 +12,13 @@ import { clientIp } from "@/lib/security/request";
 import { getCurrentUser } from "@/lib/services/auth";
 import { processOutbox } from "@/lib/services/email/outbox";
 import { EVENT_STATS_CACHE_TAG, getEventDays, getEventForDay } from "@/lib/services/events";
-import { bookParentTicket, bookTickets, getOpenOrder, type BookOutcome } from "@/lib/services/booking";
+import { bookParentTicket, bookTickets, getOpenOrder, registerStaff, type BookOutcome } from "@/lib/services/booking";
 import { bookFailure } from "@/lib/booking-outcome";
 import { sendTicketLinkEmail } from "@/lib/services/email/auth-email";
 import { findOrCreateStudentAccount, startSession, ticketLinkUrl } from "@/lib/services/student-access";
 import { adminClient } from "@/lib/supabase/admin";
 import { getBookingContext } from "@/lib/services/booking-context";
-import { checkPromoCode } from "@/lib/services/promo-codes";
+import { checkPromoCode, checkStaffCode } from "@/lib/services/promo-codes";
 import { promoCodeInputSchema, type PromoDiscount } from "@/lib/promo";
 import { enqueueTicketEmail } from "@/lib/services/tickets";
 import { getTransportChoice, setTransportChoice } from "@/lib/services/transport";
@@ -29,6 +29,7 @@ import {
   parentBookingSchemaFor,
   parentFieldsSchema,
   profileUpdateSchema,
+  staffBookingSchemaFor,
   toTransportChoice,
   transportChoiceSchema,
 } from "@/lib/validation";
@@ -165,19 +166,35 @@ async function bookParentFor(
   return mapBookOutcome(result);
 }
 
-type Audience = "student" | "parent";
+/** A staff member's free workshop ticket. The staff code decides, not the registration window. */
+async function bookStaffFor(
+  account: { id: string; email: string },
+  input: unknown,
+): Promise<{ ok: true; orderStatus: "paid" | "awaiting_payment" } | BookingFailure> {
+  const ctx = await getBookingContext(account.id);
+  if (!ctx.events.workshop) return { ok: false, formError: "failed" };
+  const parsed = staffBookingSchemaFor(ctx.options.workshopTransport).safeParse(input);
+  if (!parsed.success) return { ok: false, fieldErrors: toFieldErrors(parsed.error.issues) };
+  const limit = await rateLimit("register", account.id);
+  if (!limit.allowed) return { ok: false, formError: "rate_limited" };
+  const result = await registerStaff(account, ctx.events.workshop.id, parsed.data, ctx.options.workshopTransport, await getLocale());
+  return mapBookOutcome(result);
+}
 
-const BOOKERS = { student: bookFor, parent: bookParentFor } as const;
+type Audience = "student" | "parent" | "staff";
+
+const BOOKERS = { student: bookFor, parent: bookParentFor, staff: bookStaffFor } as const;
 
 /** Validates everything but the email, with no account yet (one submit shows every problem). */
 async function previewFor(audience: Audience, input: unknown) {
   const { options } = await getBookingContext(null);
+  if (audience === "staff") return staffBookingSchemaFor(options.workshopTransport).safeParse(input);
   return audience === "parent" ? parentBookingSchemaFor(options).safeParse(input) : bookingSchemaFor(options).safeParse(input);
 }
 
 async function bookAs(audience: Audience, input: unknown): Promise<BookActionResult> {
   if (!isBackendConfigured()) return { ok: false, formError: "failed" };
-  if (await isLikelyBot(audience === "parent" ? "registration.parent" : "registration.submit")) return { ok: false, formError: "failed" };
+  if (await isLikelyBot(audience === "student" ? "registration.submit" : `registration.${audience}`)) return { ok: false, formError: "failed" };
 
   const user = await getCurrentUser();
   if (user?.email) {
@@ -195,6 +212,11 @@ export async function bookAction(input: unknown): Promise<BookActionResult> {
 /** A parent books the summit (and the bus). */
 export async function bookParentAction(input: unknown): Promise<BookActionResult> {
   return bookAs("parent", input);
+}
+
+/** A staff member registers for the workshop day with a staff code. */
+export async function bookStaffAction(input: unknown): Promise<BookActionResult> {
+  return bookAs("staff", input);
 }
 
 /**
@@ -442,19 +464,40 @@ export async function resendTicketLinkAction(rawEmail: unknown): Promise<LinkRes
 
 export type PromoActionResult =
   | { ok: true; discount: PromoDiscount }
-  | { ok: false; error: "promo_invalid" | "promo_expired" | "promo_used_up" | "promo_already_used" | "rate_limited" | "failed" };
+  | { ok: false; error: PromoProblem };
+
+type PromoProblem = "promo_invalid" | "promo_expired" | "promo_used_up" | "promo_already_used" | "promo_staff_code" | "rate_limited" | "failed";
+
+/** Cleans a typed code and applies the shared limits, before asking the database about it. */
+async function promoRequest(input: unknown): Promise<{ code: string; userId: string | null } | { error: PromoProblem }> {
+  if (!isBackendConfigured()) return { error: "failed" };
+  const parsed = promoCodeInputSchema.safeParse(input);
+  if (!parsed.success || !parsed.data) return { error: "promo_invalid" };
+  if (await isLikelyBot("promo.check")) return { error: "failed" };
+  const user = await getCurrentUser();
+  const limit = await rateLimit("promoCheck", user?.id ?? (await clientIp()));
+  if (!limit.allowed) return { error: "rate_limited" };
+  return { code: parsed.data, userId: user?.id ?? null };
+}
 
 /** The booking form's "Apply" button: checks a school promo code and returns its discount. */
 export async function checkPromoAction(input: unknown): Promise<PromoActionResult> {
-  if (!isBackendConfigured()) return { ok: false, error: "failed" };
-  const parsed = promoCodeInputSchema.safeParse(input);
-  if (!parsed.success || !parsed.data) return { ok: false, error: "promo_invalid" };
-  if (await isLikelyBot("promo.check")) return { ok: false, error: "failed" };
-  const user = await getCurrentUser();
-  const limit = await rateLimit("promoCheck", user?.id ?? (await clientIp()));
-  if (!limit.allowed) return { ok: false, error: "rate_limited" };
-  const r = await checkPromoCode(user?.id ?? null, parsed.data);
+  const req = await promoRequest(input);
+  if ("error" in req) return { ok: false, error: req.error };
+  const r = await checkPromoCode(req.userId, req.code);
   if (r.outcome === "valid") return { ok: true, discount: r.discount };
+  if (r.outcome === "error") return { ok: false, error: "failed" };
+  return { ok: false, error: `promo_${r.outcome}` };
+}
+
+export type StaffCodeResult = { ok: true; code: string; busPrice: number } | { ok: false; error: PromoProblem };
+
+/** The staff form's first step: checks a staff code and returns the bus price it gives. */
+export async function checkStaffCodeAction(input: unknown): Promise<StaffCodeResult> {
+  const req = await promoRequest(input);
+  if ("error" in req) return { ok: false, error: req.error };
+  const r = await checkStaffCode(req.userId, req.code);
+  if (r.outcome === "valid") return { ok: true, code: r.code, busPrice: r.busPrice };
   if (r.outcome === "error") return { ok: false, error: "failed" };
   return { ok: false, error: `promo_${r.outcome}` };
 }

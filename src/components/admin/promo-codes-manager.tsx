@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgePercent, ChevronDown, ChevronUp, Copy, Download, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { BadgeCheck, BadgePercent, ChevronDown, ChevronUp, Copy, Download, Link2, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
@@ -20,7 +20,7 @@ import type { Locale } from "@/lib/constants";
 import { formatDateTime, toCairoLocalInput } from "@/lib/format";
 import { fmt, type Dictionary } from "@/lib/i18n";
 import { formatEgp } from "@/lib/pricing";
-import type { DiscountKind } from "@/lib/promo";
+import { staffRegisterHref, type DiscountKind, type PromoKind } from "@/lib/promo";
 import type { PromoBatch, PromoCodeRow } from "@/lib/services/promo-codes";
 import { cn } from "@/lib/utils";
 import { outcomeMessage } from "./ticket-controls";
@@ -32,9 +32,11 @@ type Draft = {
   uses_per_code: string;
   expires_at: string;
   is_active: boolean;
+  kind: PromoKind;
+  bus_price_egp: string;
 };
 
-const NEW_DRAFT: Draft = { name: "", discount_kind: "percent", discount_value: "100", uses_per_code: "50", expires_at: "", is_active: true };
+const NEW_DRAFT: Draft = { name: "", discount_kind: "percent", discount_value: "100", uses_per_code: "50", expires_at: "", is_active: true, kind: "discount", bus_price_egp: "50" };
 
 const toDraft = (b: PromoBatch): Draft => ({
   name: b.name,
@@ -43,6 +45,8 @@ const toDraft = (b: PromoBatch): Draft => ({
   uses_per_code: String(b.uses_per_code),
   expires_at: b.expires_at ? toCairoLocalInput(b.expires_at) : "",
   is_active: b.is_active,
+  kind: b.kind ?? "discount",
+  bus_price_egp: String(b.bus_price_egp ?? ""),
 });
 
 export function PromoCodesManager({
@@ -89,7 +93,9 @@ export function PromoCodesManager({
           ? { tone: "warning" as const, text: state.count ? fmt(p.in_use, { count: state.count }) : p.codeInUse }
           : state.outcome === "code_taken"
             ? { tone: "danger" as const, text: fmt(p.code_taken, { codes: (state.codes ?? []).slice(0, 10).join(", ") }) }
-            : state.outcome === "invalid"
+            : state.outcome === "staff_not_ready"
+              ? { tone: "warning" as const, text: p.staffNotReady }
+              : state.outcome === "invalid"
               ? null
               : outcomeMessage(t, state);
 
@@ -174,6 +180,14 @@ function BatchCard({
   const totalUses = b.code_count * b.uses_per_code;
   // One shared code (the list's name), as made from 23 Dec. Older lists hold many codes.
   const single = b.code_count === 1;
+  const staff = b.kind === "staff";
+  const [linkCopied, setLinkCopied] = useState(false);
+  // The code is the list's name, so staff can open the form with it filled in.
+  const copyLink = async () => {
+    await navigator.clipboard?.writeText(window.location.origin + staffRegisterHref(b.name)).catch(() => null);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2000);
+  };
 
   const loadCodes = () =>
     startLoading(async () => {
@@ -200,7 +214,7 @@ function BatchCard({
       <BatchEditor
         t={t}
         title={b.name}
-        hint={p.editHint}
+        hint={staff ? p.staffEditHint : p.editHint}
         initial={toDraft(b)}
         pending={pending}
         errors={errors}
@@ -215,12 +229,12 @@ function BatchCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 font-display text-xl font-bold uppercase" dir="auto">
-            <BadgePercent aria-hidden className="size-5 shrink-0" />
+            {staff ? <BadgeCheck aria-hidden className="size-5 shrink-0" /> : <BadgePercent aria-hidden className="size-5 shrink-0" />}
             {b.name}
           </p>
           <p className="mt-1 text-sm text-ink/70">
             {single
-              ? fmt(p.usesTaken, { used: b.use_count, total: totalUses })
+              ? fmt(staff ? p.staffUsesTaken : p.usesTaken, { used: b.use_count, total: totalUses })
               : `${fmt(p.codesCount, { count: b.code_count })} · ${fmt(p.usedCount, { used: b.use_count, total: totalUses })}`}{" "}
             ·{" "}
             {fmt(p.paidCount, { count: b.paid_count })}
@@ -232,7 +246,11 @@ function BatchCard({
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge tone="active" data-testid="promo-discount-badge">
-            {discountText(t, locale, b.discount_kind, b.discount_value)}
+            {staff
+              ? b.bus_price_egp
+                ? fmt(p.staffBadge, { price: formatEgp(b.bus_price_egp, locale) })
+                : p.staffBadgeFree
+              : discountText(t, locale, b.discount_kind, b.discount_value)}
           </Badge>
           {!b.is_active ? <Badge tone="cancelled">{p.off}</Badge> : expired ? <Badge tone="revoked">{p.expired}</Badge> : null}
         </div>
@@ -253,6 +271,12 @@ function BatchCard({
           <Copy aria-hidden />
           {copied ? p.copied : single ? p.copyCode : p.copyAll}
         </Button>
+        {staff ? (
+          <Button size="sm" variant="outline" onClick={copyLink} data-testid="promo-copy-link">
+            <Link2 aria-hidden />
+            {linkCopied ? p.copied : p.copyStaffLink}
+          </Button>
+        ) : null}
         <Button size="sm" variant="outline" disabled={pending} onClick={() => setEditing(true)}>
           <Pencil aria-hidden />
           {p.edit}
@@ -380,6 +404,7 @@ function BatchEditor({
   const [d, setD] = useState<Draft>(initial);
   const err = useErr(t, errors);
   const id = (k: string) => `promo-${isNew ? "new" : "edit"}-${k}`;
+  const staff = d.kind === "staff";
   const free = d.discount_kind === "percent" && d.discount_value === "100";
   return (
     <Card className="p-5 shadow-brutal-sm" data-testid="promo-editor">
@@ -395,9 +420,31 @@ function BatchEditor({
           onSave(d);
         }}
       >
+        {isNew ? (
+          <fieldset className="sm:col-span-2" data-testid="promo-kind">
+            <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">{p.kind}</legend>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { key: "discount", label: p.kindDiscount },
+                  { key: "staff", label: p.kindStaff },
+                ] as const
+              ).map((o) => (
+                <label
+                  key={o.key}
+                  className="flex cursor-pointer items-center gap-2 rounded-full border-2 border-ink bg-white px-4 py-2 text-sm font-semibold has-[:checked]:bg-blush"
+                >
+                  <input type="radio" name={id("for")} className="sr-only" checked={d.kind === o.key} onChange={() => setD({ ...d, kind: o.key })} />
+                  {o.label}
+                </label>
+              ))}
+            </div>
+            {staff ? <p className="mt-2 text-sm text-ink/70">{p.kindStaffHint}</p> : null}
+          </fieldset>
+        ) : null}
         <div className="sm:col-span-2">
           {isNew ? (
-            <Field id={id("name")} label={p.name} hint={p.nameHint} error={err("name")}>
+            <Field id={id("name")} label={p.name} hint={staff ? p.staffNameHint : p.nameHint} error={err("name")}>
               <Input
                 id={id("name")}
                 value={d.name}
@@ -407,7 +454,7 @@ function BatchEditor({
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
-                placeholder="TAJAN-BOUSLA"
+                placeholder={staff ? "BOUSLA-STAFF" : "TAJAN-BOUSLA"}
                 className="font-mono uppercase shadow-none"
               />
             </Field>
@@ -417,6 +464,18 @@ function BatchEditor({
             </Field>
           )}
         </div>
+        {staff ? (
+          <Field id={id("bus_price_egp")} label={p.staffBus} hint={p.staffBusHint} error={err("bus_price_egp")}>
+            <Input
+              id={id("bus_price_egp")}
+              value={d.bus_price_egp}
+              onChange={(e) => setD({ ...d, bus_price_egp: e.target.value })}
+              inputMode="numeric"
+              dir="ltr"
+              className="shadow-none"
+            />
+          </Field>
+        ) : (
         <fieldset className="sm:col-span-2">
           <legend className="mb-1.5 font-display text-base font-medium uppercase tracking-wide">{p.discountKind}</legend>
           <div className="flex flex-wrap gap-2">
@@ -437,7 +496,8 @@ function BatchEditor({
             ))}
           </div>
         </fieldset>
-        {!free ? (
+        )}
+        {!free && !staff ? (
           <Field
             id={id("discount_value")}
             label={p.discountValue}
@@ -454,7 +514,7 @@ function BatchEditor({
             />
           </Field>
         ) : null}
-        <Field id={id("uses_per_code")} label={p.usesPerCode} hint={p.usesHint} error={err("uses_per_code")}>
+        <Field id={id("uses_per_code")} label={staff ? p.staffUses : p.usesPerCode} hint={staff ? p.staffUsesHint : p.usesHint} error={err("uses_per_code")}>
           <Input
             id={id("uses_per_code")}
             value={d.uses_per_code}

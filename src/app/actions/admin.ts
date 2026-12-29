@@ -10,7 +10,7 @@ import { rateLimit } from "@/lib/security/rate-limit";
 import { resetStaffPassword, saveStaffMember, setTicketStatus, setUserRole, updateEventSettings } from "@/lib/services/admin";
 import { normalizePermissions } from "@/lib/staff-permissions";
 import { authorize } from "@/lib/services/auth";
-import { deleteFaculty, reviewOrder, saveFaculty, savePackagePrices, savePaymentSettings, saveStaffBusPrice } from "@/lib/services/booking";
+import { deleteFaculty, reviewOrder, saveFaculty, savePackagePrices, savePaymentSettings } from "@/lib/services/booking";
 import { processOutbox } from "@/lib/services/email/outbox";
 import { DAYS } from "@/lib/constants";
 import { EVENT_CACHE_TAG, EVENT_STATS_CACHE_TAG, getCurrentEvent, getEventForDay } from "@/lib/services/events";
@@ -34,8 +34,6 @@ import {
   paymentSettingsSchema,
   roleChangeSchema,
   staffAccessSchema,
-  staffBusPriceSchema,
-  staffTicketSchemaFor,
   type StaffFieldsData,
   ticketActionSchema,
   toTransportChoice,
@@ -56,7 +54,7 @@ import {
 import type { BookActionResult, TransportActionResult } from "./student";
 import { bookFailure } from "@/lib/booking-outcome";
 import { getLocale } from "@/lib/i18n/server";
-import { adminAddAttendee, adminAddStaffTicket, type AddOutcome, adminDeleteAttendee, adminUpdateAttendee } from "@/lib/services/admin-students";
+import { adminAddAttendee, type AddOutcome, adminDeleteAttendee, adminUpdateAttendee } from "@/lib/services/admin-students";
 import { getBookingContext } from "@/lib/services/booking-context";
 
 export interface AdminActionState {
@@ -273,17 +271,6 @@ export async function savePricesAction(input: unknown): Promise<AdminActionState
   return { outcome: r.outcome };
 }
 
-/** What staff pay for the workshop bus (applies to staff added from now on). */
-export async function saveStaffBusPriceAction(input: unknown): Promise<AdminActionState> {
-  const g = await guard();
-  if ("error" in g) return g.error;
-  const parsed = staffBusPriceSchema.safeParse(input);
-  if (!parsed.success) return { outcome: "invalid" };
-  const r = await saveStaffBusPrice(g.adminId, parsed.data);
-  revalidatePath("/admin", "layout");
-  return { outcome: r.outcome };
-}
-
 export async function savePaymentSettingsAction(input: unknown): Promise<AdminActionState> {
   const g = await guard();
   if ("error" in g) return g.error;
@@ -445,17 +432,6 @@ export async function adminAddAttendeeAction(audience: unknown, input: unknown):
   }
   const paid = adminPaymentChoiceSchema.parse(raw.payment) === "paid";
   return addResult(await adminAddAttendee(g.adminId, who, email.data, parsed.data, paid, await getLocale()));
-}
-
-/** An admin adds a staff member to the workshop day: free, paying only for the bus. */
-export async function adminAddStaffTicketAction(input: unknown): Promise<AdminAddResult> {
-  const g = await guard();
-  if ("error" in g) return { ok: false, formError: g.error.outcome === "rate_limited" ? "rate_limited" : "auth" };
-  const { options } = await getBookingContext(null);
-  const parsed = staffTicketSchemaFor(options.workshopTransport).safeParse(input);
-  if (!parsed.success) return { ok: false, fieldErrors: firstIssues(parsed.error.issues) };
-  const paid = (input as { payment?: unknown }).payment === "paid";
-  return addResult(await adminAddStaffTicket(g.adminId, parsed.data, paid, await getLocale()));
 }
 
 /** What the "add" forms show for an outcome; sends the queued email when it worked. */

@@ -15,7 +15,7 @@ import {
   type OrderFilters,
   type ParentBookingData,
   type PaymentSettingsInput,
-  type StaffTicketData,
+  type StaffBookingData,
 } from "@/lib/validation";
 import type { EventRow } from "./events";
 
@@ -117,16 +117,6 @@ export const getPaymentSettings = cache(async (): Promise<PaymentSettings> => {
     }
   );
 });
-
-/** What staff pay for the bus. Null until upgrade-2026-12-29-staff-workshop-tickets.sql has been run. */
-export async function getStaffBusPrice(): Promise<number | null> {
-  const { data, error } = await adminClient().from("payment_settings").select("staff_bus_price_egp").maybeSingle();
-  if (error) {
-    if (error.code !== "42703") log.error("payments.staff_bus_price_failed", { error: error.message });
-    return null;
-  }
-  return (data?.staff_bus_price_egp as number | undefined) ?? null;
-}
 
 /** False until the workshop/payments migration has been run. */
 export const bookingSchemaReady = cache(async (): Promise<boolean> => {
@@ -380,12 +370,11 @@ export async function bookParentTicket(
   return { outcome: "error" };
 }
 
-/** An admin's free workshop ticket for one staff member; only the bus is paid. */
-export async function bookStaffTicket(
-  adminId: string,
+/** A staff member registers with a staff code: free workshop ticket, only the bus is paid. */
+export async function registerStaff(
   user: { id: string; email: string },
   workshopEventId: string,
-  data: StaffTicketData,
+  data: StaffBookingData,
   transportOffered: boolean,
   locale: Locale,
 ): Promise<BookOutcome> {
@@ -393,8 +382,7 @@ export async function bookStaffTicket(
   const bus = transportOffered && data.workshopBus ? data.workshopBus === "yes" : null;
   for (let attempt = 0; attempt < 3; attempt++) {
     const token = generateAdmissionToken();
-    const { data: result, error } = await adminClient().rpc("book_staff_ticket", {
-      p_admin_id: adminId,
+    const { data: result, error } = await adminClient().rpc("register_staff", {
       p_user_id: user.id,
       p_email: user.email,
       p_workshop_event_id: workshopEventId,
@@ -407,6 +395,8 @@ export async function bookStaffTicket(
       p_reference: generateReference(),
       p_token_hash: toByteaHex(hashToken(token, keys)),
       p_token_ciphertext: encryptToken(token, user.id, keys),
+      p_promo_code: data.promoCode,
+      p_privacy_ack: data.privacyAck,
     });
     if (error) {
       log.error("booking.staff_rpc_failed", { error: error.message, code: error.code });
@@ -593,15 +583,6 @@ export async function savePackagePrices(adminId: string, prices: Record<string, 
   const { data, error } = await adminClient().rpc("save_package_prices", { p_admin_id: adminId, p_prices: prices });
   if (error) {
     log.error("packages.save_failed", { error: error.message });
-    return { outcome: "error" };
-  }
-  return data as { outcome: string };
-}
-
-export async function saveStaffBusPrice(adminId: string, price: number) {
-  const { data, error } = await adminClient().rpc("save_staff_bus_price", { p_admin_id: adminId, p_price: price });
-  if (error) {
-    log.error("payments.save_staff_bus_price_failed", { error: error.message });
     return { outcome: "error" };
   }
   return data as { outcome: string };

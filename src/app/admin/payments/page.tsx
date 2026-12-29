@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
-import { OrderReviewCard, PaymentSettingsForm, PricesForm, StaffBusPriceForm, type ReviewOrder } from "@/components/admin/payments-manager";
+import { OrderReviewCard, PaymentSettingsForm, PricesForm, type ReviewOrder } from "@/components/admin/payments-manager";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/form-controls";
@@ -13,7 +13,6 @@ import {
   bookingSchemaReady,
   getPaymentSettings,
   getPaymentStats,
-  getStaffBusPrice,
   listOrders,
   listPackages,
   type OrderRow,
@@ -54,12 +53,11 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
   const tab: OrderStatus | "all" = statusParam === "all" || (ORDER_STATUSES as readonly string[]).includes(statusParam) ? (statusParam as OrderStatus | "all") : "in_review";
   const filters = orderFilterSchema.parse({ ...raw, status: tab === "all" ? undefined : tab });
 
-  const [{ rows, total, pages }, stats, settings, packages, staffBusPrice] = await Promise.all([
+  const [{ rows, total, pages }, stats, settings, packages] = await Promise.all([
     listOrders(filters),
     getPaymentStats(),
     getPaymentSettings(),
     listPackages(),
-    isAdmin ? getStaffBusPrice() : null,
   ]);
 
   const orders: ReviewOrder[] = rows.map((o) => ({
@@ -175,7 +173,6 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
         }}
       />
       <PricesForm t={t} locale={locale} packages={packages} />
-      {staffBusPrice !== null ? <StaffBusPriceForm t={t} price={staffBusPrice} /> : null}
         </>
       ) : null}
     </div>

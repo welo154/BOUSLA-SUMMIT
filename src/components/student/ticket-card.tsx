@@ -1,6 +1,7 @@
 import { BouslaLogo } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/card";
 import type { TicketStatus } from "@/lib/constants";
+import { StaffBadge } from "./staff-badge";
 import type { Dictionary } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,8 @@ export interface TicketCardProps {
   days?: TicketDayRow[] | null;
   /** Parent tickets: "Parent of Mona Ali" (shows the parent badge and colour). */
   parentOf?: string | null;
+  /** A staff member's free workshop ticket. */
+  staff?: boolean;
 }
 
 export interface TicketDayRow {
@@ -48,6 +51,7 @@ export function TicketCard({
   transportText,
   days = null,
   parentOf = null,
+  staff = false,
 }: TicketCardProps) {
   const tone = status;
   return (
@@ -59,13 +63,13 @@ export function TicketCard({
       <header
         className={cn(
           "flex items-center justify-between gap-3 rounded-t-[calc(var(--radius-ticket)-3px)] border-b-[3px] border-ink px-5 py-4 [print-color-adjust:exact]",
-          parentOf ? "bg-violet" : "bg-poster",
+          staff ? "bg-ink" : parentOf ? "bg-violet" : "bg-poster",
         )}
       >
         <BouslaLogo className="h-12 w-auto text-blush" />
         <div className="text-end">
           <p className="font-display text-xs uppercase tracking-[0.2em] text-blush-50" data-testid="ticket-pass-kind">
-            {parentOf ? t.parent.pass : t.ticketArt.studentPass}
+            {staff ? t.staffTicket.pass : parentOf ? t.parent.pass : t.ticketArt.studentPass}
           </p>
           <p className="font-display text-lg font-bold uppercase text-blush">{eventTitle}</p>
         </div>
@@ -104,6 +108,11 @@ export function TicketCard({
             <dd className="font-display text-3xl font-bold uppercase leading-tight [overflow-wrap:anywhere]" dir="auto">
               {holderName}
             </dd>
+            {staff ? (
+              <dd className="mt-2" data-testid="ticket-staff">
+                <StaffBadge t={t} />
+              </dd>
+            ) : null}
             {parentOf ? (
               <dd className="mt-2 flex flex-wrap items-center justify-center gap-2" data-testid="ticket-parent">
                 <span className="rounded-full border-2 border-ink bg-violet px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-blush [print-color-adjust:exact]">

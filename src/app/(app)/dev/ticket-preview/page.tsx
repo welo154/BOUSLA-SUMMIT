@@ -27,6 +27,8 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
   const pending = variant === "pending";
   // ?variant=parent : a parent's summit ticket.
   const parent = variant === "parent";
+  // ?variant=staff : a staff member's free workshop ticket.
+  const staff = variant === "staff";
   const workshopDate = formatEventDate("2027-01-30T07:30:00.000Z", locale, true) ?? "";
   const summitDate = formatEventDate("2027-02-05T12:00:00.000Z", locale, true) ?? "";
   const days = twoDays
@@ -66,6 +68,7 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
         holderName={typeof name === "string" ? name : parent ? (ar ? "هدى علي" : "Hoda Ali") : ar ? "منى أحمد عبد الرحمن" : "Mona Ahmed"}
         reference="BSL-7KQ4-M2XD"
         parentOf={parent ? fmt(t.parent.parentOf, { name: ar ? "منى أحمد" : "Mona Ahmed" }) : null}
+        staff={staff}
         status={pending ? "pending_payment" : "active"}
         qr={pending ? null : qr}
         days={days}
@@ -92,7 +95,7 @@ export default async function TicketPreviewPage(props: PageProps<"/dev/ticket-pr
             />
           ) : null
         }
-        eventTitle={twoDays ? t.days.both : locale === "ar" ? "قمة بوصلة" : "Bousla Summit"}
+        eventTitle={staff ? t.days.workshop : twoDays ? t.days.both : locale === "ar" ? "قمة بوصلة" : "Bousla Summit"}
         dateText={formatEventDate("2027-02-04T22:00:00.000Z", locale, false) ?? ""}
         venueText={t.common.tba}
         checkedInText={null}

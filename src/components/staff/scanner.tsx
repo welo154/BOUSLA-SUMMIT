@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { StaffBadge } from "@/components/student/staff-badge";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form-controls";
 import { SCHOOL_YEAR_LABELS, type Day, type Locale, type SchoolYear } from "@/lib/constants";
@@ -49,6 +50,7 @@ interface ScanResult {
   pickupEn?: string | null;
   pickupAr?: string | null;
   isParent?: boolean;
+  isStaff?: boolean;
   childName?: string | null;
 }
 
@@ -598,6 +600,11 @@ function Person({ result, t, locale, dayLabels }: { result: ScanResult; t: Dicti
         <dd className="font-display text-3xl font-bold leading-tight [overflow-wrap:anywhere]" dir="auto" data-testid="scan-name">
           {result.fullName ?? "—"}
         </dd>
+        {result.isStaff ? (
+          <dd className="mt-1" data-testid="scan-staff">
+            <StaffBadge t={t} />
+          </dd>
+        ) : null}
         {result.isParent ? (
           <dd className="mt-1 flex flex-wrap items-center gap-2" data-testid="scan-parent">
             <span className="rounded-full border-2 border-ink bg-violet px-3 py-0.5 font-display text-xs font-bold uppercase tracking-widest text-blush">

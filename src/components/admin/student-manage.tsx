@@ -8,13 +8,14 @@ import { useForm, type UseFormRegister } from "react-hook-form";
 import { adminDeleteAttendeeAction, adminUpdateAttendeeAction, type AdminEditResult } from "@/app/actions/admin";
 import { ParentFields, type ParentFormValues } from "@/components/student/parent-fields";
 import { ProfileFields, type ProfileFormValues } from "@/components/student/profile-fields";
+import { StaffFields, type StaffFormValues } from "@/components/admin/staff-ticket-form";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, Field, Input } from "@/components/ui/form-controls";
-import type { Locale } from "@/lib/constants";
+import type { AttendeeType, Locale } from "@/lib/constants";
 import { fmt, type Dictionary } from "@/lib/i18n";
-import { adminParentEditSchema, adminStudentEditSchema } from "@/lib/validation";
+import { adminParentEditSchema, adminStaffEditSchema, adminStudentEditSchema } from "@/lib/validation";
 
 type EditValues = ProfileFormValues & ParentFormValues & { email: string };
 
@@ -37,7 +38,7 @@ export function StudentDetailsCard({
   locale: Locale;
   title: string;
   registrationId: string;
-  audience: "student" | "parent";
+  audience: AttendeeType;
   initial: Partial<EditValues> & { email: string };
   children: ReactNode;
   /** Development preview only: answer with this instead of calling the server. */
@@ -49,6 +50,7 @@ export function StudentDetailsCard({
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ tone: "success" | "danger" | "warning"; text: string } | null>(null);
   const parent = audience === "parent";
+  const staff = audience === "staff";
   const {
     register,
     handleSubmit,
@@ -57,7 +59,7 @@ export function StudentDetailsCard({
     reset,
     formState: { errors, isDirty },
   } = useForm<EditValues>({
-    resolver: zodResolver(parent ? adminParentEditSchema : adminStudentEditSchema) as never,
+    resolver: zodResolver(parent ? adminParentEditSchema : staff ? adminStaffEditSchema : adminStudentEditSchema) as never,
     defaultValues: {
       fullName: "",
       schoolName: "",
@@ -155,6 +157,8 @@ export function StudentDetailsCard({
           </Field>
           {parent ? (
             <ParentFields t={t} locale={locale} register={register as unknown as UseFormRegister<ParentFormValues>} errors={errors} errorText={errorText} />
+          ) : staff ? (
+            <StaffFields t={t} register={register as unknown as UseFormRegister<StaffFormValues>} errors={errors} errorText={errorText} />
           ) : (
             <ProfileFields
               t={t}
@@ -165,10 +169,12 @@ export function StudentDetailsCard({
               certificate
             />
           )}
-          <label className="flex cursor-pointer gap-3">
-            <Checkbox {...register("marketingOptIn")} />
-            <span className="text-sm leading-relaxed">{t.admin.add.marketing}</span>
-          </label>
+          {staff ? null : (
+            <label className="flex cursor-pointer gap-3">
+              <Checkbox {...register("marketingOptIn")} />
+              <span className="text-sm leading-relaxed">{t.admin.add.marketing}</span>
+            </label>
+          )}
           <div className="flex flex-wrap gap-3">
             <Button type="submit" variant="dark" disabled={pending || !isDirty}>
               {pending ? e.saving : e.save}
@@ -207,7 +213,7 @@ export function DeleteStudent({
   registrationId: string;
   name: string;
   email: string;
-  audience: "student" | "parent";
+  audience: AttendeeType;
   backHref: string;
   preview?: boolean;
 }) {
@@ -216,7 +222,7 @@ export function DeleteStudent({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [deleted, setDeleted] = useState(false);
-  const title = audience === "parent" ? r.titleParent : r.title;
+  const title = audience === "parent" ? r.titleParent : audience === "staff" ? t.staffTicket.removeTitle : r.title;
   const isolate = (s: string) => "\u2068" + s + "\u2069";
 
   const run = () =>

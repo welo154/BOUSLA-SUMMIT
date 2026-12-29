@@ -270,6 +270,34 @@ export function parentBookingSchemaFor(o: Pick<BookingOptions, "summitOpen" | "s
 export type ParentBookingData = z.output<ReturnType<typeof parentBookingSchemaFor>>;
 export type BookingData = z.output<ReturnType<typeof bookingSchemaFor>>;
 
+/* ---------------------------------------------------------------------------
+ * Staff (free workshop ticket, added by an admin; only the bus is paid)
+ * ------------------------------------------------------------------------- */
+export const staffFieldsSchema = z.object({
+  email: emailSchema,
+  fullName: trimmed(2, 120),
+  phone: phoneSchema,
+});
+export type StaffFieldsData = z.output<typeof staffFieldsSchema>;
+
+export function staffTicketSchemaFor(transportOffered: boolean) {
+  const choices = z
+    .object({
+      workshopBus: yesNo.optional().catch(undefined),
+      workshopPointId: optionalUuid("transport_point_required"),
+      /** Optional for staff. */
+      facultyId: optionalUuid("faculty_unavailable"),
+    })
+    .superRefine((v, ctx) => {
+      if (!transportOffered) return;
+      if (!v.workshopBus) ctx.addIssue({ code: "custom", path: ["workshopBus"], message: "transport_required" });
+      else if (v.workshopBus === "yes" && !v.workshopPointId)
+        ctx.addIssue({ code: "custom", path: ["workshopPointId"], message: "transport_point_required" });
+    });
+  return z.intersection(staffFieldsSchema, choices);
+}
+export type StaffTicketData = z.output<ReturnType<typeof staffTicketSchemaFor>>;
+
 /** Maps a validated booking to what the database receives for one day. */
 export function dayChoice(data: BookingData, day: "summit" | "workshop", transportOffered: boolean) {
   const bus = day === "summit" ? data.summitBus : data.workshopBus;
@@ -301,6 +329,12 @@ export const orderFilterSchema = z.object({
 export type OrderFilters = z.output<typeof orderFilterSchema>;
 
 const price = z.coerce.number().int("invalid_number").min(0, "invalid_number").max(100000, "invalid_number");
+export const staffBusPriceSchema = z
+  .string()
+  .trim()
+  .regex(/^[0-9]{1,6}$/, "invalid_number")
+  .transform(Number)
+  .pipe(z.number().max(100000, "invalid_number"));
 export const packagePricesSchema = z.record(z.string().regex(/^[a-z_]{3,40}$/), price);
 
 export const paymentSettingsSchema = z.object({
@@ -496,6 +530,9 @@ export const pointLocationSchema = z
 export const adminStudentEditSchema = profileUpdateSchema.extend({ email: emailSchema });
 /** An admin edits a parent's details, email included. */
 export const adminParentEditSchema = parentFieldsSchema.extend({ email: emailSchema });
+
+/** An admin edits a staff ticket holder's details. */
+export const adminStaffEditSchema = staffFieldsSchema;
 
 /** Adding someone by hand: "paid" issues the ticket now, "later" sends the InstaPay payment email. */
 export const adminPaymentChoiceSchema = z.enum(["paid", "later"]).catch("paid");

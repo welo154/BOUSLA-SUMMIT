@@ -69,6 +69,9 @@ export default async function RegisterPage(props: PageProps<"/register">) {
   // Everything is booked already → the dashboard holds the ticket.
   if (anyHeld && !anyBookable && ctx.days.every((d) => d.held)) redirect("/dashboard");
 
+  // A staff ticket is changed by organisers, not topped up with a student booking.
+  if (anyHeld && profile?.attendee_type === "staff") redirect("/dashboard");
+
   if (!anyBookable) {
     const first = ctx.days.find((d) => !d.held);
     const state = first?.state;
@@ -163,7 +166,7 @@ export default async function RegisterPage(props: PageProps<"/register">) {
                 fullName: profile.full_name as string,
                 schoolName: (profile.school_name as string | null) ?? "",
                 schoolYear: (profile.school_year as string | null) ?? "",
-                governorate: profile.governorate as string,
+                governorate: profile.governorate ?? "",
                 phone: (profile.phone as string | null) ?? "",
                 marketingOptIn: profile.marketing_opt_in as boolean,
                 certificateType: (profile.certificate_type as string | null) ?? "",
@@ -179,11 +182,11 @@ type RegisterProfile = {
   full_name: string;
   school_name: string | null;
   school_year: string | null;
-  governorate: string;
+  governorate: string | null;
   phone: string | null;
   marketing_opt_in: boolean;
   certificate_type: string | null;
-  attendee_type?: "student" | "parent";
+  attendee_type?: "student" | "parent" | "staff";
 };
 
 async function loadProfile(userId: string): Promise<RegisterProfile | null> {

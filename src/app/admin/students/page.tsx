@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Download, Search, UserPlus } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, Download, Search, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Alert, Badge, Card } from "@/components/ui/card";
@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { fmt } from "@/lib/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { listStudents } from "@/lib/services/admin";
+import { StaffBadge } from "@/components/student/staff-badge";
 import { DayTabs } from "@/components/admin/day-tabs";
 import { formatEgp } from "@/lib/pricing";
 import { resolveAdminDay } from "@/lib/services/admin-day";
@@ -36,7 +37,7 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
     q: filters.q,
     status: filters.status,
     year: filters.year,
-    type: day === "summit" ? filters.type : undefined,
+    type: filters.type,
     gov: filters.gov,
     checkin: filters.checkin,
     transport: filters.transport,
@@ -53,7 +54,7 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
     r.order_status ? `${t.payment.statuses[r.order_status]}${r.amount_egp ? ` · ${formatEgp(r.amount_egp, locale)}` : ""}` : "—";
   const c = t.admin.columns;
   const isSummit = day === "summit";
-  // Parents have no school: show who they come for instead.
+  // Parents have no school: show who they come for instead. Staff have none either.
   const schoolCell = (r: (typeof rows)[number]) =>
     r.attendee_type === "parent" ? (r.child_name ? fmt(t.parent.parentOf, { name: r.child_name }) : "—") : (r.school_name ?? "—");
   const yearCell = (r: (typeof rows)[number]) =>
@@ -70,20 +71,33 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
     </span>
   );
 
+  const typeBadge = (r: (typeof rows)[number]) =>
+    r.attendee_type === "parent" ? parentBadge : r.attendee_type === "staff" ? <StaffBadge t={t} className="ms-2 px-2 py-px align-middle text-[10px]" /> : null;
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <DayTabs t={t} path="/admin/students" current={day} available={sel.available} />
-        <Button asChild size="sm" variant="dark" className="ms-auto">
-          <Link href="/admin/students/new" data-testid="add-student">
-            <UserPlus aria-hidden />
-            {t.admin.add.button}
-          </Link>
-        </Button>
+        <div className="ms-auto flex flex-wrap gap-2">
+          {isWorkshop ? (
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admin/students/new?as=staff" data-testid="add-staff-ticket">
+                <BadgeCheck aria-hidden />
+                {t.staffTicket.add}
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild size="sm" variant="dark">
+            <Link href="/admin/students/new" data-testid="add-student">
+              <UserPlus aria-hidden />
+              {t.admin.add.button}
+            </Link>
+          </Button>
+        </div>
       </div>
       <form method="get" className="rounded-[var(--radius-card)] border-2 border-ink bg-white p-4" role="search">
         {base.day ? <input type="hidden" name="day" value={base.day} /> : null}
-        <div className={isSummit ? "grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(6,1fr)]" : "grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(5,1fr)]"}>
+        <div className="grid gap-3 md:grid-cols-3 xl:grid-cols-[2fr_repeat(6,1fr)]">
           <label className="relative block">
             <span className="sr-only">{t.admin.search}</span>
             <Search aria-hidden className="pointer-events-none absolute start-3 top-3.5 size-5 text-ink/50" />
@@ -97,13 +111,12 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
               </option>
             ))}
           </Select>
-          {isSummit ? (
-            <Select name="type" defaultValue={filters.type ?? ""} aria-label={t.admin.attendeeType} className="shadow-none" data-testid="filter-type">
-              <option value="">{t.admin.allAttendees}</option>
-              <option value="student">{t.admin.onlyStudents}</option>
-              <option value="parent">{t.admin.onlyParents}</option>
-            </Select>
-          ) : null}
+          {/* Parents come to the summit only, staff tickets are for the workshop only. */}
+          <Select name="type" defaultValue={filters.type ?? ""} aria-label={isSummit ? t.admin.attendeeType : t.staffTicket.attendeeType} className="shadow-none" data-testid="filter-type">
+            <option value="">{isSummit ? t.admin.allAttendees : t.staffTicket.allAttendees}</option>
+            <option value="student">{t.admin.onlyStudents}</option>
+            {isSummit ? <option value="parent">{t.admin.onlyParents}</option> : <option value="staff">{t.staffTicket.onlyStaff}</option>}
+          </Select>
           <Select name="year" defaultValue={filters.year ?? ""} aria-label={c.year} className="shadow-none">
             <option value="">{t.admin.allYears}</option>
             {SCHOOL_YEARS.map((y) => (
@@ -187,7 +200,7 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                       <Link href={`/admin/students/${r.registration_id}`} className="font-semibold underline-offset-4 hover:underline" dir="auto">
                         {r.full_name}
                       </Link>
-                      {r.attendee_type === "parent" ? parentBadge : null}
+                      {typeBadge(r)}
                       <div className="ltr-iso text-xs text-ink/60">{r.email}</div>
                     </td>
                     <td className="px-4 py-3" dir="auto">
@@ -202,7 +215,7 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                         {(locale === "ar" ? r.faculty_name_ar : r.faculty_name_en) ?? "—"}
                       </td>
                     ) : (
-                      <td className="px-4 py-3">{GOVERNORATES[r.governorate]?.[locale] ?? r.governorate}</td>
+                      <td className="px-4 py-3">{r.governorate ? (GOVERNORATES[r.governorate]?.[locale] ?? r.governorate) : "—"}</td>
                     )}
                     <td className="px-4 py-3" dir="auto">
                       {transportLabel(r)}
@@ -227,14 +240,16 @@ export default async function StudentsPage(props: PageProps<"/admin/students">) 
                   <div className="flex items-start justify-between gap-2">
                     <span className="font-semibold" dir="auto">
                       {r.full_name}
-                      {r.attendee_type === "parent" ? parentBadge : null}
+                      {typeBadge(r)}
                     </span>
                     <Badge tone={r.ticket_status}>{t.ticketStatus[r.ticket_status]}</Badge>
                   </div>
                   <p className="ltr-iso mt-1 text-xs text-ink/60">{r.email}</p>
-                  <p className="mt-2 text-sm" dir="auto">
-                    {schoolCell(r)} · {yearCell(r)}
-                  </p>
+                  {r.attendee_type === "staff" ? null : (
+                    <p className="mt-2 text-sm" dir="auto">
+                      {schoolCell(r)} · {yearCell(r)}
+                    </p>
+                  )}
                   {isWorkshop && r.faculty_name_en ? (
                     <p className="mt-1 text-sm" dir="auto">
                       {c.faculty}: {locale === "ar" ? r.faculty_name_ar : r.faculty_name_en}

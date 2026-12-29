@@ -1,16 +1,16 @@
 import "server-only";
-import type { Locale } from "@/lib/constants";
+import type { AttendeeType, Locale } from "@/lib/constants";
 import { log } from "@/lib/log";
 import { adminClient } from "@/lib/supabase/admin";
-import type { BookingData, ParentBookingData, ParentFieldsData, ProfileUpdateData } from "@/lib/validation";
-import { bookParentTicket, bookTickets, getOpenOrder, RECEIPT_BUCKET, reviewOrder, type BookOutcome } from "./booking";
+import type { BookingData, ParentBookingData, ParentFieldsData, ProfileUpdateData, StaffFieldsData, StaffTicketData } from "@/lib/validation";
+import { bookParentTicket, bookStaffTicket, bookTickets, getOpenOrder, RECEIPT_BUCKET, reviewOrder, type BookOutcome } from "./booking";
 import { getBookingContext } from "./booking-context";
 import { findOrCreateStudentAccount, hasStaffRole } from "./student-access";
 import { enqueueTicketEmail } from "./tickets";
 
 /*
- * Students and parents managed by a full admin: add one by hand, edit their
- * details (email included) and delete them with everything they booked.
+ * Students, parents and staff tickets managed by a full admin: add one by hand,
+ * edit their details (email included) and delete them with everything they booked.
  *
  * Every function assumes the caller was ALREADY authorized as a full admin
  * (server action → authorize("admin")). Bookings go through the same
@@ -89,18 +89,7 @@ export async function adminAddAttendee(
     return { outcome: "booking_failed", result };
   }
 
-  let orderStatus = result.orderStatus;
-  if (paid && orderStatus === "awaiting_payment") {
-    // Drop the "please pay" email before it goes out: the ticket email replaces it.
-    await adminClient()
-      .from("email_outbox")
-      .delete()
-      .eq("idempotency_key", `payment_pending:${result.orderId}`)
-      .eq("status", "pending");
-    const review = await reviewOrder(adminId, result.orderId, "approve", "Added and marked as paid by an admin");
-    if (review.outcome === "updated") orderStatus = "paid";
-    else log.error("admin.add_approve_failed", { outcome: review.outcome });
-  }
+  const orderStatus = paid ? await settleOrder(adminId, result) : result.orderStatus;
 
   await writeStudentAudit(adminId, "student.create", account.userId, {
     email: account.email,
@@ -108,6 +97,61 @@ export async function adminAddAttendee(
     reference: result.reference,
     amount_egp: result.amount,
     marked_paid: paid && orderStatus === "paid",
+  });
+  return { outcome: "booked", orderStatus, registrationId: await latestRegistrationId(account.userId), email: account.email };
+}
+
+/** Marks a booking an admin just made as paid. Returns the order's status afterwards. */
+async function settleOrder(adminId: string, booked: { orderId: string; orderStatus: "paid" | "awaiting_payment" }) {
+  if (booked.orderStatus === "paid") return "paid";
+  // Drop the "please pay" email before it goes out: the ticket email replaces it.
+  await adminClient()
+    .from("email_outbox")
+    .delete()
+    .eq("idempotency_key", `payment_pending:${booked.orderId}`)
+    .eq("status", "pending");
+  const review = await reviewOrder(adminId, booked.orderId, "approve", "Added and marked as paid by an admin");
+  if (review.outcome === "updated") return "paid";
+  log.error("admin.add_approve_failed", { outcome: review.outcome });
+  return "awaiting_payment";
+}
+
+/**
+ * Gives a staff member a free workshop ticket. Unlike students, the email may
+ * belong to a team member (their account and permissions stay as they are).
+ */
+export async function adminAddStaffTicket(adminId: string, data: StaffTicketData, paid: boolean, locale: Locale): Promise<AddOutcome> {
+  const account = await findOrCreateStudentAccount(data.email);
+  if (!account) return { outcome: "account_failed" };
+
+  const ctx = await getBookingContext(account.userId);
+  const result = ctx.events.workshop
+    ? await bookStaffTicket(
+        adminId,
+        { id: account.userId, email: account.email },
+        ctx.events.workshop.id,
+        data,
+        ctx.options.workshopTransport,
+        locale,
+      )
+    : ({ outcome: "event_not_found", day: "workshop" } as const);
+
+  if (result.outcome !== "booked" || !("orderId" in result)) {
+    // Don't leave an empty account behind when the booking itself failed.
+    if (account.created) await adminClient().auth.admin.deleteUser(account.userId).catch(() => null);
+    if (["already_registered", "pending_order", "wrong_audience"].includes(result.outcome)) {
+      return { outcome: "email_registered", registrationId: await latestRegistrationId(account.userId), email: account.email };
+    }
+    return { outcome: "booking_failed", result };
+  }
+
+  const orderStatus = paid ? await settleOrder(adminId, result) : result.orderStatus;
+  await writeStudentAudit(adminId, "student.create", account.userId, {
+    email: account.email,
+    audience: "staff",
+    reference: result.reference,
+    amount_egp: result.amount,
+    marked_paid: paid && result.amount > 0 && orderStatus === "paid",
   });
   return { outcome: "booked", orderStatus, registrationId: await latestRegistrationId(account.userId), email: account.email };
 }
@@ -120,7 +164,7 @@ async function writeStudentAudit(actorId: string, action: string, userId: string
 }
 
 /** The account behind a registration, with what kind of attendee it is. */
-async function ownerOf(registrationId: string): Promise<{ userId: string; email: string; attendeeType: "student" | "parent" } | null> {
+async function ownerOf(registrationId: string): Promise<{ userId: string; email: string; attendeeType: AttendeeType } | null> {
   const db = adminClient();
   const { data: reg } = await db.from("registrations").select("user_id").eq("id", registrationId).maybeSingle();
   if (!reg) return null;
@@ -128,7 +172,7 @@ async function ownerOf(registrationId: string): Promise<{ userId: string; email:
   const { data: profile } = await db.from("profiles").select("*").eq("id", reg.user_id as string).maybeSingle();
   if (!profile) return null;
   const p = profile as { email: string; attendee_type?: string };
-  return { userId: reg.user_id as string, email: p.email, attendeeType: p.attendee_type === "parent" ? "parent" : "student" };
+  return { userId: reg.user_id as string, email: p.email, attendeeType: p.attendee_type === "parent" || p.attendee_type === "staff" ? p.attendee_type : "student" };
 }
 
 export type UpdateOutcome =
@@ -143,7 +187,11 @@ export type UpdateOutcome =
 export async function adminUpdateAttendee(
   adminId: string,
   registrationId: string,
-  input: { email: string } & ({ audience: "student"; fields: ProfileUpdateData } | { audience: "parent"; fields: ParentFieldsData }),
+  input: { email: string } & (
+    | { audience: "student"; fields: ProfileUpdateData }
+    | { audience: "parent"; fields: ParentFieldsData }
+    | { audience: "staff"; fields: Omit<StaffFieldsData, "email"> }
+  ),
 ): Promise<UpdateOutcome> {
   const owner = await ownerOf(registrationId);
   if (!owner) return { outcome: "not_found" };
@@ -162,32 +210,7 @@ export async function adminUpdateAttendee(
     }
   }
 
-  const f = input.fields;
-  const row =
-    input.audience === "student"
-      ? {
-          full_name: (f as ProfileUpdateData).fullName,
-          school_name: (f as ProfileUpdateData).schoolName,
-          school_year: (f as ProfileUpdateData).schoolYear,
-          governorate: f.governorate,
-          phone: f.phone,
-          marketing_opt_in: f.marketingOptIn,
-          ...((f as ProfileUpdateData).certificateType ? { certificate_type: (f as ProfileUpdateData).certificateType } : {}),
-        }
-      : {
-          full_name: f.fullName,
-          phone: f.phone,
-          governorate: f.governorate,
-          relation: (f as ParentFieldsData).relation,
-          child_name: (f as ParentFieldsData).childName,
-          child_school: (f as ParentFieldsData).childSchool,
-          child_grade: (f as ParentFieldsData).childGrade,
-          occupation: (f as ParentFieldsData).occupation,
-          education_level: (f as ParentFieldsData).educationLevel,
-          heard_from: (f as ParentFieldsData).heardFrom,
-          interests: (f as ParentFieldsData).interests.length ? (f as ParentFieldsData).interests : null,
-          marketing_opt_in: f.marketingOptIn,
-        };
+  const row = profileRow(input);
   // The auth trigger copies a new email into profiles; set it here too in case it lags.
   const { error } = await db
     .from("profiles")
@@ -221,6 +244,38 @@ export async function adminUpdateAttendee(
     ...(emailChanged ? { email_from: owner.email, email_to: input.email } : {}),
   });
   return { outcome: "updated", emailChanged, ticketEmailQueued };
+}
+
+/** The profile columns an admin's edit writes, per kind of attendee. */
+function profileRow(input: Parameters<typeof adminUpdateAttendee>[2]): Record<string, unknown> {
+  if (input.audience === "staff") return { full_name: input.fields.fullName, phone: input.fields.phone };
+  if (input.audience === "student") {
+    const f = input.fields;
+    return {
+      full_name: f.fullName,
+      school_name: f.schoolName,
+      school_year: f.schoolYear,
+      governorate: f.governorate,
+      phone: f.phone,
+      marketing_opt_in: f.marketingOptIn,
+      ...(f.certificateType ? { certificate_type: f.certificateType } : {}),
+    };
+  }
+  const f = input.fields;
+  return {
+    full_name: f.fullName,
+    phone: f.phone,
+    governorate: f.governorate,
+    relation: f.relation,
+    child_name: f.childName,
+    child_school: f.childSchool,
+    child_grade: f.childGrade,
+    occupation: f.occupation,
+    education_level: f.educationLevel,
+    heard_from: f.heardFrom,
+    interests: f.interests.length ? f.interests : null,
+    marketing_opt_in: f.marketingOptIn,
+  };
 }
 
 /** Bumps the personal ticket link version so links sent to the old address stop working. */

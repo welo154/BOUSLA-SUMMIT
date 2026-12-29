@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import Link from "next/link";
-import { OrderReviewCard, PaymentSettingsForm, PricesForm, type ReviewOrder } from "@/components/admin/payments-manager";
+import { OrderReviewCard, PaymentSettingsForm, PricesForm, StaffBusPriceForm, type ReviewOrder } from "@/components/admin/payments-manager";
 import { Button } from "@/components/ui/button";
 import { Alert, Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/form-controls";
@@ -13,6 +13,7 @@ import {
   bookingSchemaReady,
   getPaymentSettings,
   getPaymentStats,
+  getStaffBusPrice,
   listOrders,
   listPackages,
   type OrderRow,
@@ -53,11 +54,12 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
   const tab: OrderStatus | "all" = statusParam === "all" || (ORDER_STATUSES as readonly string[]).includes(statusParam) ? (statusParam as OrderStatus | "all") : "in_review";
   const filters = orderFilterSchema.parse({ ...raw, status: tab === "all" ? undefined : tab });
 
-  const [{ rows, total, pages }, stats, settings, packages] = await Promise.all([
+  const [{ rows, total, pages }, stats, settings, packages, staffBusPrice] = await Promise.all([
     listOrders(filters),
     getPaymentStats(),
     getPaymentSettings(),
     listPackages(),
+    isAdmin ? getStaffBusPrice() : null,
   ]);
 
   const orders: ReviewOrder[] = rows.map((o) => ({
@@ -69,8 +71,8 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
     fullName: o.full_name,
     email: o.email,
     phone: o.phone,
-    // Parents have no school: label them instead.
-    school: o.attendee_type === "parent" ? t.parent.badge : (o.school_name ?? "—"),
+    // Parents and staff have no school: label them instead.
+    school: o.attendee_type === "parent" ? t.parent.badge : o.attendee_type === "staff" ? t.staffTicket.badge : (o.school_name ?? "—"),
     reference: o.reference,
     bookedText: formatDateTime(o.created_at, locale),
     holdText: o.hold_expires_at ? formatDateTime(o.hold_expires_at, locale) : null,
@@ -173,6 +175,7 @@ export default async function PaymentsPage(props: PageProps<"/admin/payments">) 
         }}
       />
       <PricesForm t={t} locale={locale} packages={packages} />
+      {staffBusPrice !== null ? <StaffBusPriceForm t={t} price={staffBusPrice} /> : null}
         </>
       ) : null}
     </div>

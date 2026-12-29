@@ -34,6 +34,8 @@ export interface ScanResult {
   pickupAr?: string | null;
   /** Parents show as such at the gate ("Parent of Mona"). */
   isParent?: boolean;
+  /** Staff ticket (free workshop entry). */
+  isStaff?: boolean;
   childName?: string | null;
 }
 
@@ -64,6 +66,7 @@ function toResult(r: Record<string, unknown>): ScanResult {
     pickupEn: (r.pickup_en as string | null | undefined) ?? null,
     pickupAr: (r.pickup_ar as string | null | undefined) ?? null,
     isParent: r.attendee_type === "parent",
+    isStaff: r.attendee_type === "staff",
     childName: (r.child_name as string | null | undefined) ?? null,
   };
 }

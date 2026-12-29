@@ -41,7 +41,8 @@ export interface StudentRow {
   /** Null for parents. */
   school_name: string | null;
   school_year: SchoolYear | null;
-  governorate: Governorate;
+  /** Null for staff. */
+  governorate: Governorate | null;
   reference: string;
   ticket_status: TicketStatus;
   registered_at: string;

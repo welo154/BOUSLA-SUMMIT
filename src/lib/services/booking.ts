@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
-import type { Day, Locale, OrderStatus } from "@/lib/constants";
+import type { AttendeeType, Day, Locale, OrderStatus } from "@/lib/constants";
 import { isBackendConfigured } from "@/lib/env";
 import { log } from "@/lib/log";
 import type { DaySelection, TicketPackage } from "@/lib/pricing";
@@ -15,6 +15,7 @@ import {
   type OrderFilters,
   type ParentBookingData,
   type PaymentSettingsInput,
+  type StaffTicketData,
 } from "@/lib/validation";
 import type { EventRow } from "./events";
 
@@ -116,6 +117,16 @@ export const getPaymentSettings = cache(async (): Promise<PaymentSettings> => {
     }
   );
 });
+
+/** What staff pay for the bus. Null until upgrade-2026-12-29-staff-workshop-tickets.sql has been run. */
+export async function getStaffBusPrice(): Promise<number | null> {
+  const { data, error } = await adminClient().from("payment_settings").select("staff_bus_price_egp").maybeSingle();
+  if (error) {
+    if (error.code !== "42703") log.error("payments.staff_bus_price_failed", { error: error.message });
+    return null;
+  }
+  return (data?.staff_bus_price_egp as number | undefined) ?? null;
+}
 
 /** False until the workshop/payments migration has been run. */
 export const bookingSchemaReady = cache(async (): Promise<boolean> => {
@@ -369,6 +380,55 @@ export async function bookParentTicket(
   return { outcome: "error" };
 }
 
+/** An admin's free workshop ticket for one staff member; only the bus is paid. */
+export async function bookStaffTicket(
+  adminId: string,
+  user: { id: string; email: string },
+  workshopEventId: string,
+  data: StaffTicketData,
+  transportOffered: boolean,
+  locale: Locale,
+): Promise<BookOutcome> {
+  const keys = ticketKeys();
+  const bus = transportOffered && data.workshopBus ? data.workshopBus === "yes" : null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const token = generateAdmissionToken();
+    const { data: result, error } = await adminClient().rpc("book_staff_ticket", {
+      p_admin_id: adminId,
+      p_user_id: user.id,
+      p_email: user.email,
+      p_workshop_event_id: workshopEventId,
+      p_full_name: data.fullName,
+      p_phone: data.phone,
+      p_locale: locale,
+      p_bus: bus,
+      p_point_id: bus ? data.workshopPointId : null,
+      p_faculty_id: data.facultyId,
+      p_reference: generateReference(),
+      p_token_hash: toByteaHex(hashToken(token, keys)),
+      p_token_ciphertext: encryptToken(token, user.id, keys),
+    });
+    if (error) {
+      log.error("booking.staff_rpc_failed", { error: error.message, code: error.code });
+      return { outcome: "error" };
+    }
+    const r = result as { outcome: string; day?: Day; order_id?: string; amount_egp?: number; order_status?: string; reference?: string };
+    if (r.outcome === "retry") continue;
+    if (r.outcome === "booked" && r.order_id && r.reference) {
+      return {
+        outcome: "booked",
+        orderId: r.order_id,
+        amount: r.amount_egp ?? 0,
+        orderStatus: r.order_status === "paid" ? "paid" : "awaiting_payment",
+        reference: r.reference,
+      };
+    }
+    return { outcome: r.outcome, day: r.day };
+  }
+  log.error("booking.collision_retries_exhausted");
+  return { outcome: "error" };
+}
+
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 
 /** Detects the image type from its first bytes (never trusts the client's type). */
@@ -447,8 +507,8 @@ export interface OrderRow {
   school_name: string | null;
   school_year: string | null;
   reference: string | null;
-  /** "parent" for parents (null before the 15 Dec upgrade). */
-  attendee_type?: "student" | "parent" | null;
+  /** "parent" for parents, "staff" for staff (null before the 15 Dec upgrade). */
+  attendee_type?: AttendeeType | null;
   /** School promo code used, and what it took off (absent before the 21 Dec upgrade). */
   promo_code?: string | null;
   discount_egp?: number;
@@ -533,6 +593,15 @@ export async function savePackagePrices(adminId: string, prices: Record<string, 
   const { data, error } = await adminClient().rpc("save_package_prices", { p_admin_id: adminId, p_prices: prices });
   if (error) {
     log.error("packages.save_failed", { error: error.message });
+    return { outcome: "error" };
+  }
+  return data as { outcome: string };
+}
+
+export async function saveStaffBusPrice(adminId: string, price: number) {
+  const { data, error } = await adminClient().rpc("save_staff_bus_price", { p_admin_id: adminId, p_price: price });
+  if (error) {
+    log.error("payments.save_staff_bus_price_failed", { error: error.message });
     return { outcome: "error" };
   }
   return data as { outcome: string };

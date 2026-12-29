@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TicketControls } from "@/components/admin/ticket-controls";
+import { StaffBadge } from "@/components/student/staff-badge";
 import { TransportPanel } from "@/components/student/transport-panel";
 import { adminSetTransportAction } from "@/app/actions/admin";
 import { Alert, Badge, Card } from "@/components/ui/card";
@@ -39,6 +40,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
   const allPoints = await listTransportPoints(s.event_id, true);
   const activePoints = allPoints.filter((p) => p.is_active);
   const currentPoint = allPoints.find((p) => p.id === s.transport_point_id) ?? null;
+  const isStaff = s.attendee_type === "staff";
   const d = t.admin.detail;
   const c = t.admin.columns;
 
@@ -66,6 +68,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
             {t.parent.badge}
           </span>
         ) : null}
+        {isStaff ? <StaffBadge t={t} /> : null}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -74,7 +77,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
           locale={locale}
           title={d.registration}
           registrationId={s.registration_id}
-          audience={s.attendee_type === "parent" ? "parent" : "student"}
+          audience={s.attendee_type}
           initial={editValues(s)}
         >
           <dl>
@@ -93,7 +96,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
                   ? row(t.parent.interests, s.interests.map((i) => PARENT_INTEREST_LABELS[i]?.[locale] ?? i).join(" · "))
                   : null}
               </>
-            ) : (
+            ) : isStaff ? null : (
               <>
                 {row(c.school, <span dir="auto">{s.school_name}</span>)}
                 {row(c.year, s.school_year ? SCHOOL_YEAR_LABELS[s.school_year]?.[locale] : "—")}
@@ -101,8 +104,8 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
             )}
             {s.certificate_type ? row(c.certificate, CERTIFICATE_LABELS[s.certificate_type]?.[locale]) : null}
             {s.faculty_name_en ? row(c.faculty, <span dir="auto">{locale === "ar" ? s.faculty_name_ar : s.faculty_name_en}</span>) : null}
-            {row(c.governorate, GOVERNORATES[s.governorate]?.[locale] ?? s.governorate)}
-            {row(d.marketing, s.marketing_opt_in ? d.yes : d.no)}
+            {s.governorate ? row(c.governorate, GOVERNORATES[s.governorate]?.[locale] ?? s.governorate) : null}
+            {isStaff ? null : row(d.marketing, s.marketing_opt_in ? d.yes : d.no)}
             {row(c.registered, formatDateTime(s.registered_at, locale))}
           </dl>
         </StudentDetailsCard>
@@ -132,6 +135,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
       {allPoints.length > 0 || s.needs_transport !== null ? (
         <Card className="p-5 shadow-brutal-sm">
           <h3 className="mb-3 font-display text-xl font-bold uppercase">{d.transport}</h3>
+          {isStaff ? <p className="mb-3 text-sm text-ink/70">{t.staffTicket.transportNote}</p> : null}
           <TransportPanel
             t={t}
             locale={locale}
@@ -183,7 +187,7 @@ export default async function StudentDetailPage(props: PageProps<"/admin/student
         registrationId={s.registration_id}
         name={s.full_name}
         email={s.email}
-        audience={s.attendee_type === "parent" ? "parent" : "student"}
+        audience={s.attendee_type}
         backHref={`/admin/students?day=${day}`}
       />
     </div>
@@ -196,7 +200,7 @@ function editValues(s: StudentDetail) {
     email: s.email,
     fullName: s.full_name,
     phone: s.phone ?? "",
-    governorate: s.governorate,
+    governorate: s.governorate ?? "",
     marketingOptIn: s.marketing_opt_in,
     schoolName: s.school_name ?? "",
     schoolYear: s.school_year ?? "",

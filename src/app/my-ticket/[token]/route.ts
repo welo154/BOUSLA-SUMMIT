@@ -34,7 +34,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/my-ticket/[t
   }
   const current = await getCurrentUser();
   if (current?.id === account.userId) return go("/dashboard");
-  if (await hasStaffRole(account.userId)) return fallback();
+  // Team accounts always sign in themselves (the link is fine, so no "invalid" notice).
+  if (await hasStaffRole(account.userId)) return go("/sign-in?next=%2Fdashboard");
   const session = await startSession(account.email);
   if (!session.signedIn) {
     // Let the browser finish the sign-in from its own address (the token

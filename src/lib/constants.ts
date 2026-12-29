@@ -16,8 +16,12 @@ export const WORKSHOP_SCHOOL_YEARS = ["grade_10", "grade_11", "grade_12"] as con
 export const workshopAllows = (year: string | null | undefined): boolean =>
   !year || (WORKSHOP_SCHOOL_YEARS as readonly string[]).includes(year);
 
-/* Parents: who attends the summit with (or for) a student. */
-export const ATTENDEE_TYPES = ["student", "parent"] as const;
+/*
+ * Parents attend the summit with (or for) a student. Staff attend the workshop
+ * day for free (added by an admin). "staff" is only the kind of ticket: what a
+ * team member may do on the site is in user_roles.
+ */
+export const ATTENDEE_TYPES = ["student", "parent", "staff"] as const;
 export type AttendeeType = (typeof ATTENDEE_TYPES)[number];
 
 export const PARENT_RELATIONS = ["father", "mother", "guardian", "other"] as const;

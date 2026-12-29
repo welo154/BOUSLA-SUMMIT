@@ -21,7 +21,8 @@ export interface StudentProfile {
   /** Null for parents. */
   school_name: string | null;
   school_year: SchoolYear | null;
-  governorate: string;
+  /** Null for staff. */
+  governorate: string | null;
   phone: string | null;
   preferred_locale: "en" | "ar";
   marketing_opt_in: boolean;

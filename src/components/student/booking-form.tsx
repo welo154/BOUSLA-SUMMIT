@@ -852,7 +852,7 @@ function bundleHint(t: Dictionary, packages: TicketPackage[], locale: Locale): s
   return s > 0 ? fmt(t.booking.bundleHint, { amount: formatEgp(s, locale) }) : null;
 }
 
-function BusQuestion({
+export function BusQuestion({
   t,
   locale,
   day,

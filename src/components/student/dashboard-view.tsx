@@ -34,6 +34,7 @@ export function DashboardTicketSection({
   sideTop = null,
   places,
   parentOf = null,
+  staff = false,
 }: {
   t: Dictionary;
   holderName: string;
@@ -56,6 +57,8 @@ export function DashboardTicketSection({
   places: DashboardPlace[];
   /** Parent tickets: "Parent of …". */
   parentOf?: string | null;
+  /** A staff member's free workshop ticket. */
+  staff?: boolean;
 }) {
   const image: TicketImageData | null = qr
     ? {
@@ -66,7 +69,7 @@ export function DashboardTicketSection({
         dateText,
         venueText,
         transportText: transportText ? `${t.transport.onTicket}: ${transportText}` : null,
-        studentPassLabel: t.ticketArt.studentPass,
+        studentPassLabel: staff ? t.staffTicket.pass : t.ticketArt.studentPass,
         referenceLabel: t.dashboard.reference,
         note: t.dashboard.screenshotNote,
       }
@@ -90,6 +93,7 @@ export function DashboardTicketSection({
           transportText={transportText}
           days={days}
           parentOf={parentOf}
+          staff={staff}
         />
         <TicketActions t={t} image={image} canResend={canResend} />
       </section>

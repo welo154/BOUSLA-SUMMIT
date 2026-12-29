@@ -90,6 +90,8 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
   const ar = locale === "ar";
   const name = profile?.full_name ?? viewer.email;
   const isParent = profile?.attendee_type === "parent";
+  // Staff tickets are added and changed by organisers, never from this page.
+  const isStaffTicket = profile?.attendee_type === "staff";
   const parentOf = isParent && profile?.child_name ? fmt(t.parent.parentOf, { name: profile.child_name }) : null;
 
   // Days on the ticket. A booking whose payment hold ran out is not shown.
@@ -160,8 +162,8 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
 
   // Add the other day, for the difference in price.
   const paidDays = shown.filter((h) => h.status === "active" || h.status === "checked_in");
-  // Parents come to the summit only, so there's nothing to add.
-  const addable = !openOrder && !isParent && paidDays.length > 0 ? ctx.days.find((d) => d.bookable) : undefined;
+  // Parents come to the summit only and staff to the workshop only, so there's nothing to add.
+  const addable = !openOrder && !isParent && !isStaffTicket && paidDays.length > 0 ? ctx.days.find((d) => d.bookable) : undefined;
   const addPrice = addable
     ? bookingPrice(ctx.packages, { ...ctx.heldSelection, [addable.day]: true }, ctx.heldSelection)
     : null;
@@ -253,10 +255,12 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
             <Hourglass aria-hidden className="size-6" />
             {t.payment.expiredTitle}
           </p>
-          <p className="mt-2 text-ink/80">{t.payment.expiredBody}</p>
-          <Button asChild className="mt-6">
-            <Link href={expiredOrder.includes_workshop ? BOOK_HREF : BOOK_SUMMIT_HREF}>{t.payment.bookAgain}</Link>
-          </Button>
+          <p className="mt-2 text-ink/80">{isStaffTicket ? t.staffTicket.expiredBody : t.payment.expiredBody}</p>
+          {isStaffTicket ? null : (
+            <Button asChild className="mt-6">
+              <Link href={expiredOrder.includes_workshop ? BOOK_HREF : BOOK_SUMMIT_HREF}>{t.payment.bookAgain}</Link>
+            </Button>
+          )}
         </Card>
       ) : null}
 
@@ -291,6 +295,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
           sideTop={sideTop}
           places={places}
           parentOf={parentOf}
+          staff={isStaffTicket}
         />
       )}
 
@@ -306,7 +311,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
       )}
       {paidDays.length > 0 ? <InstallAppCard t={t.pwa} className="mt-12 max-w-2xl" /> : null}
 
-      {profile ? (
+      {profile && !isStaffTicket ? (
         <section aria-labelledby="profile-heading" className="no-print mt-14 max-w-2xl">
           <h2 id="profile-heading" className="font-display text-3xl font-bold uppercase">
             {t.dashboard.profileTitle}
@@ -322,7 +327,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
                 initial={{
                   fullName: profile.full_name,
                   phone: profile.phone ?? "",
-                  governorate: profile.governorate,
+                  governorate: profile.governorate ?? "",
                   relation: profile.relation ?? "",
                   childName: profile.child_name ?? "",
                   childSchool: profile.child_school ?? "",
@@ -342,7 +347,7 @@ export default async function DashboardPage(props: PageProps<"/dashboard">) {
                 fullName: profile.full_name,
                 schoolName: profile.school_name ?? "",
                 schoolYear: profile.school_year ?? "",
-                governorate: profile.governorate,
+                governorate: profile.governorate ?? "",
                 phone: profile.phone ?? "",
                 marketingOptIn: profile.marketing_opt_in,
                 certificateType: profile.certificate_type ?? "",
